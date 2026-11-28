@@ -84,7 +84,6 @@ describe("DesktopEarlyElectronStartup", () => {
 
     assert.deepEqual(options, {
       isDevelopment: true,
-      linuxWmClass: "t3code-dev",
       linuxDesktopEntryName: "com.t3tools.T3Code.Development.desktop",
       passwordStore: "gnome-libsecret",
     });
@@ -93,19 +92,16 @@ describe("DesktopEarlyElectronStartup", () => {
   it.each([
     {
       appName: "T3 Code (Dev)",
-      linuxWmClass: "t3code-dev",
       linuxDesktopEntryName: "com.t3tools.T3Code.Development.desktop",
       settingsPath: "/home/user/.t3-dev/userdata/desktop-settings.json",
     },
     {
       appName: "T3 Code (Beta)",
-      linuxWmClass: "t3code",
       linuxDesktopEntryName: "com.t3tools.T3Code.desktop",
       settingsPath: "/home/user/.t3-alpha/userdata/desktop-settings.json",
     },
     {
       appName: "T3 Code (Experimental)",
-      linuxWmClass: "t3code-experimental",
       linuxDesktopEntryName: "com.t3tools.T3Code.Experimental.desktop",
       settingsPath: "/home/user/.t3-experimental/userdata/desktop-settings.json",
     },
@@ -124,7 +120,6 @@ describe("DesktopEarlyElectronStartup", () => {
     assert.deepEqual(options, {
       isDevelopment: false,
       appName: stage.appName,
-      linuxWmClass: stage.linuxWmClass,
       linuxDesktopEntryName: stage.linuxDesktopEntryName,
       passwordStore: "kwallet6",
     });

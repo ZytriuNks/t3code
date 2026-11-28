@@ -1,5 +1,7 @@
 import type { ScheduledTaskWebhookEndpoint } from "@t3tools/contracts";
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
+import { mFallback, msg } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
 
 export interface WebhookAddress {
   readonly address: string;
@@ -13,32 +15,37 @@ export interface WebhookAddressCopy {
   readonly network: string;
 }
 
-const DEFAULT_WEBHOOK_ADDRESS_COPY: WebhookAddressCopy = {
-  needsPublicUrl: "Link this environment to T3 Connect for a public URL.",
-  loopback: "Only this computer can call this address. Link T3 Connect for a public URL.",
-  network:
-    "Works wherever this environment's address is reachable, for example over Tailscale or your own proxy. Link T3 Connect for a public URL.",
-};
-
 export function webhookAddress(
   endpoint: ScheduledTaskWebhookEndpoint,
   httpBaseUrl: string | null,
-  copy: WebhookAddressCopy = DEFAULT_WEBHOOK_ADDRESS_COPY,
+  translate: WebhookAddressCopy | MFunctionType = mFallback,
 ): WebhookAddress {
   if (endpoint.url !== null) {
     return { address: endpoint.url, copyable: true, note: null };
   }
+  const copy = typeof translate === "function" ? undefined : translate;
+  const resolve = typeof translate === "function" ? translate : mFallback;
   if (httpBaseUrl === null) {
     return {
       address: endpoint.path,
       copyable: false,
-      note: copy.needsPublicUrl,
+      note:
+        copy?.needsPublicUrl ??
+        resolve(msg("Link this environment to T3 Connect for a public URL.")),
     };
   }
   const url = new URL(endpoint.path, httpBaseUrl);
   return {
     address: url.href,
     copyable: true,
-    note: isLocalLoopbackHost(url.hostname) ? copy.loopback : copy.network,
+    note: isLocalLoopbackHost(url.hostname)
+      ? (copy?.loopback ??
+        resolve(msg("Only this computer can call this address. Link T3 Connect for a public URL.")))
+      : (copy?.network ??
+        resolve(
+          msg(
+            "Works wherever this environment's address is reachable, for example over Tailscale or your own proxy. Link T3 Connect for a public URL.",
+          ),
+        )),
   };
 }

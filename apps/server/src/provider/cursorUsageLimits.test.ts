@@ -1,24 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
-import { NodeServices } from "@effect/platform-node";
-import { Platform as HostProcessPlatform } from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import {
   cursorUsageResponseToLimits,
   readCursorUsageLimits,
 } from "../../../../packages/provider-cursor/src/server/usageLimits.ts";
-
-import { CursorKeychain } from "@t3tools/provider-cursor/server/CursorKeychain";
-
-const withNodeServices = <A, E>(
-  effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | CursorKeychain>,
-) =>
-  effect.pipe(
-    Effect.provideService(CursorKeychain, { accessToken: Effect.succeed(null) }),
-    Effect.provide(NodeServices.layer),
-  );
 
 describe("Cursor usage limits", () => {
   const checkedAt = "2026-09-16T00:00:00.000Z";
@@ -73,29 +59,26 @@ describe("Cursor usage limits", () => {
   it.effect("uses the configured fallback when the instance has no API endpoint", () =>
     Effect.gen(function* () {
       for (const apiEndpoint of [undefined, "https://cursor.example/"]) {
-        const limits = yield* withNodeServices(
-          readCursorUsageLimits(
-            {},
-            {
-              CURSOR_AUTH_TOKEN: "fixture-token",
-              ...(apiEndpoint ? { CURSOR_API_ENDPOINT: apiEndpoint } : {}),
-            },
-          ).pipe(
-            Effect.provideService(HostProcessPlatform, "linux"),
-            Effect.provideService(
-              HttpClient.HttpClient,
-              HttpClient.make((request) => {
-                expect(request.url).toBe(
-                  `${apiEndpoint?.replace(/\/$/, "") ?? "https://api2.cursor.sh"}/aiserver.v1.DashboardService/GetCurrentPeriodUsage`,
-                );
-                return Effect.succeed(
-                  HttpClientResponse.fromWeb(
-                    request,
-                    Response.json({ planUsage: { totalPercentUsed: 25 } }),
-                  ),
-                );
-              }),
-            ),
+        const limits = yield* readCursorUsageLimits(
+          {},
+          {
+            CURSOR_AUTH_TOKEN: "fixture-token",
+            ...(apiEndpoint ? { CURSOR_API_ENDPOINT: apiEndpoint } : {}),
+          },
+        ).pipe(
+          Effect.provideService(
+            HttpClient.HttpClient,
+            HttpClient.make((request) => {
+              expect(request.url).toBe(
+                `${apiEndpoint?.replace(/\/$/, "") ?? "https://api2.cursor.sh"}/aiserver.v1.DashboardService/GetCurrentPeriodUsage`,
+              );
+              return Effect.succeed(
+                HttpClientResponse.fromWeb(
+                  request,
+                  Response.json({ planUsage: { totalPercentUsed: 25 } }),
+                ),
+              );
+            }),
           ),
         );
         expect(limits.windows[0]?.usedPercent).toBe(25);
@@ -103,105 +86,75 @@ describe("Cursor usage limits", () => {
     }),
   );
 
-  it.effect("reads the instance's credentials and endpoint even when usage enabled is false", () =>
-    withNodeServices(
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const directory = yield* fs.makeTempDirectoryScoped();
-        yield* fs.makeDirectory(path.join(directory, "cursor"));
-        yield* fs.writeFileString(
-          path.join(directory, "cursor", "auth.json"),
-          '{"accessToken":"instance-token"}',
+  it.effect("uses the supplied credentials and endpoint even when usage enabled is false", () =>
+    Effect.gen(function* () {
+      const client = HttpClient.make((request) => {
+        expect(request.url).toBe(
+          "https://cursor.example/aiserver.v1.DashboardService/GetCurrentPeriodUsage",
         );
-        const client = HttpClient.make((request) => {
-          expect(request.url).toBe(
-            "https://cursor.example/aiserver.v1.DashboardService/GetCurrentPeriodUsage",
-          );
-          expect(request.method).toBe("POST");
-          expect(request.headers.authorization).toBe("Bearer instance-token");
-          expect(request.headers["connect-protocol-version"]).toBe("1");
-          return Effect.succeed(
-            HttpClientResponse.fromWeb(
-              request,
-              Response.json({ enabled: false, planUsage: { totalPercentUsed: 42 } }),
-            ),
-          );
-        });
-        yield* fs.makeDirectory(path.join(directory, ".cursor"));
-        yield* fs.writeFileString(
-          path.join(directory, ".cursor", "auth.json"),
-          '{"accessToken":"instance-token"}',
+        expect(request.method).toBe("POST");
+        expect(request.headers.authorization).toBe("Bearer instance-token");
+        expect(request.headers["connect-protocol-version"]).toBe("1");
+        return Effect.succeed(
+          HttpClientResponse.fromWeb(
+            request,
+            Response.json({ enabled: false, planUsage: { totalPercentUsed: 42 } }),
+          ),
         );
-        for (const platform of ["linux", "darwin"] as const) {
-          const limits = yield* readCursorUsageLimits(
-            { apiEndpoint: "https://cursor.example/" },
-            { XDG_CONFIG_HOME: directory, HOME: directory, AGENT_CLI_CREDENTIAL_STORE: "file" },
-          ).pipe(
-            Effect.provideService(HostProcessPlatform, platform),
-            Effect.provideService(HttpClient.HttpClient, client),
-          );
-          expect(limits.windows[0]?.usedPercent).toBe(42);
-        }
-      }).pipe(Effect.scoped),
-    ),
+      });
+      const limits = yield* readCursorUsageLimits(
+        { apiEndpoint: "https://cursor.example/" },
+        { CURSOR_AUTH_TOKEN: "instance-token", CURSOR_API_ENDPOINT: "https://fallback.example" },
+      ).pipe(Effect.provideService(HttpClient.HttpClient, client));
+      expect(limits.windows[0]?.usedPercent).toBe(42);
+    }),
   );
 
-  it.effect(
-    "never reads stale files for keychain or memory logins, but accepts an explicit auth token",
-    () =>
-      Effect.gen(function* () {
-        for (const platform of ["linux", "darwin"] as const) {
-          for (const token of [undefined, "explicit-token"]) {
-            const limits = yield* withNodeServices(
-              readCursorUsageLimits(
-                { apiEndpoint: "" },
-                {
-                  AGENT_CLI_CREDENTIAL_STORE: platform === "linux" ? "memory" : "default",
-                  ...(token ? { CURSOR_AUTH_TOKEN: token } : {}),
-                },
-              ).pipe(
-                Effect.provideService(HostProcessPlatform, platform),
-                Effect.provideService(
-                  FileSystem.FileSystem,
-                  FileSystem.makeNoop({
-                    readFileString: () => Effect.die("must not read an unrelated credential file"),
-                  }),
-                ),
-                Effect.provideService(
-                  HttpClient.HttpClient,
-                  HttpClient.make((request) => {
-                    expect(token).toBe("explicit-token");
-                    expect(request.headers.authorization).toBe("Bearer explicit-token");
-                    return Effect.succeed(
-                      HttpClientResponse.fromWeb(
-                        request,
-                        Response.json({ planUsage: { totalPercentUsed: 10 } }),
-                      ),
-                    );
-                  }),
-                ),
-              ),
-            );
-            if (token) expect(limits.windows[0]?.usedPercent).toBe(10);
-            else expect(limits.unavailable?.reason).toBe("unsupported");
-          }
+  it.effect("requires explicit credentials regardless of the CLI credential store", () =>
+    Effect.gen(function* () {
+      for (const credentialStore of ["memory", "default", "file"]) {
+        for (const token of [undefined, "explicit-token"]) {
+          const limits = yield* readCursorUsageLimits(
+            { apiEndpoint: "" },
+            {
+              AGENT_CLI_CREDENTIAL_STORE: credentialStore,
+              ...(token ? { CURSOR_AUTH_TOKEN: token } : {}),
+            },
+          ).pipe(
+            Effect.provideService(
+              HttpClient.HttpClient,
+              HttpClient.make((request) => {
+                expect(token).toBe("explicit-token");
+                expect(request.headers.authorization).toBe("Bearer explicit-token");
+                return Effect.succeed(
+                  HttpClientResponse.fromWeb(
+                    request,
+                    Response.json({ planUsage: { totalPercentUsed: 10 } }),
+                  ),
+                );
+              }),
+            ),
+          );
+          if (token) expect(limits.windows[0]?.usedPercent).toBe(10);
+          else expect(limits.unavailable?.reason).toBe("unsupported");
         }
-      }),
+      }
+    }),
   );
 
   it.effect("reports failed requests without exposing credentials or response bodies", () =>
     Effect.gen(function* () {
-      const limits = yield* withNodeServices(
-        readCursorUsageLimits({ apiEndpoint: "" }, { CURSOR_AUTH_TOKEN: "private-token" }).pipe(
-          Effect.provideService(
-            HttpClient.HttpClient,
-            HttpClient.make((request) =>
-              Effect.succeed(
-                HttpClientResponse.fromWeb(
-                  request,
-                  new Response("private response", { status: 401 }),
-                ),
+      const limits = yield* readCursorUsageLimits(
+        { apiEndpoint: "" },
+        { CURSOR_AUTH_TOKEN: "private-token" },
+      ).pipe(
+        Effect.provideService(
+          HttpClient.HttpClient,
+          HttpClient.make((request) =>
+            Effect.succeed(
+              HttpClientResponse.fromWeb(
+                request,
+                new Response("private response", { status: 401 }),
               ),
             ),
           ),
@@ -214,14 +167,15 @@ describe("Cursor usage limits", () => {
     }),
   );
 
-  it.effect("does not use a stored login for an explicit API key", () =>
+  it.effect("does not send an API key to a custom endpoint", () =>
     Effect.gen(function* () {
-      const limits = yield* withNodeServices(
-        readCursorUsageLimits({ apiEndpoint: "" }, { CURSOR_API_KEY: "different-account" }).pipe(
-          Effect.provideService(
-            HttpClient.HttpClient,
-            HttpClient.make(() => Effect.die("must not request usage")),
-          ),
+      const limits = yield* readCursorUsageLimits(
+        { apiEndpoint: "https://cursor.example" },
+        { CURSOR_API_KEY: "different-account" },
+      ).pipe(
+        Effect.provideService(
+          HttpClient.HttpClient,
+          HttpClient.make(() => Effect.die("must not request usage")),
         ),
       );
       expect(limits.unavailable?.reason).toBe("unsupported");

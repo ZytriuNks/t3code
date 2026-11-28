@@ -1,5 +1,13 @@
-import { MousePointer2Icon, PaintbrushIcon, PlusIcon, XIcon } from "lucide-react";
-import { ChevronDown, ChevronUp } from "lucide";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import {
+  MousePointer2Icon,
+  PaintbrushIcon,
+  PlusIcon,
+  XIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  ChevronUpIcon,
+} from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import {
   applyThemeColorPreview,
@@ -24,17 +32,15 @@ import {
 } from "../../themePalette";
 import { useViewportSize } from "../../hooks/useViewportSize";
 import { cn } from "../../lib/utils";
-import { useI18n } from "../../i18n/I18nProvider";
-import type { MessageKey } from "../../i18n/messages";
-import { themeModeMessageKey } from "./ThemePreviewCircles";
 import { Button } from "../ui/button";
 import { ScrollFrame } from "../ui/scroll-frame";
-import { MorphIcon } from "~/components/MorphIcon";
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { getThemeRoleLabel, ThemeColorField } from "./ThemeColorPicker";
+import { ThemeCssEditor } from "./ThemeCssEditor";
 import {
   clearThemeInspectorHover,
   clearThemeInspectorHighlights,
@@ -45,66 +51,55 @@ import {
   showThemeInspectorHover,
   type ThemeElementInspection,
 } from "./themeInspector";
+import { msg, T, useGT, useMessages } from "gt-react";
+import { m, type MessageResolver } from "../../i18n/messages";
 
 const THEME_EDITOR_SIMPLE_ROLES: ReadonlyArray<ThemeColorRole> = ["canvas", "accent"];
 
-type ThemeEditorLabel = MessageKey | "Search" | "Search matches" | "Current match";
-
-function getThemeEditorLabel(label: ThemeEditorLabel, t: (key: MessageKey) => string): string {
-  return label === "Search" || label === "Search matches" || label === "Current match"
-    ? label
-    : t(label);
-}
-
 type ThemeEditorColorFamily = Readonly<{
   id: string;
-  label: ThemeEditorLabel;
+  label: string;
   role: ThemeColorRole;
   roles: ReadonlyArray<ThemeColorRole>;
 }>;
 
 const THEME_EDITOR_ROLE_GROUPS: ReadonlyArray<{
   id: string;
-  title: ThemeEditorLabel;
+  title: string;
   families: ReadonlyArray<ThemeEditorColorFamily>;
 }> = [
   {
     id: "foundation",
-    title: "settings.appearance.theme.group.foundation",
+    title: msg("Foundation"),
     families: [
       {
         id: "background",
-        label: "settings.appearance.theme.family.background",
+        label: msg("Background"),
         role: "canvas",
         roles: ["canvas", "chrome", "toolbar"],
       },
-      {
-        id: "surface",
-        label: "settings.appearance.theme.family.surface",
-        role: "surface",
-        roles: ["surface"],
-      },
+      { id: "surface", label: msg("Surface"), role: "surface", roles: ["surface"] },
       {
         id: "raised-surface",
-        label: "settings.appearance.theme.family.raisedSurface",
+        label: msg("Raised surface"),
         role: "surfaceRaised",
         roles: ["surfaceRaised"],
       },
       {
         id: "overlay",
-        label: "settings.appearance.theme.family.overlay",
+        label: msg("Overlay"),
         role: "surfaceOverlay",
         roles: ["surfaceOverlay"],
       },
       {
         id: "text",
-        label: "settings.appearance.theme.family.text",
+        label: msg("Text"),
         role: "text",
         roles: ["text", "toolbarForeground", "toolbarControlForeground"],
       },
       {
         id: "muted-text",
-        label: "settings.appearance.theme.family.mutedText",
+        label: msg("Muted text"),
         role: "mutedForeground",
         roles: [
           "textMuted",
@@ -117,37 +112,32 @@ const THEME_EDITOR_ROLE_GROUPS: ReadonlyArray<{
       },
       {
         id: "border",
-        label: "settings.appearance.theme.family.border",
+        label: msg("Border"),
         role: "border",
         roles: ["border", "toolbarBorder", "sidebarBorder"],
       },
-      {
-        id: "input",
-        label: "settings.appearance.theme.family.input",
-        role: "input",
-        roles: ["input"],
-      },
+      { id: "input", label: msg("Input"), role: "input", roles: ["input"] },
     ],
   },
   {
     id: "brand-content",
-    title: "settings.appearance.theme.group.brandContent",
+    title: msg("Brand & content"),
     families: [
       {
         id: "subtle-surface",
-        label: "settings.appearance.theme.family.subtleSurface",
+        label: msg("Subtle surface"),
         role: "secondary",
         roles: ["secondary", "secondaryForeground", "muted", "toolbarControl"],
       },
       {
         id: "highlight-surface",
-        label: "settings.appearance.theme.family.highlightSurface",
+        label: msg("Highlight surface"),
         role: "accentSurface",
         roles: ["accentSurface", "accentSurfaceForeground", "toolbarControlHover"],
       },
       {
         id: "accent",
-        label: "settings.appearance.theme.family.accent",
+        label: msg("Accent"),
         role: "accent",
         roles: [
           "accent",
@@ -161,19 +151,19 @@ const THEME_EDITOR_ROLE_GROUPS: ReadonlyArray<{
       },
       {
         id: "action",
-        label: "settings.appearance.theme.family.action",
+        label: msg("Action"),
         role: "messageAction",
         roles: ["messageAction", "messageActionForeground", "messageActionHover"],
       },
       {
         id: "message-surface",
-        label: "settings.appearance.theme.family.messageSurface",
+        label: msg("Message surface"),
         role: "messageSurface",
         roles: ["messageSurface", "messageForeground"],
       },
       {
         id: "code-surface",
-        label: "settings.appearance.theme.family.codeSurface",
+        label: msg("Code surface"),
         role: "codeBackground",
         roles: ["codeBackground", "codeForeground"],
       },
@@ -181,17 +171,17 @@ const THEME_EDITOR_ROLE_GROUPS: ReadonlyArray<{
   },
   {
     id: "search",
-    title: "Search",
+    title: msg("Search"),
     families: [
       {
         id: "search-matches",
-        label: "Search matches",
+        label: msg("Search matches"),
         role: "searchMatchBackground",
         roles: ["searchMatchBackground", "searchMatchForeground"],
       },
       {
         id: "current-match",
-        label: "Current match",
+        label: msg("Current match"),
         role: "searchMatchActiveBackground",
         roles: ["searchMatchActiveBackground", "searchMatchActiveForeground"],
       },
@@ -199,29 +189,29 @@ const THEME_EDITOR_ROLE_GROUPS: ReadonlyArray<{
   },
   {
     id: "context",
-    title: "settings.appearance.theme.group.context",
+    title: msg("Context"),
     families: [
       {
         id: "sidebar-background",
-        label: "settings.appearance.theme.family.sidebarBackground",
+        label: msg("Sidebar background"),
         role: "sidebar",
         roles: ["sidebar", "sidebarForeground"],
       },
       {
         id: "sidebar-controls",
-        label: "settings.appearance.theme.family.sidebarControls",
+        label: msg("Sidebar controls"),
         role: "sidebarControlSurface",
         roles: ["sidebarControlSurface"],
       },
       {
         id: "sidebar-selection",
-        label: "settings.appearance.theme.family.sidebarSelection",
+        label: msg("Sidebar selection"),
         role: "sidebarRowSelected",
         roles: ["sidebarRowHover", "sidebarRowActive", "sidebarRowSelected"],
       },
       {
         id: "terminal-background",
-        label: "settings.appearance.theme.family.terminalBackground",
+        label: msg("Terminal background"),
         role: "terminalBackground",
         roles: [
           "terminalBackground",
@@ -235,17 +225,17 @@ const THEME_EDITOR_ROLE_GROUPS: ReadonlyArray<{
   },
   {
     id: "status",
-    title: "settings.appearance.theme.group.status",
+    title: msg("Status"),
     families: [
       {
         id: "error",
-        label: "settings.appearance.theme.family.error",
+        label: msg("Error"),
         role: "error",
         roles: ["error", "errorForeground", "errorSurface"],
       },
       {
         id: "warning",
-        label: "settings.appearance.theme.family.warning",
+        label: msg("Warning"),
         role: "warning",
         roles: ["warning", "warningForeground", "warningSurface"],
       },
@@ -262,6 +252,11 @@ const THEME_EDITOR_COLOR_FAMILY_BY_ROLE = new Map(
 
 function getThemeEditorColorFamily(role: ThemeColorRole): ThemeEditorColorFamily | null {
   return THEME_EDITOR_COLOR_FAMILY_BY_ROLE.get(role) ?? null;
+}
+
+function themeEditorRoleLabel(role: ThemeColorRole, resolve: MessageResolver = m): string {
+  const family = getThemeEditorColorFamily(role);
+  return family ? resolve(family.label) : getThemeRoleLabel(role, resolve);
 }
 
 type ThemeEditorColors = ThemeColors;
@@ -354,6 +349,8 @@ export function ThemeEditorPanel({
   seedName?: string | undefined;
   restoreTheme: () => void;
 }) {
+  const messages = useMessages();
+  const gt = useGT();
   const isEditing = editingTheme !== null;
   const [name, setName] = useState("");
   const [activeAppearance, setActiveAppearance] = useState<ThemeAppearance>(initialAppearance);
@@ -365,9 +362,10 @@ export function ThemeEditorPanel({
     Record<ThemeAppearance, boolean>
   >({ light: false, dark: false });
   const [shouldRegenerateGuidedColors, setShouldRegenerateGuidedColors] = useState(false);
+  const [css, setCss] = useState("");
+  const [cssOpen, setCssOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isMinimized, setIsMinimized] = useState(false);
-  const { t } = useI18n();
   const [roleQuery, setRoleQuery] = useState("");
   const [isInspecting, setIsInspecting] = useState(false);
   const [selectedRole, setSelectedRole] = useState<ThemeColorRole | null>(null);
@@ -377,6 +375,11 @@ export function ThemeEditorPanel({
   const [position, setPosition] = useState<{ x: number; y: number; width: number } | null>(null);
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const colorEditSnapshotRef = useRef<{
+    colorsByAppearance: ThemeEditorColorsByAppearance;
+    simpleColorsDirtyByAppearance: Record<ThemeAppearance, boolean>;
+    shouldRegenerateGuidedColors: boolean;
+  } | null>(null);
   const dragOffsetRef = useRef<{ dx: number; dy: number; width: number } | null>(null);
   const resizeStartRef = useRef<{
     pointerX: number;
@@ -413,6 +416,8 @@ export function ThemeEditorPanel({
       setSimpleColorsDirtyByAppearance({ light: false, dark: false });
       setShouldRegenerateGuidedColors(sourceTheme !== null && sourceTheme.managed !== true);
       setColorsByAppearance(nextColors);
+      setCss(sourceTheme?.css ?? "");
+      setCssOpen(Boolean(sourceTheme?.css));
       setSelectedRole(null);
       setUsageCount(null);
       setIsInspecting(false);
@@ -431,24 +436,24 @@ export function ThemeEditorPanel({
             (theme.id === nameTargetId || theme.label.trim().toLowerCase() === normalizedName),
         ) ?? null);
   const takenAppearances = mergeTarget ? getThemeModes(mergeTarget) : [];
+  // A merge keeps the target's CSS when this draft has none.
+  const cssForSave = css.trim() ? css : (mergeTarget?.css ?? "");
   const editableAppearances = editingTheme ? getThemeModes(editingTheme) : null;
 
   const appearanceLockReason = (appearance: ThemeAppearance): string | null => {
     if (editableAppearances && !editableAppearances.includes(appearance)) {
-      return t(
-        appearance === "light"
-          ? "settings.appearance.theme.panel.missingLightPalette"
-          : "settings.appearance.theme.panel.missingDarkPalette",
-        { name: editingTheme?.label ?? "" },
-      );
+      return appearance === "light"
+        ? gt("“{label}” has no light palette. Create a theme with the same name to add one.", {
+            label: editingTheme?.label,
+          })
+        : gt("“{label}” has no dark palette. Create a theme with the same name to add one.", {
+            label: editingTheme?.label,
+          });
     }
     if (!isEditing && takenAppearances.includes(appearance)) {
-      return t(
-        appearance === "light"
-          ? "settings.appearance.theme.panel.takenLightPalette"
-          : "settings.appearance.theme.panel.takenDarkPalette",
-        { name: mergeTarget?.label ?? "" },
-      );
+      return appearance === "light"
+        ? gt("“{label}” already has a light palette.", { label: mergeTarget?.label })
+        : gt("“{label}” already has a dark palette.", { label: mergeTarget?.label });
     }
     return null;
   };
@@ -470,8 +475,8 @@ export function ThemeEditorPanel({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies the edited colors to the document as a live theme preview while the editor is open
   useEffect(() => {
     if (!open) return;
-    applyThemeColorPreview(colorsByAppearance[activeAppearance], activeAppearance);
-  }, [activeAppearance, colorsByAppearance, open]);
+    applyThemeColorPreview(colorsByAppearance[activeAppearance], activeAppearance, cssForSave);
+  }, [activeAppearance, colorsByAppearance, cssForSave, open]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restores the document theme when the editor closes or unmounts
   useEffect(() => {
@@ -503,6 +508,25 @@ export function ThemeEditorPanel({
       }));
     }
     if (isAdvanced) setShouldRegenerateGuidedColors(true);
+  };
+
+  // A color edit also rewrites derived roles, so cancelling restores the whole snapshot rather than
+  // replaying the previous value through updateColor.
+  const startColorEdit = () => {
+    colorEditSnapshotRef.current = {
+      colorsByAppearance,
+      simpleColorsDirtyByAppearance,
+      shouldRegenerateGuidedColors,
+    };
+  };
+
+  const cancelColorEdit = () => {
+    const snapshot = colorEditSnapshotRef.current;
+    colorEditSnapshotRef.current = null;
+    if (!snapshot) return;
+    setColorsByAppearance(snapshot.colorsByAppearance);
+    setSimpleColorsDirtyByAppearance(snapshot.simpleColorsDirtyByAppearance);
+    setShouldRegenerateGuidedColors(snapshot.shouldRegenerateGuidedColors);
   };
 
   const selectThemeRole = (role: ThemeColorRole, reveal = false) => {
@@ -631,12 +655,7 @@ export function ThemeEditorPanel({
     };
     const showInspection = (inspection: ThemeElementInspection) => {
       hoverInspection = inspection;
-      showThemeInspectorHover(
-        inspection,
-        getThemeEditorColorFamily(inspection.role)
-          ? getThemeEditorLabel(getThemeEditorColorFamily(inspection.role)!.label, t)
-          : getThemeRoleLabel(inspection.role, t),
-      );
+      showThemeInspectorHover(inspection, themeEditorRoleLabel(inspection.role));
     };
     const handlePointerOver = (event: PointerEvent) => {
       const target = event.target;
@@ -677,6 +696,9 @@ export function ThemeEditorPanel({
           : inspectThemeRoleAtElement(target);
       if (!inspection) return;
       clearHover();
+      // preventDefault keeps focus put; blur so a focused color field commits its draft before
+      // selectThemeRole can switch modes and unmount it.
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       selectThemeRole(inspection.role, true);
       shouldDisarmAfterClick = true;
     };
@@ -689,8 +711,10 @@ export function ThemeEditorPanel({
       shouldDisarmAfterClick = false;
     };
     const cancelInspection = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) return;
+      // Esc leaves inspection only; Settings must not see it and close too.
       event.preventDefault();
+      event.stopImmediatePropagation();
       clearHover();
       clearInspectorSelection();
     };
@@ -699,12 +723,7 @@ export function ThemeEditorPanel({
       hoverFrame = requestAnimationFrame(() => {
         hoverFrame = null;
         if (hoverInspection) {
-          showThemeInspectorHover(
-            hoverInspection,
-            getThemeEditorColorFamily(hoverInspection.role)
-              ? getThemeEditorLabel(getThemeEditorColorFamily(hoverInspection.role)!.label, t)
-              : getThemeRoleLabel(hoverInspection.role, t),
-          );
+          showThemeInspectorHover(hoverInspection, themeEditorRoleLabel(hoverInspection.role));
         }
       });
     };
@@ -729,7 +748,7 @@ export function ThemeEditorPanel({
       if (hoverFrame !== null) cancelAnimationFrame(hoverFrame);
       clearThemeInspectorHover();
     };
-  }, [clearInspectorSelection, isInspecting, open, selectThemeRole, t]);
+  }, [clearInspectorSelection, isInspecting, open, selectThemeRole]);
 
   const handleAdvancedChange = (checked: boolean) => {
     setIsAdvanced(checked);
@@ -760,7 +779,16 @@ export function ThemeEditorPanel({
 
   const handleSubmit = () => {
     if (!name.trim()) {
-      setError(t("settings.appearance.theme.panel.nameRequired"));
+      setError(gt("Name your theme first."));
+      return;
+    }
+
+    if (mergeTarget?.css && css.trim() && mergeTarget.css !== css) {
+      setError(
+        gt("“{label}” has different custom CSS. Use the same CSS or pick another name.", {
+          label: mergeTarget.label,
+        }),
+      );
       return;
     }
 
@@ -784,12 +812,13 @@ export function ThemeEditorPanel({
         const collision = editedModes.find((mode) => takenAppearances.includes(mode));
         if (collision) {
           setError(
-            t(
-              collision === "light"
-                ? "settings.appearance.theme.panel.mergeLightCollision"
-                : "settings.appearance.theme.panel.mergeDarkCollision",
-              { name: mergeTarget.label },
-            ),
+            collision === "light"
+              ? gt("“{label}” already has a light palette. Pick another name.", {
+                  label: mergeTarget.label,
+                })
+              : gt("“{label}” already has a dark palette. Pick another name.", {
+                  label: mergeTarget.label,
+                }),
           );
           return;
         }
@@ -806,6 +835,7 @@ export function ThemeEditorPanel({
               ...Object.fromEntries(editedModes.map((mode) => [mode, colorsForSave[mode]])),
             },
             ...(mergeTarget.managed === true && !isAdvanced ? { managed: true } : {}),
+            ...(cssForSave ? { css: cssForSave } : {}),
           }),
           ...(mergeTarget.collection ? { collection: mergeTarget.collection } : {}),
         });
@@ -825,13 +855,16 @@ export function ThemeEditorPanel({
               ? { variants: { [variantAppearance]: colorsForSave[variantAppearance] } }
               : {}),
             ...(isAdvanced ? {} : { managed: true }),
+            ...(cssForSave ? { css: cssForSave } : {}),
           }),
           ...(editingTheme.collection ? { collection: editingTheme.collection } : {}),
         });
       } else if (mergeTarget) {
         if (takenAppearances.includes(activeAppearance)) {
           setError(
-            t("settings.appearance.theme.panel.mergeBothTaken", { name: mergeTarget.label }),
+            gt("“{label}” already has light and dark palettes. Pick another name.", {
+              label: mergeTarget.label,
+            }),
           );
           return;
         }
@@ -848,6 +881,7 @@ export function ThemeEditorPanel({
               [activeAppearance]: colorsForSave[activeAppearance],
             },
             ...(mergeTarget.managed === true && !isAdvanced ? { managed: true } : {}),
+            ...(cssForSave ? { css: cssForSave } : {}),
           }),
           ...(mergeTarget.collection ? { collection: mergeTarget.collection } : {}),
         });
@@ -859,6 +893,7 @@ export function ThemeEditorPanel({
             appearance: activeAppearance,
             colors: colorsForSave[activeAppearance],
             ...(isAdvanced ? {} : { managed: true }),
+            ...(cssForSave ? { css: cssForSave } : {}),
           }),
         );
       }
@@ -878,26 +913,26 @@ export function ThemeEditorPanel({
             if (retiredTheme) installCustomTheme(retiredTheme);
           } catch {}
         }
-        setError(t("settings.appearance.theme.panel.activateFailed"));
+        setError(gt("Theme saved, but it could not be made active. Try again."));
         return;
       }
       onOpenChange(false);
     } catch (cause) {
       setError(
         cause instanceof Error
-          ? cause.message
-          : t(
-              isEditing
-                ? "settings.appearance.theme.panel.saveFailed"
-                : "settings.appearance.theme.panel.createFailed",
-            ),
+          ? (errorDisplayMessage(cause, m) ?? cause.message)
+          : isEditing
+            ? gt("Could not save the theme.")
+            : gt("Could not create the theme."),
       );
     }
   };
 
   const renderNameField = () => (
     <label className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] items-center gap-3">
-      <span className="text-sm font-medium">{t("settings.appearance.theme.panel.themeName")}</span>
+      <span className="text-sm font-medium">
+        <T>Theme name</T>
+      </span>
       <Input
         autoFocus
         size="sm"
@@ -905,11 +940,7 @@ export function ThemeEditorPanel({
           setName(event.currentTarget.value);
           setError(null);
         }}
-        placeholder={t(
-          isEditing
-            ? "settings.appearance.theme.panel.themeName"
-            : "settings.appearance.theme.panel.themeNameHint",
-        )}
+        placeholder={isEditing ? gt("Theme name") : gt("e.g. Aurora")}
         value={name}
       />
     </label>
@@ -920,23 +951,20 @@ export function ThemeEditorPanel({
     // Use aria-disabled so locked modes remain hoverable for explanatory tooltips.
     const button = (
       <Toggle aria-disabled={lockReason !== null} value={appearance}>
-        {t(themeModeMessageKey(appearance))}
+        {appearance === "light" ? gt("Light") : gt("Dark")}
       </Toggle>
     );
     if (lockReason === null) return button;
-    return (
-      <Tooltip>
-        <TooltipTrigger render={button} />
-        <TooltipPopup>{lockReason}</TooltipPopup>
-      </Tooltip>
-    );
+    return <SharedTooltipTrigger render={button} label={lockReason} />;
   };
 
   const renderAppearanceButtons = () => (
     <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] items-center gap-3">
-      <span className="text-sm font-medium">{t("settings.appearance.theme.panel.appearance")}</span>
+      <span className="text-sm font-medium">
+        <T>Appearance</T>
+      </span>
       <ToggleGroup
-        aria-label={t("settings.appearance.theme.panel.appearanceLabel")}
+        aria-label={gt("Theme appearance")}
         variant="segmented"
         value={[activeAppearance]}
         onValueChange={(next) => {
@@ -958,28 +986,40 @@ export function ThemeEditorPanel({
   const renderColorsHeader = () => (
     <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] items-start gap-3">
       <div>
-        <h3 className="text-sm font-medium">{t("settings.appearance.theme.panel.colors")}</h3>
+        <h3 className="text-sm font-medium">
+          <T>Colors</T>
+        </h3>
         {isAdvanced ? null : (
           <p className="text-xs text-muted-foreground">
-            {t("settings.appearance.theme.panel.simpleHint")}
+            <T>Two colors, rest derived</T>
           </p>
         )}
       </div>
       <div className="flex min-w-0 items-start gap-3">
         {isAdvanced ? (
           <Input
-            aria-label={t("settings.appearance.theme.panel.filterColors")}
+            aria-label={gt("Filter colors")}
             className="min-w-0 flex-1"
             onChange={(event) => setRoleQuery(event.currentTarget.value)}
-            placeholder={t("settings.appearance.theme.panel.filterColors")}
+            onKeyDown={(event) => {
+              if (event.key !== "Escape" || !roleQuery) return;
+              if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+              event.preventDefault();
+              event.stopPropagation();
+              setRoleQuery("");
+            }}
+            placeholder={gt("Filter colors")}
             size="sm"
             value={roleQuery}
           />
         ) : null}
         <label className="ml-auto flex shrink-0 cursor-pointer items-center gap-2 pt-0.5 text-sm font-medium">
-          <span>{t("settings.appearance.theme.panel.advanced")}</span>
+          <span>
+            <T>Advanced</T>
+          </span>
           <Switch
-            aria-label={t("settings.appearance.theme.panel.advancedLabel")}
+            aria-label={gt("Use advanced theme colors")}
             checked={isAdvanced}
             onCheckedChange={(checked) => handleAdvancedChange(Boolean(checked))}
           />
@@ -996,8 +1036,10 @@ export function ThemeEditorPanel({
       {families.map((family) => (
         <ThemeColorField
           key={family.id}
-          label={getThemeEditorLabel(family.label, t)}
+          label={messages(family.label)}
           onChange={updateColor}
+          onEditCancel={cancelColorEdit}
+          onEditStart={startColorEdit}
           onSelect={selectThemeRole}
           onToggleSelected={toggleThemeRole}
           role={family.role}
@@ -1015,10 +1057,7 @@ export function ThemeEditorPanel({
       families: group.families.filter(
         (family) =>
           !query ||
-          [
-            getThemeEditorLabel(family.label, t),
-            ...family.roles.map((role) => getThemeRoleLabel(role, t)),
-          ]
+          [messages(family.label), ...family.roles.map((role) => getThemeRoleLabel(role, messages))]
             .join(" ")
             .toLowerCase()
             .includes(query),
@@ -1028,15 +1067,13 @@ export function ThemeEditorPanel({
       <div className="space-y-5">
         {groups.map((group) => (
           <section className="space-y-2" key={group.id}>
-            <h4 className="text-sm font-medium text-foreground">
-              {getThemeEditorLabel(group.title, t)}
-            </h4>
+            <h4 className="text-sm font-medium text-foreground">{messages(group.title)}</h4>
             {renderRoleFields(group.families, "grid gap-1")}
           </section>
         ))}
         {groups.length === 0 ? (
           <p className="text-xs text-muted-foreground">
-            {t("settings.appearance.theme.panel.noMatches")}
+            <T>No matches.</T>
           </p>
         ) : null}
       </div>
@@ -1046,14 +1083,12 @@ export function ThemeEditorPanel({
           <ThemeColorField
             key={role}
             onChange={updateColor}
+            onEditCancel={cancelColorEdit}
+            onEditStart={startColorEdit}
             onSelect={selectThemeRole}
             onToggleSelected={toggleThemeRole}
             role={role}
-            label={t(
-              role === "canvas"
-                ? "settings.appearance.theme.family.background"
-                : "settings.appearance.theme.family.accent",
-            )}
+            label={role === "canvas" ? gt("Background") : gt("Accent")}
             selected={selectedRole === role}
             value={colorsByAppearance[activeAppearance][role]}
           />
@@ -1143,15 +1178,22 @@ export function ThemeEditorPanel({
 
   return (
     <div
-      aria-label={t(
-        isEditing ? "settings.appearance.theme.edit" : "settings.appearance.theme.create",
-      )}
+      aria-label={isEditing ? gt("Edit theme") : gt("Create theme")}
       className={cn(
         "dialog-glass fixed z-[110] flex max-h-[min(42rem,calc(100dvh-6rem))] w-[min(26rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-xl border text-popover-foreground",
         position === null && "bottom-4 right-4",
         isMinimized && "max-h-none",
       )}
       data-theme-editor-panel
+      onKeyDown={(event) => {
+        // Popups opened from the editor are portaled outside it and handle their own Esc.
+        if (event.key !== "Escape" || event.defaultPrevented) return;
+        if (!event.currentTarget.contains(event.target as Node)) return;
+        // Base UI's document listener can dismiss on a bare IME Escape (keyCode 229).
+        event.stopPropagation();
+        if (event.repeat || event.nativeEvent.isComposing || event.keyCode === 229) return;
+        onOpenChange(false);
+      }}
       ref={panelRef}
       role="dialog"
       style={{
@@ -1171,26 +1213,20 @@ export function ThemeEditorPanel({
       >
         <div className="flex min-w-0 flex-1 items-baseline gap-2">
           <h2 className="shrink-0 truncate text-sm font-medium">
-            {t(isEditing ? "settings.appearance.theme.edit" : "settings.appearance.theme.create")}
+            {isEditing ? gt("Edit theme") : gt("Create theme")}
           </h2>
           {isMinimized ? null : (
             <p className="truncate text-xs text-muted-foreground">
               {isInspecting
-                ? t("settings.appearance.theme.panel.selectElement")
+                ? gt("Select an element · Esc to cancel")
                 : selectedRole
-                  ? t(
-                      usageCount === 1
-                        ? "settings.appearance.theme.panel.usageOne"
-                        : "settings.appearance.theme.panel.usageOther",
-                      {
-                        label:
-                          isAdvanced && getThemeEditorColorFamily(selectedRole)
-                            ? getThemeEditorLabel(getThemeEditorColorFamily(selectedRole)!.label, t)
-                            : getThemeRoleLabel(selectedRole, t),
-                        count: usageCount ?? 0,
-                      },
-                    )
-                  : t("settings.appearance.theme.panel.selectColor")}
+                  ? gt("{label} · {count, plural, one {{count} use} other {{count} uses}}", {
+                      label: isAdvanced
+                        ? themeEditorRoleLabel(selectedRole, messages)
+                        : getThemeRoleLabel(selectedRole, messages),
+                      count: usageCount ?? 0,
+                    })
+                  : gt("Select a color below")}
             </p>
           )}
         </div>
@@ -1198,11 +1234,9 @@ export function ThemeEditorPanel({
           <TooltipTrigger
             render={
               <Button
-                aria-label={t(
-                  isInspecting
-                    ? "settings.appearance.theme.panel.cancelInspectLabel"
-                    : "settings.appearance.theme.panel.inspectLabel",
-                )}
+                aria-label={
+                  isInspecting ? gt("Cancel inspecting app colors") : gt("Inspect app colors")
+                }
                 aria-pressed={isInspecting}
                 size="xs"
                 variant={isInspecting ? "secondary" : "ghost"}
@@ -1215,36 +1249,24 @@ export function ThemeEditorPanel({
                 }}
               >
                 <MousePointer2Icon />
-                {t(
-                  isInspecting
-                    ? "settings.general.cancel"
-                    : "settings.appearance.theme.panel.inspect",
-                )}
+                {isInspecting ? gt("Cancel") : gt("Inspect")}
               </Button>
             }
           />
           <TooltipPopup data-theme-editor-panel="">
-            {t(
-              isInspecting
-                ? "settings.appearance.theme.panel.cancelInspectTooltip"
-                : "settings.appearance.theme.panel.inspectTooltip",
-            )}
+            {isInspecting ? gt("Cancel and clear the selection") : gt("Pick a color from the app")}
           </TooltipPopup>
         </Tooltip>
         <Button
-          aria-label={t(
-            isMinimized
-              ? "settings.appearance.theme.panel.expand"
-              : "settings.appearance.theme.panel.minimize",
-          )}
+          aria-label={isMinimized ? gt("Expand the theme editor") : gt("Minimize the theme editor")}
           size="icon-xs"
           variant="ghost"
           onClick={() => setIsMinimized(!isMinimized)}
         >
-          <MorphIcon icon={isMinimized ? ChevronUp : ChevronDown} />
+          {isMinimized ? <ChevronUpIcon /> : <ChevronDownIcon />}
         </Button>
         <Button
-          aria-label={t("settings.appearance.theme.panel.close")}
+          aria-label={gt("Close the theme editor")}
           size="icon-xs"
           variant="ghost"
           onClick={() => onOpenChange(false)}
@@ -1255,11 +1277,9 @@ export function ThemeEditorPanel({
 
       {isMinimized ? null : (
         <>
-          <ScrollFrame variant="compact" className="flex-1">
+          <ScrollFrame className="flex-1">
             <div className="min-h-0 flex-1 space-y-3 overflow-y-auto py-3 pl-3 pr-1.5">
               {renderNameField()}
-              {/* Inline and above the color list: the panel scrolls, and an
-                error parked below every role would go unseen. */}
               {error ? (
                 <p aria-live="polite" className="text-sm text-destructive">
                   {error}
@@ -1270,32 +1290,50 @@ export function ThemeEditorPanel({
                 {renderColorsHeader()}
                 {renderColorFields()}
               </div>
+              <div className="space-y-2">
+                <Button
+                  aria-expanded={cssOpen}
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => setCssOpen(!cssOpen)}
+                >
+                  {cssOpen ? <ChevronDownIcon /> : <ChevronRightIcon />}
+                  <T>Custom CSS</T>
+                </Button>
+                {cssOpen ? (
+                  <>
+                    <p className="text-xs text-muted-foreground">
+                      <T>
+                        Saved with this theme and included when you export it. Web and desktop only.
+                        Rules that load remote files are ignored.
+                      </T>
+                    </p>
+                    <ThemeCssEditor value={css} onChange={setCss} />
+                  </>
+                ) : null}
+              </div>
             </div>
           </ScrollFrame>
           <div className="flex items-center justify-end gap-2 border-t border-border/70 px-3 py-2">
             <Button size="sm" variant="ghost" onClick={() => onOpenChange(false)}>
-              {t("settings.general.cancel")}
+              <T>Cancel</T>
             </Button>
             <Button disabled={!name.trim()} size="sm" onClick={handleSubmit}>
               {isEditing ? (
                 mergeTarget ? (
-                  t("settings.appearance.theme.panel.mergeInto", { name: mergeTarget.label })
+                  gt("Merge into “{label}”", { label: mergeTarget.label })
                 ) : (
-                  t("settings.appearance.theme.panel.saveChanges")
+                  gt("Save changes")
                 )
               ) : mergeTarget ? (
                 <>
                   <PlusIcon />
-                  {t(
-                    activeAppearance === "light"
-                      ? "settings.appearance.theme.panel.addLightPalette"
-                      : "settings.appearance.theme.panel.addDarkPalette",
-                  )}
+                  {activeAppearance === "light" ? gt("Add light palette") : gt("Add dark palette")}
                 </>
               ) : (
                 <>
                   <PaintbrushIcon />
-                  {t("settings.appearance.theme.create")}
+                  <T>Create theme</T>
                 </>
               )}
             </Button>

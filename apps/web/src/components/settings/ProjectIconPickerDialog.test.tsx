@@ -1,11 +1,7 @@
+import { getTranslationsSnapshot, GTProvider, initializeGT } from "gt-react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
-
-vi.mock("../../hooks/useSettings", () => ({
-  useClientSettings: <T,>(selector: (settings: { readonly language: "zh-CN" }) => T) =>
-    selector({ language: "zh-CN" }),
-}));
 
 vi.mock("../ui/button", () => ({
   Button: ({ children }: { readonly children?: ReactNode }) => <button>{children}</button>,
@@ -42,12 +38,18 @@ vi.mock("../ui/toggle-group", () => ({
 }));
 
 import { ProjectIconPickerDialog } from "./ProjectIconPickerDialog";
-import { I18nProvider } from "../../i18n/I18nProvider";
+import chinese from "../../i18n/translations/zh.json";
 
 describe("ProjectIconPickerDialog", () => {
-  it("shows icons first and selects them for an automatic project", () => {
+  it("shows icons first and selects them for an automatic project", async () => {
+    initializeGT({
+      defaultLocale: "en",
+      locales: ["en", "zh"],
+      loadTranslations: async (locale) => (locale === "zh" ? chinese : {}),
+    });
+    const translations = await getTranslationsSnapshot("zh");
     const markup = renderToStaticMarkup(
-      <I18nProvider>
+      <GTProvider locale="zh" translations={translations}>
         <ProjectIconPickerDialog
           current={null}
           projectName="Test"
@@ -55,11 +57,13 @@ describe("ProjectIconPickerDialog", () => {
           onOpenChange={() => {}}
           onSelect={() => {}}
         />
-      </I18nProvider>,
+      </GTProvider>,
     );
 
     expect(markup).toContain('data-current="lucide"');
-    expect(markup.indexOf(">图标<")).toBeLessThan(markup.indexOf(">表情符号<"));
+    expect(markup).toContain(">图标<");
+    expect(markup).toContain(">表情<");
+    expect(markup.indexOf(">图标<")).toBeLessThan(markup.indexOf(">表情<"));
     expect(markup).toContain('aria-label="图标颜色"');
     expect(markup).toContain("选择项目图标");
   });

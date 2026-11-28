@@ -1,52 +1,44 @@
 import type { ConnectionStatusCopy } from "@t3tools/client-runtime/connection";
-import type { LanguagePreference } from "@t3tools/contracts/settings";
-import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import { GTProvider } from "gt-react";
+import { createContext, type ReactNode, useContext, useSyncExternalStore } from "react";
 
 import { useClientSettings } from "../hooks/useSettings";
-import { resolveAppLanguage, resolveSystemLocale, type AppLanguage } from "./locale";
+import { resolveAppLanguage, type AppLanguage } from "./locale";
 import { translate, type MessageKey, type MessageValues } from "./messages";
+import { getFormattingLocale, getI18nSnapshot, persistGTLocale, subscribeI18n } from "./runtime";
 
 export interface I18nContextValue {
   readonly language: AppLanguage;
-  readonly preference: LanguagePreference;
+  readonly preference: string;
   readonly t: (key: MessageKey, values?: MessageValues) => string;
 }
 
-const defaultValue: I18nContextValue = {
+const I18nContext = createContext<I18nContextValue>({
   language: "en",
   preference: "system",
   t: (key, values) => translate("en", key, values),
-};
+});
 
-const I18nContext = createContext<I18nContextValue>(defaultValue);
+const reloadToSetting = (state: { readonly locale: string }) => persistGTLocale(state.locale);
 
-function readSystemLocale(): string | null {
-  if (typeof window === "undefined" || typeof navigator === "undefined") return null;
-
-  return resolveSystemLocale({
-    desktopLocale: window.desktopBridge?.getSystemLocale?.() ?? null,
-    browserLanguages:
-      navigator.languages.length > 0
-        ? navigator.languages
-        : navigator.language
-          ? [navigator.language]
-          : [],
-  });
+export function useFormattingLocale(): string | undefined {
+  return useSyncExternalStore(subscribeI18n, getFormattingLocale, getFormattingLocale);
 }
 
 export function I18nProvider({ children }: { readonly children: ReactNode }) {
+  const { locale, translations } = useSyncExternalStore(
+    subscribeI18n,
+    getI18nSnapshot,
+    getI18nSnapshot,
+  );
   const preference = useClientSettings((settings) => settings.language);
-  const [systemLocale] = useState(readSystemLocale);
-  const language = resolveAppLanguage(preference, systemLocale);
+  const language = resolveAppLanguage(locale, null);
   const t = (key: MessageKey, values?: MessageValues) => translate(language, key, values);
-  const value = (() => ({ language, preference, t }))();
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sets the document element's lang attribute to the active language
-  useEffect(() => {
-    document.documentElement.lang = language;
-  }, [language]);
-
-  return <I18nContext value={value}>{children}</I18nContext>;
+  return (
+    <GTProvider locale={locale} translations={translations} _reload={reloadToSetting}>
+      <I18nContext value={{ language, preference, t }}>{children}</I18nContext>
+    </GTProvider>
+  );
 }
 
 export function useI18n(): I18nContextValue {

@@ -728,7 +728,7 @@ describe("ClaudeAdapterV2 replay testkit", () => {
       const entries: Array<ProviderReplayEntry> = [];
 
       const recordingExit = yield* Effect.exit(
-        Effect.tryPromise(() =>
+        Effect.promise(() =>
           recordInterruptedClaudeQuery({
             scenario: "interrupt-without-tool-use",
             prompt: "use a tool",

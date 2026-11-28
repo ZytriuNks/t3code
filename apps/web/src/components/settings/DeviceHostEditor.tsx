@@ -1,3 +1,4 @@
+import { T, useGT } from "gt-react";
 import { useState } from "react";
 import * as Option from "effect/Option";
 import type { SshDeviceHostConfig } from "@t3tools/contracts";
@@ -22,8 +23,8 @@ import {
   parseDeviceHostDraft,
   type DeviceHostCheckTarget,
 } from "./deviceHostConnectionChecks";
-import { useI18n } from "../../i18n/I18nProvider";
-import { ScrollFrame } from "../ui/scroll-frame";
+
+const EXAMPLE_HOST_NAME = "Mac mini";
 
 export function DeviceHostEditor({
   host,
@@ -77,7 +78,7 @@ function DeviceHostEditorForm({
   onSave: (host: SshDeviceHostConfig) => void;
   onClose: () => void;
 }) {
-  const { t } = useI18n();
+  const gt = useGT();
   const [draft, setDraft] = useState(host);
   const [expandedChecks, setExpandedChecks] = useState<{ key: string; open: boolean } | null>(null);
   const { checks, testConnection } = useHostConnectionChecks(targets);
@@ -91,12 +92,12 @@ function DeviceHostEditorForm({
     targets.length === 1 ||
     (expandedChecks?.key === connectionKey ? expandedChecks.open : failed > 0);
   const checkSummary = checking
-    ? t("settings.devices.hosts.checkingEnvironments")
+    ? gt("Checking environments…")
     : results
       ? failed
-        ? `${failed} of ${targets.length} failed`
-        : t("settings.devices.hosts.checksPassed")
-      : t("settings.devices.hosts.checkBeforeSaving");
+        ? gt("{failed} of {total} failed", { failed, total: targets.length })
+        : gt("Connection checks passed")
+      : gt("Check access before saving");
   return (
     <form
       className="flex min-h-0 flex-col"
@@ -106,19 +107,21 @@ function DeviceHostEditorForm({
       }}
     >
       <DialogHeader>
-        <DialogTitle>
-          {isNew ? t("settings.devices.hosts.addTitle") : t("settings.devices.hosts.editTitle")}
-        </DialogTitle>
+        <DialogTitle>{isNew ? gt("Add device host") : gt("Edit device host")}</DialogTitle>
         <DialogDescription>
           {targets.length === 1
-            ? t("settings.devices.hosts.connectFromOne", { environment: targets[0]!.label })
-            : t("settings.devices.hosts.connectFromMany", { count: targets.length })}{" "}
-          {t("settings.devices.hosts.sameMachineSkipped")}
+            ? gt("Connect from {environment}.", { environment: targets[0]?.label })
+            : gt("{count, plural, other {Connect from {count} selected environments.}}", {
+                count: targets.length,
+              })}{" "}
+          <T>Hosts on the same machine are skipped.</T>
         </DialogDescription>
       </DialogHeader>
       <DialogPanel>
         <label className="block space-y-1.5 text-sm">
-          <span>{t("settings.devices.hosts.name")}</span>
+          <span>
+            <T>Name</T>
+          </span>
           <Input
             autoFocus
             required
@@ -128,11 +131,13 @@ function DeviceHostEditorForm({
               const label = event.target.value;
               setDraft((current) => ({ ...current, label }));
             }}
-            placeholder={t("settings.devices.hosts.namePlaceholder")}
+            placeholder={EXAMPLE_HOST_NAME}
           />
         </label>
         <label className="block space-y-1.5 text-sm">
-          <span>{t("settings.devices.hosts.sshTarget")}</span>
+          <span>
+            <T>SSH target</T>
+          </span>
           <Input
             required
             value={draft.target}
@@ -141,7 +146,7 @@ function DeviceHostEditorForm({
               const target = event.target.value;
               setDraft((current) => ({ ...current, target }));
             }}
-            placeholder={t("settings.devices.hosts.sshTargetPlaceholder")}
+            placeholder={gt("user@host or SSH alias")}
           />
         </label>
         <details
@@ -149,11 +154,13 @@ function DeviceHostEditorForm({
           className="text-sm"
         >
           <summary className="cursor-pointer text-muted-foreground">
-            {t("settings.devices.hosts.sshOptions")}
+            <T>SSH options</T>
           </summary>
           <div className="mt-3 grid grid-cols-[minmax(0,1fr)_7rem] gap-3">
             <label className="block space-y-1.5">
-              <span>{t("settings.devices.hosts.identityFile")}</span>
+              <span>
+                <T>Identity file</T>
+              </span>
               <Input
                 value={draft.identityFile ?? ""}
                 disabled={busy}
@@ -164,11 +171,13 @@ function DeviceHostEditorForm({
                     return identityFile ? { ...rest, identityFile } : rest;
                   });
                 }}
-                placeholder={t("settings.devices.hosts.sshConfigDefault")}
+                placeholder={gt("SSH config default")}
               />
             </label>
             <label className="block space-y-1.5">
-              <span>{t("settings.devices.hosts.port")}</span>
+              <span>
+                <T>Port</T>
+              </span>
               <Input
                 type="number"
                 min={1}
@@ -182,12 +191,12 @@ function DeviceHostEditorForm({
                     return port ? { ...rest, port: Number(port) } : rest;
                   });
                 }}
-                placeholder={t("settings.devices.hosts.default")}
+                placeholder={gt("Default", { $context: "uses the default SSH port" })}
               />
             </label>
           </div>
           <p className="mt-2 text-xs text-muted-foreground">
-            {t("settings.devices.hosts.optionalResolved")}
+            <T>Optional. Resolved separately on each environment.</T>
           </p>
         </details>
         <Collapsible
@@ -204,7 +213,7 @@ function DeviceHostEditorForm({
               <div className="min-w-0 text-xs [--inline-button-white-space:normal]">
                 <CollapsibleTrigger
                   disabled={!results}
-                  aria-label={`${checkSummary}. Per-machine results`}
+                  aria-label={gt("{summary}. Per-machine results", { summary: checkSummary })}
                   render={<InlineButton tone="muted" />}
                 >
                   <span role="status" className="text-left">
@@ -227,8 +236,7 @@ function DeviceHostEditorForm({
                 if (Option.isSome(input)) void testConnection(input.value);
               }}
             >
-              {checking ? <Spinner size="xs" /> : null}
-              {t("settings.devices.hosts.testConnection")}
+              {checking ? <Spinner size="xs" /> : null} <T>Test connection</T>
             </Button>
           </div>
           {results ? (
@@ -247,22 +255,20 @@ function DeviceHostEditorForm({
                       >
                         {result.status === "pending" ? (
                           <>
-                            <Spinner size="xs" /> Checking…
+                            <Spinner size="xs" /> <T>Checking…</T>
                           </>
                         ) : result.status === "local" ? (
                           <>
-                            <MonitorIcon className="size-3" />
-                            {t("settings.devices.hosts.local")}
+                            <MonitorIcon className="size-3" /> <T>Already available locally</T>
                           </>
                         ) : result.status === "failed" ? (
                           <>
-                            <XIcon className="size-3" />
-                            {t("settings.devices.hosts.failed")}
+                            <XIcon className="size-3" />{" "}
+                            {gt("Failed", { $context: "connection check status" })}
                           </>
                         ) : (
                           <>
-                            <CheckIcon className="size-3" />
-                            {t("settings.devices.hosts.connected")}
+                            <CheckIcon className="size-3" /> <T>Connected</T>
                           </>
                         )}
                       </span>
@@ -275,13 +281,11 @@ function DeviceHostEditorForm({
                     {result.status === "failed" ? (
                       <details className="mt-1.5 text-muted-foreground">
                         <summary className="cursor-pointer">
-                          {t("settings.devices.hosts.showError")}
+                          <T>Show error</T>
                         </summary>
-                        <ScrollFrame variant="page">
-                          <p className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap break-words">
-                            {result.error}
-                          </p>
-                        </ScrollFrame>
+                        <p className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap break-words">
+                          {result.error}
+                        </p>
                       </details>
                     ) : null}
                   </li>
@@ -293,11 +297,10 @@ function DeviceHostEditorForm({
       </DialogPanel>
       <DialogFooter>
         <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
-          {t("settings.browserImport.cancel")}
+          <T>Cancel</T>
         </Button>
         <Button type="submit" disabled={busy || checking || !valid || !draft.label.trim()}>
-          {busy ? <Spinner size="xs" /> : null}
-          {t("settings.devices.hosts.save")}
+          {busy ? <Spinner size="xs" /> : null} <T>Save host</T>
         </Button>
       </DialogFooter>
     </form>

@@ -1,40 +1,35 @@
+import { getTranslationsSnapshot, GTProvider, initializeGT } from "gt-react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
-const settingsState = vi.hoisted(() => ({ language: "zh-CN" as "system" | "en" | "zh-CN" }));
-
-vi.mock("../../hooks/useSettings", () => ({
-  useClientSettings: <T,>(selector: (settings: typeof settingsState) => T) =>
-    selector(settingsState),
-}));
-
-import { I18nProvider } from "../../i18n/I18nProvider";
+import chinese from "../../i18n/translations/zh.json";
 import { SettingsBreadcrumb } from "./SettingsBreadcrumb";
 
-function renderBreadcrumb(language: "en" | "zh-CN") {
-  settingsState.language = language;
+async function renderBreadcrumb(locale: "en" | "zh") {
+  initializeGT({
+    defaultLocale: "en",
+    locales: ["en", "zh"],
+    loadTranslations: async (locale) => (locale === "zh" ? chinese : {}),
+  });
+  const translations = await getTranslationsSnapshot(locale);
   return renderToStaticMarkup(
-    <I18nProvider>
+    <GTProvider locale={locale} translations={translations}>
       <SettingsBreadcrumb pathname="/settings/appearance" />
-    </I18nProvider>,
+    </GTProvider>,
   );
 }
 
-afterEach(() => {
-  settingsState.language = "zh-CN";
-});
-
 describe("SettingsBreadcrumb", () => {
-  it("renders the settings breadcrumb in Simplified Chinese", () => {
-    const markup = renderBreadcrumb("zh-CN");
+  it("renders the settings breadcrumb in Simplified Chinese", async () => {
+    const markup = await renderBreadcrumb("zh");
 
-    expect(markup).toContain('aria-label="设置面包屑"');
+    expect(markup).toContain('aria-label="设置导航路径"');
     expect(markup).toContain("设置");
     expect(markup).toContain("外观");
   });
 
-  it("keeps the existing English copy", () => {
-    const markup = renderBreadcrumb("en");
+  it("keeps the existing English copy", async () => {
+    const markup = await renderBreadcrumb("en");
 
     expect(markup).toContain('aria-label="Settings breadcrumb"');
     expect(markup).toContain("Settings");

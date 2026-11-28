@@ -2,20 +2,21 @@ import type { ServerProviderSkill } from "@t3tools/contracts";
 import { preloadPatchFile } from "@pierre/diffs/ssr";
 import { useAtomValue } from "@effect/atom-react";
 import * as Effect from "effect/Effect";
+import { useGT, useLocale } from "gt-react";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useEffect, useRef, useState } from "react";
 import {
   ComposerPromptEditorTiptap as ComposerPromptEditor,
-  type ComposerAccessibleCopy,
   type ComposerPromptEditorHandle,
 } from "../ComposerPromptEditorTiptap";
 import { EMPTY_COMPOSER_CONTEXT_RECORDS } from "../composerContextPresentation";
 import { terminalThemeFromApp } from "../ThreadTerminalDrawer";
 import { useRenderedAppearance, useTheme } from "../../hooks/useTheme";
-import { useI18n } from "../../i18n/I18nProvider";
+import { DEFAULT_COMPOSER_PLACEHOLDER } from "../../composerPlaceholder";
 import { resolveDiffThemeName, type DiffThemeName } from "../../lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "../../lib/syntaxHighlighting";
 import { GhosttyTerminalSurface } from "~/terminal/ghostty/surface";
+import { Skeleton } from "../ui/skeleton";
 
 const PREVIEW_SKILLS: ReadonlyArray<ServerProviderSkill> = [
   { name: "frontend-design", path: ".agents/skills/frontend-design/SKILL.md", enabled: true },
@@ -29,7 +30,7 @@ const PROMPT_PREVIEW_TEXT =
 function noop() {}
 
 export function PromptFontPreview() {
-  const { t } = useI18n();
+  const gt = useGT();
   const editorRef = useRef<ComposerPromptEditorHandle>(null);
   const [prompt, setPrompt] = useState(PROMPT_PREVIEW_TEXT);
   const [cursor, setCursor] = useState(PROMPT_PREVIEW_TEXT.length);
@@ -37,26 +38,17 @@ export function PromptFontPreview() {
     setPrompt(nextValue);
     setCursor(nextCursor);
   };
-  // Preview chips name themselves for screen readers; framed paths and skill names stay verbatim.
-  const accessibleCopy = ((): ComposerAccessibleCopy => ({
-    accessibleLabelSuffix: t("composer.accessible.showDetailsSuffix"),
-    mentionPreview: (path) => t("composer.accessible.mentionPreview", { path }),
-    skillLabel: (skillLabel) => t("composer.accessible.skillLabel", { skill: skillLabel }),
-    skillNoDescription: t("composer.accessible.skillNoDescription"),
-    skillViewInstructions: t("composer.accessible.skillViewInstructions"),
-  }))();
   return (
     <div className="mt-1 mb-2 rounded-lg border border-border bg-background px-3 py-2">
       <ComposerPromptEditor
-        ariaLabel="Prompt font preview"
+        ariaLabel={gt("Prompt font preview")}
         editorRef={editorRef}
         value={prompt}
         cursor={cursor}
         contextRecords={EMPTY_COMPOSER_CONTEXT_RECORDS}
         skills={PREVIEW_SKILLS}
-        accessibleCopy={accessibleCopy}
         disabled={false}
-        placeholder={t("composer.placeholder.default")}
+        placeholder={DEFAULT_COMPOSER_PLACEHOLDER}
         className="max-h-42"
         onChange={onChange}
         onPaste={noop}
@@ -131,7 +123,7 @@ export function CodeFontPreview() {
   // An appearance switch keeps the previous theme's preview up while the new one renders.
   const [htmlByFile, setHtmlByFile] = useState(loadedHtml);
   if (loadedHtml !== null && loadedHtml !== htmlByFile) setHtmlByFile(loadedHtml);
-  if (htmlByFile === null) return null;
+  if (htmlByFile === null) return <Skeleton shape="card" className="mt-1 mb-2 h-32" />;
   return (
     <div className="mt-1 mb-2 space-y-2">
       {htmlByFile.map((html) => (
@@ -164,7 +156,10 @@ function previewTerminalFont(family: string, size: number): { family?: string; s
 }
 
 export function TerminalFontPreview({ family, size }: { family: string; size: number }) {
-  const { t } = useI18n();
+  const gt = useGT();
+  const locale = useLocale();
+  const inputAriaLabel = gt("Terminal input");
+  const scrollbackAriaLabel = gt("Terminal scrollback");
   const mountRef = useRef<HTMLDivElement>(null);
   const [surface, setSurface] = useState<GhosttyTerminalSurface | null>(null);
   const [initialFont] = useState(() => previewTerminalFont(family, size));
@@ -225,14 +220,15 @@ export function TerminalFontPreview({ family, size }: { family: string; size: nu
     void GhosttyTerminalSurface.create(mount, {
       theme: terminalThemeFromApp(mount),
       font: initialFont,
+      inputAriaLabel,
+      scrollbackAriaLabel,
       onData: echo,
+      onBinary: noop,
+      onReply: noop,
       onResize: noop,
       onSelectionChange: noop,
       beforeKey: (event) => event.key !== "Tab",
       onLinkActivate: noop,
-      // Ghostty names its elements at creation, so a language change recreates this preview.
-      inputAriaLabel: t("terminal.accessible.input"),
-      scrollbackAriaLabel: t("terminal.accessible.scrollback"),
     }).then((next) => {
       if (cancelled) {
         next.dispose();
@@ -253,9 +249,10 @@ export function TerminalFontPreview({ family, size }: { family: string; size: nu
 
   return (
     <div
+      key={locale}
       ref={mountSurface}
       className="relative mt-1 mb-2 h-52 overflow-hidden rounded-lg border border-border"
-      aria-label={t("settings.appearance.terminalFont.previewLabel")}
+      aria-label={gt("Terminal font preview")}
     />
   );
 }

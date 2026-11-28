@@ -5,14 +5,13 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeVM from "node:vm";
 
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { assert, describe, it } from "vite-plus/test";
 
 import {
   makeDevelopmentEnvironmentScript,
   makeDevelopmentLauncherScript,
-  APP_BUNDLE_ID,
-  APP_DISPLAY_NAME,
-  APP_PROTOCOL_SCHEMES,
+  resolveDevProtocolClient,
   resolveElectronBinaryPath,
   resolveMacLauncherPaths,
   writeDevelopmentLauncherScript,
@@ -20,9 +19,15 @@ import {
 
 describe("electron development launcher", () => {
   it("uses the Beta identity for packaged launches", () => {
-    assert.equal(APP_DISPLAY_NAME, "T3 Code (Beta)");
-    assert.equal(APP_BUNDLE_ID, "com.t3tools.t3code");
-    assert.deepEqual(APP_PROTOCOL_SCHEMES, ["t3code"]);
+    assert.equal(
+      resolveMacLauncherPaths("/repo/T3 Code (Beta).app").launcherExecutableName,
+      "T3 Code (Beta) Launcher",
+    );
+    assert.include(
+      makeDevelopmentEnvironmentScript({}),
+      "export T3CODE_DESKTOP_APP_USER_MODEL_ID='com.t3tools.t3code'",
+    );
+    assert.isNull(resolveDevProtocolClient());
   });
 
   it("uses captured values only as fallbacks for a live runner environment", () => {
@@ -120,7 +125,7 @@ describe("electron development launcher", () => {
       NodeFS.chmodSync(launcherPath, 0o644);
 
       assert.isFalse(writeDevelopmentLauncherScript(launcherPath, "/runtime/Electron"));
-      if (process.platform !== "win32") {
+      if (HostProcess.Platform.defaultValue() !== "win32") {
         assert.equal(NodeFS.statSync(launcherPath).mode & 0o777, 0o755);
       }
     } finally {
@@ -129,19 +134,21 @@ describe("electron development launcher", () => {
   });
 });
 
-async function startupCleanupPattern(desktopDir) {
+// Supply inert imports so the real startup runs without launching Electron or signalling processes.
+async function runDevElectronStartup({
+  desktopDir = "/repo/apps/desktop",
+  spawnSync,
+  spawn,
+  ...context
+}) {
   const source = NodeFS.readFileSync(new URL("./dev-electron.mjs", import.meta.url), "utf8");
-  let pattern;
-  // Supply inert imports so the real startup runs without launching Electron or signalling processes.
   await NodeVM.runInNewContext(
     `(async () => { ${source.replace(/^import\s[\s\S]*?;\n/gm, "")} })()`,
     {
       NodeChildProcess: {
         execFileSync: () => undefined,
-        spawnSync: (command, args) => {
-          if (command === "pkill" && args.includes("-f")) pattern = args.at(-1);
-        },
-        spawn: () => new NodeEvents.EventEmitter(),
+        spawnSync: spawnSync ?? (() => undefined),
+        spawn: spawn ?? (() => new NodeEvents.EventEmitter()),
       },
       NodeFS: { watch: () => ({ close: () => undefined }) },
       NodeOS: { platform: () => "linux" },
@@ -151,16 +158,113 @@ async function startupCleanupPattern(desktopDir) {
       resolveElectronLaunchCommand: (args) => ({ electronPath: "electron", args }),
       waitForResources: async () => undefined,
       URL,
+      ...makeFakeClock(),
       process: {
         env: { VITE_DEV_SERVER_URL: "http://localhost:1234" },
         execPath: "node",
+        ppid: 1,
         once: () => undefined,
       },
+      ...context,
     },
   );
+}
+
+async function startupCleanupPattern(desktopDir) {
+  let pattern;
+  await runDevElectronStartup({
+    desktopDir,
+    spawnSync: (command, args) => {
+      if (command === "pkill" && args.includes("-f")) pattern = args.at(-1);
+    },
+  });
   assert.isString(pattern);
   return pattern;
 }
+
+function makeFakeClock() {
+  let now = 0;
+  let timers = [];
+  const schedule = (callback, delay, repeat) => {
+    const timer = { callback, due: now + (delay ?? 0), repeat: repeat ? (delay ?? 0) : null };
+    timer.handle = { unref: () => timer.handle, ref: () => timer.handle };
+    timers.push(timer);
+    return timer.handle;
+  };
+  const clear = (handle) => {
+    timers = timers.filter((timer) => timer.handle !== handle);
+  };
+  const flushMicrotasks = async () => {
+    for (let index = 0; index < 50; index += 1) await Promise.resolve();
+  };
+  return {
+    setTimeout: (callback, delay) => schedule(callback, delay, false),
+    setInterval: (callback, delay) => schedule(callback, delay, true),
+    clearTimeout: clear,
+    clearInterval: clear,
+    async advance(ms) {
+      const end = now + ms;
+      for (;;) {
+        await flushMicrotasks();
+        const next = timers
+          .filter((timer) => timer.due <= end)
+          .toSorted((a, b) => a.due - b.due)[0];
+        if (!next) break;
+        now = next.due;
+        if (next.repeat === null) clear(next.handle);
+        else next.due = now + Math.max(next.repeat, 1);
+        next.callback();
+      }
+      now = end;
+      await flushMicrotasks();
+    },
+  };
+}
+
+it("dev supervisor stops Electron and exits once its parent process goes away", async () => {
+  const clock = makeFakeClock();
+  let ppid = 4242;
+  const exitCodes = [];
+  const appSignals = [];
+  await runDevElectronStartup({
+    ...clock,
+    spawn: () => {
+      const app = new NodeEvents.EventEmitter();
+      app.pid = 5151;
+      app.kill = (signal) => {
+        appSignals.push(signal);
+        app.emit("exit", null, signal);
+      };
+      return app;
+    },
+    process: {
+      env: { VITE_DEV_SERVER_URL: "http://localhost:1234" },
+      execPath: "node",
+      pid: 4343,
+      get ppid() {
+        return ppid;
+      },
+      once: () => undefined,
+      exit: (code) => {
+        exitCodes.push(code);
+      },
+    },
+  });
+
+  await clock.advance(5_000);
+  assert.deepEqual(appSignals, [], "supervisor stopped Electron while its parent was alive");
+
+  // The launching process died without signalling us; the OS reparented the supervisor.
+  ppid = 1;
+  await clock.advance(5_000);
+
+  assert.include(
+    appSignals,
+    "SIGTERM",
+    "supervisor kept Electron running after its parent process went away",
+  );
+  assert.lengthOf(exitCodes, 1, "supervisor did not exit after its parent process went away");
+});
 
 it
   // oxlint-disable-next-line t3code/no-global-process-runtime -- Native pgrep is unavailable on Windows.

@@ -1,4 +1,7 @@
-import type { ContextMenuItem } from "@t3tools/contracts";
+import type { ContextMenuItem, ContextMenuSource } from "@t3tools/contracts";
+import { msg } from "gt-react";
+
+import { m } from "./i18n/messages";
 
 import { shouldHideUnavailableContextMenuItems } from "./contextMenuPreferences";
 
@@ -263,7 +266,7 @@ export function dismissContextMenu(restoreFocus = true): void {
 export function showContextMenuFallback<T extends string>(
   items: readonly ContextMenuItem<T>[],
   position?: { x: number; y: number },
-  options: { preserveFocus?: boolean } = {},
+  options: { preserveFocus?: boolean; source?: ContextMenuSource } = {},
 ): Promise<T | null> {
   dismissContextMenu();
   const visibleItems = filterUnavailableContextMenuItems(items);
@@ -512,7 +515,7 @@ export function showContextMenuFallback<T extends string>(
       menu.dataset.level = String(level);
       menu.dataset.contextMenu = "true";
       menu.setAttribute("role", "menu");
-      menu.setAttribute("aria-label", parentTrigger?.textContent ?? "Context menu");
+      menu.setAttribute("aria-label", parentTrigger?.textContent ?? m(msg("Context menu")));
       menu.tabIndex = -1;
 
       const inner = document.createElement("div");
@@ -595,6 +598,12 @@ export function showContextMenuFallback<T extends string>(
             spacer.setAttribute("aria-hidden", "true");
             button.appendChild(spacer);
           }
+        } else if (typeof item.iconImage === "string") {
+          const image = document.createElement("img");
+          image.src = item.iconImage;
+          image.alt = "";
+          image.className = "size-4.5 shrink-0 sm:size-4";
+          button.appendChild(image);
         } else if (typeof item.icon === "string") {
           const icon = createIconElement(item.icon, isLeafDestructive ? "destructive" : "neutral");
           if (icon) {
@@ -612,6 +621,17 @@ export function showContextMenuFallback<T extends string>(
           shortcut.className = "ms-auto ps-4 text-xs tracking-widest text-muted-foreground";
           shortcut.textContent = item.shortcut;
           button.appendChild(shortcut);
+        }
+
+        if (item.detail) {
+          // The comma gives screen readers a pause between label and detail.
+          button.setAttribute("aria-label", `${item.label}, ${item.detail}`);
+          const detail = document.createElement("span");
+          detail.className = "ms-auto shrink-0 ps-4 text-muted-foreground text-xs";
+          detail.style.cssText =
+            "margin-inline-start:auto;flex-shrink:0;padding-inline-start:1rem;color:var(--contrast-muted-foreground);font-size:0.75rem;";
+          detail.textContent = item.detail;
+          button.appendChild(detail);
         }
 
         if (hasChildren) {
@@ -700,10 +720,6 @@ export function showContextMenuFallback<T extends string>(
               const childMenu = menuStack[level + 1];
               if (!childMenu) {
                 return;
-              }
-              const childRect = childMenu.getBoundingClientRect();
-              if (childRect.right > window.innerWidth) {
-                clampMenuPosition(childMenu, rect.left - childRect.width - 4, rect.top);
               }
               if (focusFirstItem) {
                 focusButton(
@@ -806,6 +822,13 @@ export function showContextMenuFallback<T extends string>(
           closeMenusFromLevel(level);
         }
       });
+      // Like a native menu, take thumb Back/Forward presses instead of letting Chromium
+      // run the app router's history underneath.
+      const swallowThumbButton = (event: MouseEvent) => {
+        if (event.button === 3 || event.button === 4) event.preventDefault();
+      };
+      menu.addEventListener("mousedown", swallowThumbButton);
+      menu.addEventListener("mouseup", swallowThumbButton);
 
       document.body.appendChild(menu);
       menuStack[level] = menu;
@@ -814,7 +837,18 @@ export function showContextMenuFallback<T extends string>(
       if (options.preserveFocus) focusButton(enabledButtons()[0]);
 
       requestAnimationFrame(() => {
-        clampMenuPosition(menu, preferredLeft, preferredTop);
+        if (!parentTrigger) {
+          clampMenuPosition(menu, preferredLeft, preferredTop);
+          return;
+        }
+        // A fixed menu near the right edge shrinks to the space left; measure its real width.
+        menu.style.width = "max-content";
+        menu.style.maxWidth = "min(24rem, calc(100vw - 0.5rem))";
+        const { width } = menu.getBoundingClientRect();
+        const roomLeft = parentTrigger.getBoundingClientRect().left - 4;
+        const roomRight = window.innerWidth - preferredLeft;
+        const flipLeft = width > roomRight && roomLeft > roomRight;
+        clampMenuPosition(menu, flipLeft ? roomLeft - width : preferredLeft, preferredTop);
       });
     };
 
@@ -824,14 +858,17 @@ export function showContextMenuFallback<T extends string>(
     openMenu(visibleItems, position?.x ?? 0, position?.y ?? 0, 0);
     activeContextMenuDismiss = dismiss;
     // A keyboard-opened menu starts on its first action, a pointer-opened one on the menu itself.
+    // Without a source, guess from :focus-visible, which screen reader browse mode does not set.
     // Text fields always match :focus-visible, so they say nothing about how the menu opened.
     // Editing menus leave focus in the input and use virtual focus instead.
     if (!options.preserveFocus) {
-      const firstAction =
-        previouslyFocusedElement?.matches(":focus-visible") &&
-        !previouslyFocusedElement.matches('input, textarea, select, [contenteditable="true"]')
-          ? menuStack[0]?.querySelector<HTMLButtonElement>("button:not(:disabled)")
-          : null;
+      const openedFromKeyboard =
+        options.source === "keyboard" ||
+        (previouslyFocusedElement?.matches(":focus-visible") &&
+          !previouslyFocusedElement.matches('input, textarea, select, [contenteditable="true"]'));
+      const firstAction = openedFromKeyboard
+        ? menuStack[0]?.querySelector<HTMLButtonElement>("button:not(:disabled)")
+        : null;
       if (firstAction) keyboardFocusNavigationActive = true;
       (firstAction ?? menuStack[0])?.focus({ preventScroll: true });
     }

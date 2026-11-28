@@ -1,25 +1,20 @@
-import { EnvironmentId, ThreadId, ScheduledTaskId, type ScheduledTask } from "@t3tools/contracts";
+import {
+  DEFAULT_CLIENT_SETTINGS,
+  EnvironmentId,
+  ThreadId,
+  ScheduledTaskId,
+  type ScheduledTask,
+} from "@t3tools/contracts";
+import { getTranslationsSnapshot, GTProvider } from "gt-react";
 import { fakeTimers, render } from "../../../test/render";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { useClientSettings } from "../../hooks/useSettings";
 
 const state = vi.hoisted(() => ({
-  language: "en" as "en" | "zh-CN",
   tasks: [] as ScheduledTask[],
 }));
 
-vi.mock("../../i18n/I18nProvider", async (original) => {
-  const { translate } = await import("../../i18n/messages");
-  return {
-    ...(await original<typeof import("../../i18n/I18nProvider")>()),
-    useI18n: () => ({
-      language: state.language,
-      t: (
-        key: import("../../i18n/messages").MessageKey,
-        values?: import("../../i18n/messages").MessageValues,
-      ) => translate(state.language, key, values),
-    }),
-  };
-});
+vi.mock("../../hooks/useSettings", { spy: true });
 vi.mock("../../state/session", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../state/session")>()),
   useEnvironmentScope: () => true,
@@ -53,9 +48,16 @@ const threadId = ThreadId.make("thread");
 
 describe("thread automation schedule localization", () => {
   it("updates schedule, next-run and paused copy without remounting", async () => {
+    const translations = await getTranslationsSnapshot("zh");
+    vi.mocked(useClientSettings).mockImplementation(((
+      select: (settings: typeof DEFAULT_CLIENT_SETTINGS) => unknown,
+    ) =>
+      select({
+        ...DEFAULT_CLIENT_SETTINGS,
+        timestampFormat: "24-hour",
+      })) as typeof useClientSettings);
     using _clock = fakeTimers();
     vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
-    state.language = "en";
     state.tasks = [
       {
         id: ScheduledTaskId.make("interval"),
@@ -80,21 +82,20 @@ describe("thread automation schedule localization", () => {
         lastRunStatus: "never",
       } as ScheduledTask,
     ];
-    const panel = () => (
-      <ThreadAutomationsPanel environmentId={environmentId} threadId={threadId} />
+    const panel = (locale: "en" | "zh") => (
+      <GTProvider locale={locale} translations={translations}>
+        <ThreadAutomationsPanel environmentId={environmentId} threadId={threadId} />
+      </GTProvider>
     );
-    await using screen = await render(panel());
+    await using screen = await render(panel("en"));
     await expect
       .element(screen.getByText("Every 15 min · next in 10m", { exact: true }))
       .toBeVisible();
-    await expect
-      .element(screen.getByText("Weekdays at 09:00 · paused", { exact: true }))
-      .toBeVisible();
-    state.language = "zh-CN";
-    await screen.rerender(panel());
+    await expect.element(screen.getByText(/^Weekdays at 0?9:00 · paused$/)).toBeVisible();
+    await screen.rerender(panel("zh"));
     await expect
       .element(screen.getByText("每 15 分钟 · 下次 10 分钟后", { exact: true }))
       .toBeVisible();
-    await expect.element(screen.getByText("工作日 09:00 · 已暂停", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText(/^工作日 0?9:00 · 已暂停$/)).toBeVisible();
   });
 });

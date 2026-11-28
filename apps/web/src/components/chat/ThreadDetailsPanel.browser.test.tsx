@@ -1,114 +1,356 @@
-import { EnvironmentId, ProjectId, ThreadId, type T3ProjectFileScript } from "@t3tools/contracts";
-import type { ComponentProps, ReactNode } from "react";
+import {
+  EnvironmentId,
+  ProjectId,
+  ThreadId,
+  type ScopedThreadRef,
+  type ThreadPullRequestLink,
+} from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
-import { render } from "../../../test/render";
-import { selectThreadPanelOpen, useRightPanelStore } from "../../rightPanelStore";
-import { PopoverCreateHandle } from "../ui/popover";
-import { serverEnvironment } from "../../state/server";
 
-const testState = vi.hoisted(() => ({ useT3ProjectFileScripts: vi.fn() }));
-vi.mock("../../hooks/useT3ProjectFileScripts", () => ({
-  useT3ProjectFileScripts: (...args: ReadonlyArray<unknown>) =>
-    testState.useT3ProjectFileScripts(...args),
-}));
-vi.mock("../BranchToolbar", () => ({ BranchToolbar: () => null }));
-vi.mock("../GitActionsControl", () => ({ default: () => null }));
-vi.mock("./ThreadAutomationsPanel", () => ({ ThreadAutomationsPanel: () => null }));
-vi.mock("./ThreadRelationshipsControl", () => ({ ThreadRelationshipsPanel: () => null }));
 vi.mock("./OpenInPicker", () => ({
   OpenInPicker: ({ onExternalOpen }: { onExternalOpen?: () => void }) => (
     <button onClick={onExternalOpen}>Accepted external open</button>
   ),
 }));
-vi.mock("./ThreadDetailsCard", () => ({
-  ThreadDetailsCard: ({ children }: { children: (density: "full") => ReactNode }) =>
-    children("full"),
+
+const SCRATCH_ROOT = "/home/user/.t3/scratch";
+
+const state = vi.hoisted(() => ({
+  workspaceRoot: "",
+  folder: "",
+  pullRequests: [] as unknown[],
+  configLoaded: true,
 }));
+
+// The read of t3.json is a cache: a re-read is the only way to see what is on disk now.
+const t3File = vi.hoisted(() => ({
+  disk: "",
+  cached: "",
+  listeners: new Set<() => void>(),
+}));
+
+vi.mock(import("~/components/files/projectFilesQueryState"), async (importOriginal) => {
+  const actual = await importOriginal();
+  const { useSyncExternalStore } = await import("react");
+  return {
+    ...actual,
+    useProjectFileQuery: ((_environmentId: unknown, _cwd: string, relativePath: string | null) => {
+      const contents = useSyncExternalStore(
+        (listener) => {
+          t3File.listeners.add(listener);
+          return () => t3File.listeners.delete(listener);
+        },
+        () => t3File.cached,
+      );
+      const refresh = () => {
+        t3File.cached = t3File.disk;
+        for (const listener of t3File.listeners) listener();
+      };
+      const data =
+        relativePath === "t3.json" && contents !== ""
+          ? { relativePath, contents, byteLength: contents.length, truncated: false }
+          : null;
+      return {
+        data,
+        error: null,
+        isPending: false,
+        readError: null,
+        isNotFile: false,
+        isFile: data !== null,
+        refresh,
+      };
+    }) as never,
+  };
+});
+
+vi.mock(import("~/state/entities"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  useProject: ((ref: unknown) =>
+    ref === null
+      ? null
+      : {
+          id: "project",
+          environmentId: "environment",
+          title: state.workspaceRoot === SCRATCH_ROOT ? "No project" : "plain",
+          workspaceRoot: state.workspaceRoot,
+          scripts: [],
+        }) as never,
+  useProjects: (() => []) as never,
+  useQuietThreadShell: ((ref: unknown) =>
+    ref === null
+      ? null
+      : {
+          id: "thread",
+          environmentId: "environment",
+          projectId: "project",
+          worktreePath: state.folder,
+          branch: null,
+          pullRequests: state.pullRequests,
+        }) as never,
+  useServerConfigs: (() =>
+    new Map(
+      state.configLoaded
+        ? [
+            [
+              EnvironmentId.make("environment"),
+              {
+                scratchWorkspaceRoot: SCRATCH_ROOT,
+                environment: { capabilities: { pullRequests: true } },
+              },
+            ],
+          ]
+        : [],
+    )) as never,
+}));
+// Neither folder is a repository, which is what the server reports for both.
+vi.mock(import("~/state/vcs"), async (importOriginal) => {
+  const actual = await importOriginal();
+  const notARepo = Atom.make(
+    AsyncResult.success({
+      isRepo: false,
+      hasPrimaryRemote: false,
+      isDefaultRef: false,
+      refName: null,
+      hasWorkingTreeChanges: false,
+      workingTree: { files: [], insertions: 0, deletions: 0 },
+      hasUpstream: false,
+      aheadCount: 0,
+      behindCount: 0,
+      aheadOfDefaultCount: 0,
+      pr: null,
+    }),
+  );
+  return {
+    ...actual,
+    vcsEnvironment: { ...actual.vcsEnvironment, status: (() => notARepo) as never },
+  };
+});
+
+import { render } from "../../../test/render";
+import { selectThreadPanelOpen, useRightPanelStore } from "../../rightPanelStore";
+import { PopoverCreateHandle } from "../ui/popover";
+import { ChatCanvasContext } from "./ChatCanvasContext";
+import { resolveChatCanvasLayout } from "./chatCanvasLayout";
 import { ThreadDetailsPanel } from "./ThreadDetailsPanel";
 
-type ThreadDetailsPanelProps = ComponentProps<typeof ThreadDetailsPanel>;
+const threadRef: ScopedThreadRef = {
+  environmentId: EnvironmentId.make("environment"),
+  threadId: ThreadId.make("thread"),
+};
+const container = { width: 1200, height: 800 };
+const placement = { x: 908, y: 0, right: 12, width: 280, height: 400 } as const;
+const linkedPullRequest: ThreadPullRequestLink = {
+  host: "github.com",
+  repository: "pingdotgg/t3code",
+  number: 27513,
+  url: "https://github.com/pingdotgg/t3code/pull/27513",
+  source: "manual",
+  linkedAt: "2026-10-30T00:00:00.000Z",
+  snapshot: null,
+  stack: null,
+};
 
-function setup() {
-  testState.useT3ProjectFileScripts.mockReset().mockReturnValue([]);
-  const original = useRightPanelStore.getState().threadPanelVisibilityByThreadKey;
-  const configSpy = vi.spyOn(serverEnvironment, "configValueAtom").mockReturnValue(Atom.make(null));
-  const props = {
-    environmentId: EnvironmentId.make("details-test"),
-    threadId: ThreadId.make("thread"),
-    projectId: ProjectId.make("project"),
-    worktreePath: null,
-    isServerThread: true,
-    anchor: { current: null },
-    handle: PopoverCreateHandle(),
-    activeProjectName: undefined,
-    activeProjectScripts: undefined,
-    preferredScriptId: null,
-    keybindings: [],
-    availableEditors: ["vscode"],
-    showOpenInPicker: true,
-    openInShortcutEnabled: true,
-    gitCwd: "/workspace",
-    isGitRepo: false,
-    envLocked: false,
-    availableEnvironments: [],
-    onEnvironmentChange: vi.fn(),
-    onEnvModeChange: vi.fn(),
-    envMode: "local",
-    startFromOrigin: false,
-    onStartFromOriginChange: vi.fn(),
-    onComposerFocusRequest: vi.fn(),
-    onRunProjectScript: vi.fn(),
-    onAddProjectScript: vi.fn().mockResolvedValue(AsyncResult.success(undefined)),
-    onUpdateProjectScript: vi.fn().mockResolvedValue(AsyncResult.success(undefined)),
-    onDeleteProjectScript: vi.fn().mockResolvedValue(AsyncResult.success(undefined)),
-    usage: { providerInstanceId: null, providers: [], sources: [], contextWindow: null },
-  } satisfies ThreadDetailsPanelProps;
+function setup(input: {
+  workspaceRoot: string;
+  folder: string;
+  pullRequests?: ThreadPullRequestLink[];
+  configLoaded?: boolean;
+}) {
+  state.configLoaded = input.configLoaded ?? true;
+  state.workspaceRoot = input.workspaceRoot;
+  state.folder = input.folder;
+  state.pullRequests = input.pullRequests ?? [];
+  useRightPanelStore.setState({ threadPanelVisibilityByThreadKey: {} });
+  const anchor = document.createElement("div");
+  document.body.append(anchor);
   return {
-    props,
-    [Symbol.dispose]() {
-      configSpy.mockRestore();
-      useRightPanelStore.setState({ threadPanelVisibilityByThreadKey: original });
-    },
+    anchor: { current: anchor },
+    handle: PopoverCreateHandle(),
+    [Symbol.dispose]: () => anchor.remove(),
   };
 }
 
-describe("ThreadDetailsPanel", () => {
-  it("closes both presentations after a successful external workspace open", async () => {
-    using fixture = setup();
-    const { props } = fixture;
-    const threadRef = { environmentId: props.environmentId, threadId: props.threadId };
-    const store = useRightPanelStore.getState();
-    store.setThreadPanelOpen(threadRef, "inline", true);
-    store.setThreadPanelOpen(threadRef, "popover", true);
-    await using screen = await render(<ThreadDetailsPanel {...props} />);
-    await screen.getByRole("button", { name: "Accepted external open" }).click();
-    const visibility = useRightPanelStore.getState().threadPanelVisibilityByThreadKey;
-    expect(selectThreadPanelOpen(visibility, threadRef, "inline")).toBe(false);
-    expect(selectThreadPanelOpen(visibility, threadRef, "popover")).toBe(false);
-  });
+const machines = (["This Mac", "Server"] as const).map((label, index) => ({
+  environmentId: EnvironmentId.make(index === 0 ? "environment" : "other"),
+  projectId: ProjectId.make("project"),
+  label,
+  isPrimary: index === 0,
+  machine: "server" as const,
+}));
 
-  it("imports checked-in t3.json scripts through the workspace actions menu", async () => {
-    using fixture = setup();
-    const { props } = fixture;
-    const fileScripts = [
-      { name: "Check project", command: "vp check", icon: "test" },
-    ] satisfies ReadonlyArray<T3ProjectFileScript>;
-    testState.useT3ProjectFileScripts.mockReturnValue(fileScripts);
-    await using screen = await render(<ThreadDetailsPanel {...props} activeProjectScripts={[]} />);
-    await screen.getByRole("button", { name: "Choose project action" }).click();
-    await page.getByRole("menuitem", { name: /Check project/ }).click();
-    expect(testState.useT3ProjectFileScripts).toHaveBeenCalledWith(
-      props.environmentId,
-      props.gitCwd,
-    );
-    expect(props.onAddProjectScript).toHaveBeenCalledWith(
-      expect.objectContaining({
-        name: "Check project",
-        command: "vp check",
-        icon: "test",
-      }),
-    );
+function Panel({
+  fixture,
+  draftEnvMode,
+  onMachines = false,
+  withScripts = false,
+  withExternalOpen = false,
+  onAddProjectScript,
+}: {
+  fixture: ReturnType<typeof setup>;
+  /** Renders an unsent draft in this mode instead of a started thread. */
+  draftEnvMode?: "local" | "worktree";
+  onMachines?: boolean;
+  withScripts?: boolean;
+  withExternalOpen?: boolean;
+  onAddProjectScript?: React.ComponentProps<typeof ThreadDetailsPanel>["onAddProjectScript"];
+}) {
+  const noop = () => {};
+  const scriptResult = async () => ({ ok: true }) as never;
+  return (
+    <ChatCanvasContext
+      value={{
+        container,
+        lane: { padding: 48, minChatWidth: 640 },
+        layout: resolveChatCanvasLayout({ container, preview: null }),
+        previewKey: null,
+        registerTimeline: noop,
+        measureDetailsCard: noop,
+        detailsCardTopInset: 0,
+        preferredDetailsCard: placement,
+        detailsCardPlacement: placement,
+      }}
+    >
+      <ThreadDetailsPanel
+        anchor={fixture.anchor}
+        handle={fixture.handle}
+        environmentId={threadRef.environmentId}
+        threadId={threadRef.threadId}
+        projectId={ProjectId.make("project")}
+        composerDraftTarget={threadRef}
+        worktreePath={draftEnvMode === undefined ? state.folder : null}
+        isServerThread={draftEnvMode === undefined}
+        activeProjectName={state.workspaceRoot === SCRATCH_ROOT ? "No project" : "plain"}
+        activeProjectScripts={withScripts ? [] : undefined}
+        preferredScriptId={null}
+        keybindings={[]}
+        availableEditors={withExternalOpen ? ["vscode"] : []}
+        showOpenInPicker={withExternalOpen}
+        openInShortcutEnabled={false}
+        gitCwd={state.folder}
+        workspaceMutationId={null}
+        isGitRepo={false}
+        offersWorkspaceModes={false}
+        envLocked={draftEnvMode === undefined}
+        availableEnvironments={onMachines ? machines : []}
+        {...(onMachines ? { onEnvironmentChange: noop } : {})}
+        onEnvModeChange={noop}
+        envMode={draftEnvMode ?? "local"}
+        startFromOrigin={false}
+        onStartFromOriginChange={noop}
+        onComposerFocusRequest={noop}
+        onRunProjectScript={noop}
+        onAddProjectScript={onAddProjectScript ?? scriptResult}
+        onUpdateProjectScript={scriptResult}
+        onDeleteProjectScript={scriptResult}
+        usage={{} as never}
+      />
+    </ChatCanvasContext>
+  );
+}
+
+it("offers no git controls in a No project thread, but shows its linked pull request", async () => {
+  using fixture = setup({
+    workspaceRoot: SCRATCH_ROOT,
+    folder: `${SCRATCH_ROOT}/thread`,
+    pullRequests: [linkedPullRequest],
   });
+  await using _screen = await render(<Panel fixture={fixture} />);
+  await expect.element(page.getByText("#27513")).toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Initialize Git" }))
+    .not.toBeInTheDocument();
+});
+
+it("shows Current checkout where no worktree can come from, even when New worktree is the default", async () => {
+  using fixture = setup({ workspaceRoot: SCRATCH_ROOT, folder: SCRATCH_ROOT });
+  await using _screen = await render(<Panel fixture={fixture} draftEnvMode="worktree" />);
+  await expect.element(page.getByLabelText("Run context: Current checkout")).toBeVisible();
+  await expect.element(page.getByRole("button", { name: /Run context/ })).not.toBeInTheDocument();
+});
+
+it("offers only machines where no worktree can come from and several machines exist", async () => {
+  using fixture = setup({ workspaceRoot: SCRATCH_ROOT, folder: SCRATCH_ROOT });
+  await using _screen = await render(
+    <Panel fixture={fixture} draftEnvMode="worktree" onMachines />,
+  );
+  await page.getByRole("button", { name: "Run context: This Mac, Current checkout" }).click();
+  await expect.element(page.getByText("Run on")).toBeVisible();
+  await expect.element(page.getByText("New worktree")).not.toBeInTheDocument();
+});
+
+it("shows a linked pull request in a folder that is not a git repository", async () => {
+  using fixture = setup({
+    workspaceRoot: "/work/plain",
+    folder: "/work/plain",
+    pullRequests: [linkedPullRequest],
+  });
+  await using _screen = await render(<Panel fixture={fixture} />);
+  await expect.element(page.getByRole("region", { name: "Workspace" })).toBeVisible();
+  await expect.element(page.getByText("#27513")).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Initialize Git" })).toBeVisible();
+});
+
+it("offers no Initialize Git before the server config says where No project lives", async () => {
+  using fixture = setup({
+    workspaceRoot: SCRATCH_ROOT,
+    folder: `${SCRATCH_ROOT}/thread`,
+    configLoaded: false,
+  });
+  await using _screen = await render(<Panel fixture={fixture} />);
+  await expect.element(page.getByRole("region", { name: "Workspace" })).toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Initialize Git" }))
+    .not.toBeInTheDocument();
+});
+
+it("lists the t3.json actions on disk when the actions menu opens again after the file changed", async () => {
+  using fixture = setup({ workspaceRoot: "/work/plain", folder: "/work/plain" });
+  const t3Json = (name: string) =>
+    JSON.stringify({ scripts: [{ name, command: `npm run dev -- --port ${name.slice(-4)}` }] });
+  t3File.disk = t3Json("Dev 4100");
+  t3File.cached = t3File.disk;
+  await using _screen = await render(<Panel fixture={fixture} withScripts />);
+
+  const chooser = page.getByRole("button", { name: "Choose project action" });
+  await chooser.click();
+  await expect.element(page.getByRole("menuitem", { name: /Dev 4100/ })).toBeVisible();
+  await chooser.click();
+  await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
+
+  // A setup hook rewrites this checkout's t3.json outside T3 Code.
+  t3File.disk = t3Json("Dev 4200");
+
+  await chooser.click();
+  await expect.element(page.getByRole("menuitem", { name: /Dev 4200/ })).toBeVisible();
+});
+
+it("closes both details presentations after a successful external workspace open", async () => {
+  using fixture = setup({ workspaceRoot: "/work/plain", folder: "/work/plain" });
+  const store = useRightPanelStore.getState();
+  store.setThreadPanelOpen(threadRef, "inline", true);
+  store.setThreadPanelOpen(threadRef, "popover", true);
+  await using screen = await render(<Panel fixture={fixture} withExternalOpen />);
+  await screen.getByRole("button", { name: "Accepted external open" }).click();
+  const visibility = useRightPanelStore.getState().threadPanelVisibilityByThreadKey;
+  expect(selectThreadPanelOpen(visibility, threadRef, "inline")).toBe(false);
+  expect(selectThreadPanelOpen(visibility, threadRef, "popover")).toBe(false);
+});
+
+it("imports a checked-in t3.json action through the workspace menu", async () => {
+  using fixture = setup({ workspaceRoot: "/work/plain", folder: "/work/plain" });
+  t3File.disk = JSON.stringify({
+    scripts: [{ name: "Check project", command: "vp check", icon: "test" }],
+  });
+  t3File.cached = t3File.disk;
+  const onAddProjectScript = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
+  await using screen = await render(
+    <Panel fixture={fixture} withScripts onAddProjectScript={onAddProjectScript} />,
+  );
+  await screen.getByRole("button", { name: "Choose project action" }).click();
+  await page.getByRole("menuitem", { name: /Check project/ }).click();
+  expect(onAddProjectScript).toHaveBeenCalledWith(
+    expect.objectContaining({ name: "Check project", command: "vp check", icon: "test" }),
+  );
 });

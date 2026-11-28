@@ -3534,7 +3534,7 @@ it.effect("reclaim scans candidates using the fixed deterministic batch size", (
   }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("compactEventStore does not reclaim deleted thread projections", () =>
+it.effect("pruneEventStore does not reclaim deleted thread projections", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
@@ -3542,7 +3542,9 @@ it.effect("compactEventStore does not reclaim deleted thread projections", () =>
     yield* seedDeletedThread({ threadId });
     yield* seedReclamationRows(threadId);
 
-    yield* maintenance.compactEventStore();
+    assert.equal(yield* maintenance.purgeDeletedThread(ThreadId.make(threadId)), 0);
+    const pruned = yield* maintenance.pruneEventStore();
+    assert.equal(pruned.purgedRowCount, 0);
 
     const retainedMessage = yield* sql<{ readonly count: number }>`
       SELECT COUNT(*) AS count
@@ -3567,7 +3569,7 @@ it.effect("reclaimDeletedThreadData reclaims only after an explicit call", () =>
     yield* seedDeletedThread({ threadId });
     yield* seedReclamationRows(threadId);
 
-    yield* maintenance.compactEventStore();
+    yield* maintenance.pruneEventStore();
     const beforeExplicitReclamation = yield* sql<{ readonly count: number }>`
       SELECT COUNT(*) AS count
       FROM orchestration_v2_projection_messages

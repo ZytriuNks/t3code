@@ -64,7 +64,7 @@ describe("AcpClientFs policy boundary", () => {
           const context = { policy, turnKey: "turn-1", grants };
           const request = { sessionId: "session", path: filePath, content: "approved" };
           grants.recordApproval({
-            kind: "file-read",
+            toolKind: "read",
             scope,
             turnKey: "turn-1",
             locations: [filePath],
@@ -77,7 +77,7 @@ describe("AcpClientFs policy boundary", () => {
             (yield* Effect.flip(client.writeTextFile(request, directory, context))).message,
           ).toContain("requires approval");
           grants.recordApproval({
-            kind: "file-change",
+            toolKind: "edit",
             scope,
             turnKey: "turn-1",
             locations: [filePath],

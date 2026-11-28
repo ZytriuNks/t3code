@@ -1,6 +1,4 @@
-import type { LanguagePreference } from "@t3tools/contracts/settings";
-
-export type AppLanguage = Exclude<LanguagePreference, "system">;
+export type AppLanguage = "en" | "zh-CN";
 
 function isSimplifiedChineseLocale(locale: string | null | undefined): boolean {
   const normalized = locale?.trim().replaceAll("_", "-").toLowerCase();
@@ -18,10 +16,10 @@ function isSimplifiedChineseLocale(locale: string | null | undefined): boolean {
 }
 
 export function resolveAppLanguage(
-  preference: LanguagePreference,
+  preference: string,
   systemLocale: string | null | undefined,
 ): AppLanguage {
-  if (preference !== "system") return preference;
+  if (preference !== "system") return isSimplifiedChineseLocale(preference) ? "zh-CN" : "en";
   return isSimplifiedChineseLocale(systemLocale) ? "zh-CN" : "en";
 }
 

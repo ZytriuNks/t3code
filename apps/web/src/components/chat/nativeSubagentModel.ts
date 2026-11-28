@@ -1,8 +1,10 @@
+import { msg } from "gt-react";
 import type {
   OrchestrationV2AppThread,
   OrchestrationV2Subagent,
   ProviderDriverKind,
 } from "@t3tools/contracts";
+import { m, type MessageResolver } from "../../i18n/messages";
 
 export function resolveNativeSubagentConversationModel(input: {
   thread: Pick<
@@ -44,16 +46,19 @@ export function resolveNativeSubagentConversationModel(input: {
   return model;
 }
 
-export function resolveNativeSubagentComposerModel(input: {
-  reportedModel: string | null | undefined;
-  selectedModel: string;
-  explicitSelection: boolean;
-}) {
+export function resolveNativeSubagentComposerModel(
+  input: {
+    reportedModel: string | null | undefined;
+    selectedModel: string;
+    explicitSelection: boolean;
+  },
+  resolve: MessageResolver = m,
+) {
   const unknown = input.reportedModel === null && !input.explicitSelection;
   return {
     model:
       !input.explicitSelection && input.reportedModel ? input.reportedModel : input.selectedModel,
-    modelLabel: unknown ? "Not reported" : undefined,
+    modelLabel: unknown ? resolve(msg("Not reported")) : undefined,
     requiresModelSelection: unknown,
   };
 }

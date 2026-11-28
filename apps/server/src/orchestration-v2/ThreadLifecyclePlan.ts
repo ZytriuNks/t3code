@@ -404,7 +404,12 @@ export const planThreadLifecycle = Effect.fn("ThreadLifecyclePlan.planThreadLife
       }
 
       for (const session of projection.providerSessions) {
-        if (session.status === "stopped" || session.status === "error") continue;
+        // An errored session can still own a reusable live runtime.
+        if (
+          session.status === "stopped" ||
+          (session.status === "error" && command.type !== "thread.delete")
+        )
+          continue;
         yield* emitEvent({
           type: "provider-session.detached",
           threadId: command.threadId,
@@ -639,11 +644,12 @@ const make = Effect.gen(function* () {
                 { lifecycleOnly: true },
               );
               if (command.type !== "thread.delete") return records;
-              // The live-work slice omits closed legacy Pi identities that have no saved binding yet.
-              const { providerThreads } = yield* store.getThreadRecords(member.id, [
-                "providerThreads",
-              ]);
-              return { ...records, providerThreads };
+              // Deletion also needs errored sessions and closed legacy Pi identities.
+              const { providerSessions, providerThreads } = yield* store.getThreadRecords(
+                member.id,
+                ["providerSessions", "providerThreads"],
+              );
+              return { ...records, providerSessions, providerThreads };
             }),
     );
     const attachmentIdsByThread = new Map<ThreadId, ReadonlyArray<string>>();

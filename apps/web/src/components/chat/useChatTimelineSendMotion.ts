@@ -4,7 +4,7 @@ import { CHAT_TIMELINE_ANCHOR_OFFSET } from "./timelineScrollAnchoring";
 import { createTimelineSendMotion } from "./timelineSendMotion";
 
 interface SendMotionList {
-  getScrollableNode(): HTMLElement;
+  getScrollableNode(): HTMLElement | null;
   getState(): {
     indexByKey(key: string): number | undefined;
     elementAtIndex(index: number): HTMLElement | null | undefined;
@@ -46,7 +46,7 @@ export function useChatTimelineSendMotion({
       () => {
         const viewport = list.getScrollableNode();
         const row = list.getState().elementAtIndex(anchorIndex);
-        if (row) {
+        if (viewport && row) {
           const offset = Math.max(
             0,
             Math.min(

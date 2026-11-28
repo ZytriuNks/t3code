@@ -1,13 +1,22 @@
 import { expect, it, vi } from "vite-plus/test";
-import { render } from "../../test/render";
+import { act, render } from "../../test/render";
 
-const settingsState = vi.hoisted(() => ({ language: "zh-CN" as "system" | "en" | "zh-CN" }));
+const settingsState = vi.hoisted(() => ({
+  language: "zh-CN",
+  changed: () => {},
+}));
 vi.mock("../hooks/useSettings", () => ({
+  getClientSettings: () => settingsState,
+  subscribeClientSettings: (listener: () => void) => {
+    settingsState.changed = listener;
+  },
   useClientSettings: <T,>(selector: (settings: typeof settingsState) => T) =>
     selector(settingsState),
+  updateClientSettings: vi.fn(),
 }));
 
 import { I18nProvider, useI18n } from "./I18nProvider";
+import { startI18n, whenLocaleReady } from "./runtime";
 
 function Probe() {
   const { language, t } = useI18n();
@@ -16,17 +25,21 @@ function Probe() {
 
 it("updates translated copy and the document language with the client preference", async () => {
   settingsState.language = "zh-CN";
-  const ui = () => (
+  startI18n();
+  await whenLocaleReady();
+  await using screen = await render(
     <I18nProvider>
       <Probe />
-    </I18nProvider>
+    </I18nProvider>,
   );
-  await using screen = await render(ui());
   await expect.element(screen.getByText("zh-CN:语言")).toBeVisible();
-  expect(document.documentElement.lang).toBe("zh-CN");
+  expect(document.documentElement.lang).toBe("zh");
 
-  settingsState.language = "en";
-  await screen.rerender(ui());
+  await act(async () => {
+    settingsState.language = "en";
+    settingsState.changed();
+    await whenLocaleReady();
+  });
   await expect.element(screen.getByText("en:Language")).toBeVisible();
   expect(document.documentElement.lang).toBe("en");
 });

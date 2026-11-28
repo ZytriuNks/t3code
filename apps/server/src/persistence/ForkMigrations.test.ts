@@ -6,7 +6,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { runForkMigrations } from "./ForkMigrations.ts";
 import ThreadLifecycleRecords from "./ForkMigrations/ThreadLifecycleRecords.ts";
 import ThreadOwnershipIndex from "./ForkMigrations/ThreadOwnershipIndex.ts";
-import { migrationManifest, runMigrations } from "./Migrations.ts";
+import { hasPendingMigrations, migrationManifest, runMigrations } from "./Migrations.ts";
 
 const history = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -48,6 +48,17 @@ it.effect("records fork migrations by name without taking upstream ids", () =>
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
 
+it.effect("reports pending fork migrations even when the upstream ledger is current", () =>
+  Effect.gen(function* () {
+    const latest = migrationManifest.at(-1)![0];
+    yield* runMigrations({ toMigrationInclusive: latest });
+    assert.isTrue(yield* hasPendingMigrations());
+    assert.deepStrictEqual(yield* runMigrations(), []);
+    assert.deepStrictEqual(yield* forkHistory, ["ThreadLifecycleRecords", "ThreadOwnershipIndex"]);
+    assert.isFalse(yield* hasPendingMigrations());
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
 it.effect("upgrades Exp history at upstream 72 without replaying named fork migrations", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -69,7 +80,7 @@ it.effect("upgrades Exp history at upstream 72 without replaying named fork migr
 
     assert.deepStrictEqual(
       executed.map(([id]) => id),
-      [73, 74, 75, 76],
+      migrationManifest.filter(([id]) => id > 72).map(([id]) => id),
     );
     assert.deepStrictEqual(yield* history, migrationManifest);
     assert.deepStrictEqual(

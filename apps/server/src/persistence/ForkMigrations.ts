@@ -11,7 +11,7 @@ import ThreadOwnershipIndex from "./ForkMigrations/ThreadOwnershipIndex.ts";
  * Upstream ids stay free for upstream, whose migrator skips every id below the highest recorded.
  * Append new entries; never rename or reorder existing ones.
  */
-export const forkMigrationEntries = [
+const forkMigrationEntries = [
   ["ThreadOwnershipIndex", ThreadOwnershipIndex],
   ["ThreadLifecycleRecords", ThreadLifecycleRecords],
 ] as const;
@@ -78,6 +78,20 @@ export const reconcileLegacyForkMigrationIds = Effect.fn("reconcileLegacyForkMig
     );
   },
 );
+
+export const hasPendingForkMigrations = Effect.fn("hasPendingForkMigrations")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const tables = yield* sql`
+    SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'fork_sql_migrations'
+  `;
+  if (tables.length === 0) return true;
+  const recorded = new Set(
+    (yield* sql<{ readonly name: string }>`SELECT name FROM fork_sql_migrations`).map(
+      (row) => row.name,
+    ),
+  );
+  return forkMigrationEntries.some(([name]) => !recorded.has(name));
+});
 
 /** Runs pending fork migrations in order, each in its own transaction with its record. */
 export const runForkMigrations = Effect.fn("runForkMigrations")(function* () {

@@ -44,6 +44,8 @@ function setup() {
     endpointUrl: null,
     endpoints,
     defaultEndpointKey: null,
+    servedByEnvironment: false,
+    sharedPairingLinkId: null,
     isLoading: false,
     pairingLinks: [
       {

@@ -3,7 +3,10 @@ import type {
   ServerProviderVersionAdvisory,
   ServerProviderCompatibilityAdvisory,
 } from "@t3tools/contracts";
-import type { I18nContextValue } from "../../i18n/I18nProvider";
+import { msg } from "gt-react";
+
+import { m, type MessageResolver } from "../../i18n/messages";
+import type { SettingsTranslator } from "./settingsSearch";
 
 export const PROVIDER_STATUS_STYLES = {
   disabled: {
@@ -25,6 +28,15 @@ export const PROVIDER_STATUS_STYLES = {
 
 export type ProviderStatusKey = keyof typeof PROVIDER_STATUS_STYLES;
 
+/** The server names a custom endpoint in English; other auth labels are product or plan names. */
+export function providerAuthLabel(
+  auth: Pick<ServerProvider["auth"], "label" | "type">,
+  resolve: MessageResolver = m,
+): string | undefined {
+  if (auth.type === "customEndpoint") return resolve(msg("Custom API endpoint"));
+  return auth.label ?? auth.type;
+}
+
 // Antigravity's local health check verifies installation, not Google sign-in.
 // API-key and Agent Platform warnings still need attention.
 function isAntigravitySignInUnchecked(provider: ServerProvider): boolean {
@@ -45,98 +57,75 @@ export function getProviderStatusKey(provider: ServerProvider | undefined): Prov
   return provider?.status ?? "warning";
 }
 
-/**
- * Derive the headline and detail copy shown under a provider's name in settings. Prefers
- * `provider.message`, falling back to generic phrasing before the first probe or for an
- * unknown driver. A ready provider without account metadata stays available and implies
- * no authentication failure.
- */
 export function getProviderSummary(
   provider: ServerProvider | undefined,
-  t?: I18nContextValue["t"],
+  resolve: MessageResolver = m,
+  legacy?: SettingsTranslator,
 ) {
-  const copy = (key: Parameters<I18nContextValue["t"]>[0], fallback: string) =>
-    t ? t(key) : fallback;
   if (!provider) {
     return {
-      headline: copy("settings.providers.summary.checking", "Checking provider status"),
-      detail: copy(
-        "settings.providers.summary.waiting",
-        "Waiting for the server to report installation and authentication details.",
+      headline: resolve(msg("Checking provider status")),
+      detail: resolve(
+        msg("Waiting for the server to report installation and authentication details."),
       ),
     };
   }
   if (!provider.enabled || provider.status === "disabled") {
     return {
-      headline: copy("settings.providers.disabled", "Disabled"),
+      headline: resolve(msg("Disabled", { $context: "provider status" })),
       detail:
         provider.message ??
-        copy(
-          "settings.providers.summary.disabledDescription",
-          "This provider is installed but disabled for new sessions in T3 Code.",
-        ),
+        resolve(msg("This provider is installed but disabled for new sessions in T3 Code.")),
     };
   }
   if (!provider.installed) {
     return {
-      headline: copy("settings.providers.summary.notFound", "Not found"),
-      detail:
-        provider.message ??
-        copy("settings.providers.summary.cliNotDetected", "CLI not detected on PATH."),
+      headline: resolve(msg("Not found", { $context: "provider status, CLI is missing" })),
+      detail: provider.message ?? resolve(msg("CLI not detected on PATH.")),
     };
   }
   if (provider.auth.status === "unauthenticated") {
-    const authLabel = provider.auth.label ?? provider.auth.type;
+    const authLabel = providerAuthLabel(provider.auth, resolve);
     return {
       headline: authLabel
-        ? t
-          ? t("settings.providers.summary.notAuthenticatedLabel", { label: authLabel })
-          : `Not authenticated · ${authLabel}`
-        : copy("settings.providers.summary.notAuthenticated", "Not authenticated"),
+        ? resolve(msg("Not authenticated · {method}", { method: authLabel }))
+        : resolve(msg("Not authenticated")),
       detail: provider.message ?? null,
     };
   }
   if (isAntigravitySignInUnchecked(provider)) {
     return {
-      headline: "Installed · Sign-in not checked",
+      headline: resolve(msg("Installed · Sign-in not checked")),
       detail: provider.message ?? null,
     };
   }
   if (provider.status === "warning") {
     return {
-      headline: copy("settings.providers.summary.needsAttention", "Needs attention"),
+      headline:
+        legacy?.("settings.providers.summary.needsAttention") ?? resolve(msg("Needs attention")),
       detail:
         provider.message ??
-        copy(
-          "settings.providers.summary.needsAttentionDescription",
-          "The provider is installed, but the server could not fully verify it.",
-        ),
+        legacy?.("settings.providers.summary.needsAttentionDescription") ??
+        resolve(msg("The provider is installed, but the server could not fully verify it.")),
     };
   }
   if (provider.status === "error") {
     return {
-      headline: copy("settings.providers.summary.unavailable", "Unavailable"),
-      detail:
-        provider.message ??
-        copy(
-          "settings.providers.summary.unavailableDescription",
-          "The provider failed its startup checks.",
-        ),
+      headline: resolve(msg("Unavailable", { $context: "provider status" })),
+      detail: provider.message ?? resolve(msg("The provider failed its startup checks.")),
     };
   }
   if (provider.auth.status === "authenticated") {
-    const authLabel = provider.auth.label ?? provider.auth.type;
+    const authLabel = providerAuthLabel(provider.auth, resolve);
     return {
       headline: authLabel
-        ? t
-          ? t("settings.providers.summary.authenticatedLabel", { label: authLabel })
-          : `Authenticated · ${authLabel}`
-        : copy("settings.providers.authenticated", "Authenticated"),
+        ? resolve(msg("Authenticated · {method}", { method: authLabel }))
+        : resolve(msg("Authenticated")),
       detail: provider.message ?? null,
     };
   }
   return {
-    headline: copy("settings.providers.summary.available", "Available"),
+    headline: resolve(msg("Available", { $context: "provider status" })),
     detail: provider.message ?? null,
   };
 }
@@ -152,23 +141,17 @@ export function getProviderVersionLabel(version: string | null | undefined) {
 }
 
 const COMPATIBILITY_TITLES = {
-  graceful: "Limited support",
-  unsupported: "Unsupported version",
-  broken: "Known broken version",
+  graceful: msg("Limited support"),
+  unsupported: msg("Unsupported version"),
+  broken: msg("Known broken version"),
 } as const;
 
-const COMPATIBILITY_TITLE_KEYS = {
-  graceful: "settings.providers.version.limitedSupport",
-  unsupported: "settings.providers.version.unsupported",
-  broken: "settings.providers.version.broken",
-} as const;
-
-/** Compatibility guidance shares the version popover, with safe install actions. */
 export function getProviderVersionAdvisoryPresentation(
   advisory: ServerProviderVersionAdvisory | undefined,
   compatibility?: ServerProviderCompatibilityAdvisory | undefined,
   showCompatibility = true,
-  t?: I18nContextValue["t"],
+  resolve: MessageResolver = m,
+  legacy?: SettingsTranslator,
 ): {
   readonly title: string;
   readonly detail: string;
@@ -176,11 +159,6 @@ export function getProviderVersionAdvisoryPresentation(
   readonly emphasis: "normal" | "strong";
   readonly targetVersion: string | null;
 } | null {
-  const copy = (
-    key: Parameters<NonNullable<typeof t>>[0],
-    fallback: string,
-    values?: Parameters<NonNullable<typeof t>>[1],
-  ) => (t ? t(key, values) : fallback);
   const latestIsIncompatible =
     compatibility?.latestVersionStatus === "broken" ||
     compatibility?.latestVersionStatus === "unsupported";
@@ -196,16 +174,21 @@ export function getProviderVersionAdvisoryPresentation(
     // Latest package versions cannot be updated into recommendations requiring another package.
     const isAlreadyLatest = advisory?.status === "current";
     return {
-      title: t
-        ? t(COMPATIBILITY_TITLE_KEYS[compatibility.status])
-        : COMPATIBILITY_TITLES[compatibility.status],
+      title:
+        legacy?.(
+          compatibility.status === "graceful"
+            ? "settings.providers.version.limitedSupport"
+            : compatibility.status === "unsupported"
+              ? "settings.providers.version.unsupported"
+              : "settings.providers.version.broken",
+        ) ?? resolve(COMPATIBILITY_TITLES[compatibility.status]),
       detail:
         compatibility.message ??
         (recommendation
-          ? copy("settings.providers.version.useRange", `Use ${recommendation} for full support.`, {
-              version: recommendation,
-            })
-          : copy("settings.providers.version.updateForSupport", "Update for full support.")),
+          ? (legacy?.("settings.providers.version.useRange", { version: recommendation }) ??
+            resolve(msg("Use {version} for full support.", { version: recommendation })))
+          : (legacy?.("settings.providers.version.updateForSupport") ??
+            resolve(msg("Update for full support.")))),
       updateCommand:
         targetVersion || latestIsIncompatible || isAlreadyLatest
           ? null
@@ -223,24 +206,22 @@ export function getProviderVersionAdvisoryPresentation(
     return null;
   }
 
-  const label = t ? t("settings.providers.version.updateAvailable") : "Update available";
   const version = advisory.latestVersion;
   const versionLabel = getProviderVersionLabel(version);
 
+  const label =
+    legacy?.("settings.providers.version.updateAvailable") ?? resolve(msg("Update available"));
   return {
     title: label,
     detail:
       advisory.message ??
       (versionLabel
-        ? copy("settings.providers.version.installVersion", `${label}: install ${versionLabel}.`, {
+        ? (legacy?.("settings.providers.version.installVersion", {
             label,
             version: versionLabel,
-          })
-        : copy(
-            "settings.providers.version.installLatest",
-            `${label}: install the latest provider version.`,
-            { label },
-          )),
+          }) ?? resolve(msg("Update available: install {version}.", { version: versionLabel })))
+        : (legacy?.("settings.providers.version.installLatest", { label }) ??
+          resolve(msg("Update available: install the latest provider version.")))),
     updateCommand: advisory.updateCommand,
     emphasis: "normal" as const,
     targetVersion: null,

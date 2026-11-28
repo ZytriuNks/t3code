@@ -2,6 +2,7 @@
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 
+import { useGT } from "gt-react";
 import { useLayoutEffect, useRef, useState } from "react";
 
 import { observeResize } from "~/lib/observeResize";
@@ -115,6 +116,7 @@ function OverlayScrollbar({
   scrollFade = thumbInset === "gutter",
   className,
 }: OverlayScrollbarProps) {
+  const gt = useGT();
   const horizontal = orientation === "horizontal";
   const showTriangles = triangles && !horizontal;
   const laneRef = useRef<HTMLDivElement | null>(null);
@@ -667,7 +669,7 @@ function OverlayScrollbar({
           type="button"
           data-slot="overlay-scrollbar-step"
           tabIndex={-1}
-          aria-label="Scroll up"
+          aria-label={gt("Scroll up")}
           onClick={() => scrollByPage(-1)}
           onPointerDown={(event) => {
             if (event.button !== 0) return;
@@ -724,7 +726,7 @@ function OverlayScrollbar({
           type="button"
           data-slot="overlay-scrollbar-step"
           tabIndex={-1}
-          aria-label="Scroll down"
+          aria-label={gt("Scroll down")}
           onClick={() => scrollByPage(1)}
           onPointerDown={(event) => {
             if (event.button !== 0) return;

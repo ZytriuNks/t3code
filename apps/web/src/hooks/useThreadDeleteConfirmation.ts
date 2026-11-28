@@ -13,7 +13,7 @@ export function useThreadDeleteConfirmation() {
   const { t } = useI18n();
   const confirmThreadDelete = useClientSettings((settings) => settings.confirmThreadDelete);
 
-  return (targets: ReadonlyArray<ScopedThreadRef>) => {
+  return (targets: ReadonlyArray<ScopedThreadRef>, knownTitle?: string) => {
     if (targets.length === 0) return Promise.resolve(AsyncResult.success(false));
     const api = readLocalApi();
     if (!confirmThreadDelete || !api) return Promise.resolve(AsyncResult.success(true));
@@ -29,7 +29,8 @@ export function useThreadDeleteConfirmation() {
         [
           single
             ? t("thread.lifecycle.deleteTitle", {
-                title: readThreadShell(single)?.title ?? t("thread.lifecycle.untitled"),
+                title:
+                  readThreadShell(single)?.title ?? knownTitle ?? t("thread.lifecycle.untitled"),
               })
             : t("thread.lifecycle.deleteTitleMany", { count: targets.length }),
           t(

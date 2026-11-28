@@ -1,11 +1,19 @@
+import { getTranslationsSnapshot } from "gt-react";
+import * as i18nRuntime from "../../i18n/runtime";
 import { type ComponentProps } from "react";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts";
 import { useProjects, useThreadShells } from "~/state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
 import { useClientSettings, useEnvironmentIdentificationMode } from "~/hooks/useSettings";
-function setup() {
+async function setup() {
   state.language = "en";
   state.open.mockReset();
+  const translations = await getTranslationsSnapshot("zh");
+  const chinese = { locale: "zh", formattingLocale: "zh-CN", translations };
+  const english = { locale: "en", formattingLocale: "en", translations: { en: {} } };
+  vi.mocked(i18nRuntime.getI18nSnapshot).mockImplementation(() =>
+    state.language === "zh-CN" ? chinese : english,
+  );
   vi.mocked(useClientSettings).mockImplementation(((select: (settings: unknown) => unknown) =>
     select({ ...DEFAULT_CLIENT_SETTINGS, language: state.language })) as never);
   vi.mocked(useEnvironmentIdentificationMode).mockReturnValue("none");
@@ -22,6 +30,7 @@ import { ComposerPrimaryActions } from "./ComposerPrimaryActions";
 import { DraftHeroHeadline } from "./DraftHeroHeadline";
 
 const state = vi.hoisted(() => ({ language: "en", open: vi.fn() }));
+vi.mock("../../i18n/runtime", { spy: true });
 vi.mock("~/hooks/useSettings", { spy: true });
 vi.mock("../SidebarStageBackdrop", { spy: true });
 vi.mock("../../shortcutModifierState", () => ({ useShortcutModifierState: () => ({}) }));
@@ -52,7 +61,7 @@ vi.mock("../ui/tooltip", () => ({
   TooltipPopup: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
 }));
 it("switches the live hero language without losing the Add project action", async () => {
-  setup();
+  await setup();
   await using screen = await render(null);
   const { container } = screen;
   const show = (title: string | null = null) =>
@@ -81,7 +90,7 @@ it("switches the live hero language without losing the Add project action", asyn
 });
 
 it("switches send/queue/disconnected copy in the mounted action and keeps permission gating", async () => {
-  setup();
+  await setup();
   await using screen = await render(null);
   const { container } = screen;
   const submit = vi.fn();
@@ -92,8 +101,6 @@ it("switches send/queue/disconnected copy in the mounted action and keeps permis
     isRunning: true,
     canInterrupt: true,
     followUpBehavior: "queue",
-    showPlanFollowUpPrompt: false,
-    promptHasText: true,
     isSendBusy: false,
     sendDisabledReason: null,
     isEnvironmentUnavailable: false,
@@ -102,7 +109,6 @@ it("switches send/queue/disconnected copy in the mounted action and keeps permis
     onSubmitMessage: submit,
     onPreviousPendingQuestion: vi.fn(),
     onInterrupt: vi.fn(),
-    onImplementPlanInNewThread: vi.fn(),
   };
   const show = (overrides: Partial<typeof props> = {}) =>
     act(() =>

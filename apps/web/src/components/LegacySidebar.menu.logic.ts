@@ -1,15 +1,17 @@
+import { msg } from "gt-react";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
+import { m } from "../i18n/messages";
 
 export function getLegacySidebarPinFailureMessage(
   result: AtomCommandResult<unknown, unknown>,
 ): string | null {
   if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return null;
   const error = squashAtomCommandFailure(result);
-  return error instanceof Error ? error.message : "An error occurred.";
+  return error instanceof Error ? error.message : m(msg("An error occurred."));
 }
 
 export type LegacySidebarArchiveResult<TResult extends { readonly _tag: "Success" | "Failure" }> =

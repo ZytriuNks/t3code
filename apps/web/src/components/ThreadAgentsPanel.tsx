@@ -9,6 +9,7 @@ import type {
   ServerProvider,
   ThreadId,
 } from "@t3tools/contracts";
+import { msg, T, useGT, useMessages } from "gt-react";
 import { Bot, ChevronRight, ArrowLeft } from "lucide-react";
 import { useState } from "react";
 
@@ -22,14 +23,14 @@ import { SubagentConversationPanel } from "./SubagentConversationPanel";
 import { resolveSubagentModelInfo, SubagentModelInfo } from "./SubagentModelInfo";
 
 const STATUS_LABELS: Record<OrchestrationV2Subagent["status"], string> = {
-  idle: "Idle",
-  pending: "Working",
-  running: "Working",
-  waiting: "Working",
-  completed: "Completed",
-  failed: "Failed",
-  cancelled: "Stopped",
-  interrupted: "Stopped",
+  idle: msg("Idle"),
+  pending: msg("Working"),
+  running: msg("Working"),
+  waiting: msg("Working"),
+  completed: msg("Completed"),
+  failed: msg("Failed"),
+  cancelled: msg("Stopped"),
+  interrupted: msg("Stopped"),
 };
 
 const STATUS_DOT_CLASSES: Record<OrchestrationV2Subagent["status"], string> = {
@@ -80,8 +81,9 @@ function SubagentRow({
   providers: ReadonlyArray<ServerProvider>;
   onOpenThread: (threadRef: ScopedThreadRef) => void;
 }) {
+  const messages = useMessages();
   const title = subagentTitle(subagent, childThread);
-  const statusLabel = STATUS_LABELS[subagent.status];
+  const statusLabel = messages(STATUS_LABELS[subagent.status]);
   const target =
     subagent.childThreadId !== null && childThread !== undefined
       ? scopeThreadRef(environmentId, subagent.childThreadId)
@@ -154,7 +156,9 @@ function BackgroundTaskRow({
         </span>
         <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
           <SubagentModelInfo info={modelInfo} />
-          <span className="shrink-0">· Working</span>
+          <span className="shrink-0">
+            · <T>Working</T>
+          </span>
         </span>
       </span>
       <ChevronRight aria-hidden className="size-3 shrink-0 text-muted-foreground" />
@@ -169,6 +173,7 @@ export function ThreadAgentsPanel({
   shell,
   onOpenThread,
 }: ThreadAgentsPanelProps) {
+  const gt = useGT();
   const [selection, setSelection] = useState<{
     threadRef: ScopedThreadRef;
     task?: OrchestrationV2PendingBackgroundTask;
@@ -242,7 +247,7 @@ export function ThreadAgentsPanel({
           <Button
             variant="ghost"
             size="icon-xs"
-            aria-label="Back to agents"
+            aria-label={gt("Back to agents")}
             onClick={() => setSelection(null)}
           >
             <ArrowLeft className="size-3.5" aria-hidden />
@@ -251,13 +256,15 @@ export function ThreadAgentsPanel({
             <p className="truncate text-xs font-semibold">
               {selectedTask.description ?? selectedTask.taskId}
             </p>
-            <p className="text-3xs text-muted-foreground">Background task · Working</p>
+            <p className="text-3xs text-muted-foreground">
+              <T>Background task · Working</T>
+            </p>
           </div>
         </div>
         <SubagentConversationPanel
           threadRef={selection.threadRef}
           mode="sidebar"
-          title="Parent conversation"
+          title={gt("Parent conversation")}
           onBack={() => setSelection(null)}
           onMaximize={() => onOpenThread(selection.threadRef)}
           onOpenThread={onOpenThread}
@@ -290,9 +297,11 @@ export function ThreadAgentsPanel({
         {subagents.length === 0 && backgroundTasks.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
             <Bot aria-hidden className="size-6 text-muted-foreground/60" />
-            <p className="text-sm font-medium">No agents or background tasks</p>
+            <p className="text-sm font-medium">
+              <T>No agents or background tasks</T>
+            </p>
             <p className="max-w-56 text-xs text-muted-foreground">
-              Subagents and provider background work for this conversation appear here.
+              <T>Subagents and provider background work for this conversation appear here.</T>
             </p>
           </div>
         ) : (
@@ -301,7 +310,7 @@ export function ThreadAgentsPanel({
               {subagents.length > 0 ? (
                 <section>
                   <h2 className="px-1.5 pb-1 text-3xs font-medium uppercase tracking-wider text-muted-foreground">
-                    Subagents
+                    <T>Subagents</T>
                   </h2>
                   <div className="flex flex-col">
                     {subagents.map((subagent) => (
@@ -324,7 +333,7 @@ export function ThreadAgentsPanel({
               {backgroundTasks.length > 0 ? (
                 <section>
                   <h2 className="px-1.5 pb-1 text-3xs font-medium uppercase tracking-wider text-muted-foreground">
-                    Background tasks
+                    <T>Background tasks</T>
                   </h2>
                   <div className="flex flex-col">
                     {backgroundTasks.map((task) => (

@@ -54,7 +54,7 @@ describe("provider instance editor language switching", () => {
         driverOption={providerClients.get(driver)}
         liveProvider={liveProvider}
         mode="editor"
-        onUpdate={() => undefined}
+        onUpdate={async () => true}
         hiddenModels={[]}
         favoriteModels={[]}
         modelOrder={[]}

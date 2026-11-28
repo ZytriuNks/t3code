@@ -16,6 +16,7 @@ import {
   type ScopedThreadRef,
   type ThreadId,
 } from "@t3tools/contracts";
+import { useGT } from "gt-react";
 import { ArrowLeft, Maximize2, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import * as Option from "effect/Option";
@@ -78,15 +79,16 @@ function ThreadPanelHeader({
 }: Pick<SubagentConversationPanelProps, "title" | "onBack" | "onClose" | "onMaximize"> & {
   modelInfo: ReturnType<typeof resolveSubagentModelInfo>;
 }) {
+  const gt = useGT();
   return (
     <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border/70 px-2">
       {onBack ? (
-        <Button variant="ghost" size="icon-xs" aria-label="Back to agents" onClick={onBack}>
+        <Button variant="ghost" size="icon-xs" aria-label={gt("Back to agents")} onClick={onBack}>
           <ArrowLeft className="size-3.5" aria-hidden />
         </Button>
       ) : null}
       <h2 className="min-w-0 flex-1 truncate px-1 text-xs font-semibold text-foreground">
-        {title ?? "Subagent"}
+        {title ?? gt("Subagent")}
       </h2>
       <SubagentModelInfo
         info={modelInfo}
@@ -96,7 +98,7 @@ function ThreadPanelHeader({
         <Button
           variant="ghost"
           size="icon-xs"
-          aria-label="Open subagent conversation"
+          aria-label={gt("Open subagent conversation")}
           onClick={onMaximize}
         >
           <Maximize2 className="size-3.5" aria-hidden />
@@ -106,7 +108,7 @@ function ThreadPanelHeader({
         <Button
           variant="ghost"
           size="icon-xs"
-          aria-label="Close subagent conversation"
+          aria-label={gt("Close subagent conversation")}
           onClick={onClose}
         >
           <X className="size-3.5" aria-hidden />
@@ -128,6 +130,7 @@ export function SubagentConversationPanel({
   onOpenThread,
   onReadyChange,
 }: SubagentConversationPanelProps) {
+  const gt = useGT();
   const shell = useThreadShell(threadRef);
   const detail = useThreadProjection(threadRef);
   const projection = detail?.projection ?? null;
@@ -321,7 +324,10 @@ export function SubagentConversationPanel({
   const parentThreadLink =
     parentThreadRef === null
       ? null
-      : { threadId: parentThreadRef.threadId, title: parentShell?.title ?? "Parent conversation" };
+      : {
+          threadId: parentThreadRef.threadId,
+          title: parentShell?.title ?? gt("Parent conversation"),
+        };
   const onOpenNestedThread = (childThreadId: ThreadId) => {
     onOpenThread?.(scopeThreadRef(threadRef.environmentId, childThreadId));
   };

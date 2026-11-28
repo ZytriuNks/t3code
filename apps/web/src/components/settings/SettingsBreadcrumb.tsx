@@ -1,41 +1,40 @@
-import { useI18n } from "../../i18n/I18nProvider";
+import { msg, useGT, useMessages } from "gt-react";
+
 import {
   WorkspaceBreadcrumb,
   WorkspaceBreadcrumbItem,
   WorkspaceBreadcrumbSeparator,
 } from "../WorkspaceBreadcrumb";
-import { SETTINGS_SECTION_MESSAGE_KEYS, type SettingsTranslator } from "./settingsSearch";
+import { SETTINGS_SECTION_LABELS } from "./settingsSearch";
 
-const SETTINGS_BREADCRUMB_MESSAGE_KEYS = {
-  ...SETTINGS_SECTION_MESSAGE_KEYS,
-  "/settings/diagnostics": "settings.header.diagnostics",
-  "/settings/open-source-licenses": "settings.header.openSourceLicenses",
-} as const;
+const SETTINGS_LABEL = msg("Settings");
 
-function settingsBreadcrumbLabel(pathname: string, t: SettingsTranslator): string | null {
+const SETTINGS_BREADCRUMB_LABELS: Readonly<Record<string, string>> = {
+  ...SETTINGS_SECTION_LABELS,
+  "/settings/diagnostics": msg("Diagnostics"),
+  "/settings/open-source-licenses": msg("Open source licenses"),
+};
+
+function settingsBreadcrumbLabel(pathname: string): string | null {
   const normalizedPathname = pathname.replace(/\/+$/, "") || "/";
-  const key =
-    SETTINGS_BREADCRUMB_MESSAGE_KEYS[
-      normalizedPathname as keyof typeof SETTINGS_BREADCRUMB_MESSAGE_KEYS
-    ];
-  return key ? t(key) : null;
+  return SETTINGS_BREADCRUMB_LABELS[normalizedPathname] ?? null;
 }
 
 export function SettingsBreadcrumb({ pathname }: { pathname: string }) {
-  const { t } = useI18n();
-  const sectionLabel = settingsBreadcrumbLabel(pathname, t);
-  const settingsLabel = t("settings.header.settings");
+  const gt = useGT();
+  const m = useMessages();
+  const sectionLabel = settingsBreadcrumbLabel(pathname);
 
   return (
-    <WorkspaceBreadcrumb ariaLabel={t("settings.header.breadcrumbLabel")}>
+    <WorkspaceBreadcrumb ariaLabel={gt("Settings breadcrumb")}>
       {sectionLabel ? (
         <>
-          <WorkspaceBreadcrumbItem>{settingsLabel}</WorkspaceBreadcrumbItem>
+          <WorkspaceBreadcrumbItem>{m(SETTINGS_LABEL)}</WorkspaceBreadcrumbItem>
           <WorkspaceBreadcrumbSeparator />
         </>
       ) : null}
       <WorkspaceBreadcrumbItem current className="truncate">
-        {sectionLabel ?? settingsLabel}
+        {m(sectionLabel ?? SETTINGS_LABEL)}
       </WorkspaceBreadcrumbItem>
     </WorkspaceBreadcrumb>
   );

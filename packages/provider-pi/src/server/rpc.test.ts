@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Deferred from "effect/Deferred";
@@ -27,7 +28,10 @@ it.effect.each(["success", "error", "timeout", "info"] as const)(
       let processExit: Deferred.Deferred<ChildProcessSpawner.ExitCode> | null = null;
       const spawner = ChildProcessSpawner.make((command) =>
         Effect.gen(function* () {
-          if (ChildProcess.isStandardCommand(command) && command.command === "taskkill") {
+          if (
+            ChildProcess.isStandardCommand(command) &&
+            command.command.endsWith("\\taskkill.exe")
+          ) {
             if (processExit !== null)
               yield* Deferred.succeed(processExit, ChildProcessSpawner.ExitCode(0));
             return ChildProcessSpawner.makeHandle({
@@ -128,6 +132,7 @@ it.effect.each(["success", "error", "timeout", "info"] as const)(
           NodeServices.layer,
           Logger.layer([logger], { mergeWithExisting: false }),
           Layer.succeed(References.MinimumLogLevel, scenario === "info" ? "Info" : "Debug"),
+          Layer.succeed(HostProcess.Platform, "win32"),
         ),
       ),
     );

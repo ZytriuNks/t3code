@@ -58,6 +58,7 @@ export function ThreadTimeline({
   return (
     <MessagesTimeline
       {...timelineProps}
+      syncing={syncing}
       timelineEntries={displayedEntries}
       textPlayback={textPlayback}
       textPlaybackNavigation={{

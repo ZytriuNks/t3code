@@ -103,6 +103,7 @@ export function createCodeHighlightCoordinator(
         documentId,
         requestId: ++nextRequestId,
         code: session.latestCode ?? "",
+        // oxlint-disable-next-line t3code/no-untranslated-copy -- internal worker failure marker, never rendered
         error: "Code highlighting worker failed",
       });
     }
@@ -144,6 +145,7 @@ export function createCodeHighlightCoordinator(
               documentId,
               requestId: ++nextRequestId,
               code: session.latestCode ?? "",
+              // oxlint-disable-next-line t3code/no-untranslated-copy -- internal worker failure marker, never rendered
               error: "Code highlighting worker failed",
             });
         });

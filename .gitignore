@@ -38,6 +38,7 @@ apps/mobile/.android-cache/
 artifacts/app-store/screenshots/
 artifacts/mobile-e2e/
 artifacts/mobile-behavior/
+scripts/.e2e/
 .github/pr-assets/
 native/**/target/
 node_modules/
@@ -53,3 +54,5 @@ node_modules/
 AGENTS*.md
 # T3 Code 原版 AGENTS 规则，以 AGENTS-T3.md 名字入库
 !AGENTS-T3.md
+
+/packages/ssh/.ssh-launcher-test-*/

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { MorphIcon } from "morphicons/react";
+import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { useLegacySidebarListAnimation } from "./LegacySidebar.animation";
 import { SidebarGroup } from "./ui/sidebar";
 import type { LegacySidebarSection as Section } from "./LegacySidebar.logic";
@@ -16,6 +16,7 @@ export function LegacySidebarSection(props: {
   children: ReactNode;
 }) {
   const { section, label, expanded, onToggle, actions, children } = props;
+  const Chevron = expanded ? ChevronDownIcon : ChevronRightIcon;
   const contentId = `legacy-sidebar-section-${section}`;
   const attachListAutoAnimateRef = useLegacySidebarListAnimation();
   return (
@@ -30,11 +31,8 @@ export function LegacySidebarSection(props: {
           className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 self-stretch text-left text-xs font-medium text-inherit outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         >
           <span>{label}</span>
-          <MorphIcon
+          <Chevron
             aria-hidden="true"
-            icon={expanded ? "m6 9 6 6 6-6" : "m9 18 6-6-6-6"}
-            spring="snappy"
-            reducedMotion="user"
             className="size-3.5 shrink-0 opacity-0 transition-opacity duration-150 group-hover/section-header:opacity-100 group-has-[:focus-visible]/section-header:opacity-100"
           />
         </button>

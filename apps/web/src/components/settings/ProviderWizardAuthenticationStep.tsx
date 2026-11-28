@@ -1,8 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
+import { T, useGT, useMessages } from "gt-react";
 
 import { useEnvironmentQuery } from "../../state/query";
-import { useI18n } from "../../i18n/I18nProvider";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { Button } from "../ui/button";
 import { WizardFooter, WizardPanel } from "../ui/wizard";
@@ -21,12 +21,13 @@ export function ProviderWizardAuthenticationStep({
   readonly instanceId: ProviderInstanceId;
   readonly onFinish: () => void;
 }) {
-  const { t } = useI18n();
+  const gt = useGT();
   const providers =
     useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
   const provider = providers.find((candidate) => candidate.instanceId === instanceId);
   const query = useEnvironmentQuery(
     serverEnvironment.providerAuthState({ environmentId, input: { instanceId } }),
+    useMessages(),
   );
   const auth = query.data;
   const active =
@@ -58,16 +59,18 @@ export function ProviderWizardAuthenticationStep({
             />
           ) : (
             <SettingsRow
-              title={t("settings.providers.dialog.account")}
+              title={gt("Account")}
               description={
                 isDiscovering
-                  ? t("settings.providers.dialog.discoveringSignIn")
-                  : (query.error ?? auth?.message ?? t("settings.providers.dialog.noSignIn"))
+                  ? gt("Discovering sign-in methods…")
+                  : (query.error ??
+                    auth?.message ??
+                    gt("No in-app sign-in advertised. Follow the provider's docs to finish setup."))
               }
               control={
                 isDiscovering ? (
                   <Button disabled size="sm" variant="outline">
-                    {t("settings.providers.dialog.step.signIn")}
+                    <T>Sign in</T>
                   </Button>
                 ) : provider?.setup?.documentationUrl ? (
                   <Button
@@ -77,7 +80,7 @@ export function ProviderWizardAuthenticationStep({
                       <a href={provider.setup.documentationUrl} target="_blank" rel="noreferrer" />
                     }
                   >
-                    {t("settings.providers.dialog.openDocsButton")}
+                    <T>Open docs</T>
                   </Button>
                 ) : undefined
               }
@@ -92,9 +95,7 @@ export function ProviderWizardAuthenticationStep({
           disabled={active}
           onClick={onFinish}
         >
-          {signedIn
-            ? t("settings.providers.dialog.done")
-            : t("settings.providers.dialog.skipForNow")}
+          {signedIn ? gt("Done") : gt("Skip for now")}
         </Button>
       </WizardFooter>
     </>

@@ -20,16 +20,12 @@ interface EarlyDesktopSettingsInput {
   readonly homeDirectory: string;
   readonly joinPath: JoinPath;
   readonly readFileString: (path: string) => string;
-}
-
-interface EarlyLinuxElectronOptionsInput extends EarlyDesktopSettingsInput {
   readonly appName?: string | undefined;
 }
 
 export interface EarlyLinuxElectronOptions {
   readonly isDevelopment: boolean;
   readonly appName?: string;
-  readonly linuxWmClass: string;
   readonly linuxDesktopEntryName: string;
   readonly passwordStore: LinuxPasswordStoreSwitch | null;
 }
@@ -37,9 +33,9 @@ export interface EarlyLinuxElectronOptions {
 export const resolveLinuxDesktopEntryName = (isDevelopment: boolean, appName?: string): string =>
   isDevelopment || appName === "T3 Code (Dev)"
     ? "com.t3tools.T3Code.Development.desktop"
-    : appName === "T3 Code (Beta)" || appName === "T3 Code (Alpha)"
-      ? "com.t3tools.T3Code.desktop"
-      : "com.t3tools.T3Code.Experimental.desktop";
+    : appName === "T3 Code (Experimental)"
+      ? "com.t3tools.T3Code.Experimental.desktop"
+      : "com.t3tools.T3Code.desktop";
 
 const trimNonEmpty = (value: string | undefined): string | null => {
   const trimmed = value?.trim();
@@ -60,7 +56,7 @@ function resolveEarlyDesktopSettingsPath(input: {
   readonly env: NodeJS.ProcessEnv;
   readonly homeDirectory: string;
   readonly joinPath: JoinPath;
-  readonly appName?: string;
+  readonly appName?: string | undefined;
 }): string {
   const t3Home = Option.fromUndefinedOr(input.env.T3CODE_HOME);
   const baseDir = resolveDesktopBaseDir({
@@ -149,19 +145,13 @@ export function resolveLinuxDisableFeaturesSwitch(input: {
 }
 
 export function resolveEarlyLinuxElectronOptions(
-  input: EarlyLinuxElectronOptionsInput,
+  input: EarlyDesktopSettingsInput,
 ): EarlyLinuxElectronOptions {
   const preference = resolveEarlyLinuxPasswordStorePreference(input);
   const isDevelopment = isDevelopmentEnvironment(input.env);
   return {
     isDevelopment,
     ...(input.appName === undefined ? {} : { appName: input.appName }),
-    linuxWmClass:
-      isDevelopment || input.appName === "T3 Code (Dev)"
-        ? "t3code-dev"
-        : input.appName === "T3 Code (Beta)" || input.appName === "T3 Code (Alpha)"
-          ? "t3code"
-          : "t3code-experimental",
     linuxDesktopEntryName: resolveLinuxDesktopEntryName(isDevelopment, input.appName),
     passwordStore: resolveLinuxPasswordStoreSwitch({
       preference,

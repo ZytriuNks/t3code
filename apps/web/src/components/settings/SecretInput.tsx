@@ -1,4 +1,5 @@
-import { useI18n } from "../../i18n/I18nProvider";
+import { useGT } from "gt-react";
+
 import { DraftInput, type DraftInputProps } from "../ui/draft-input";
 import { Input, type InputProps } from "../ui/input";
 
@@ -15,15 +16,15 @@ export function SecretInput({
   onCommit,
   ...props
 }: SecretInputProps) {
-  const { t } = useI18n();
+  const gt = useGT();
   const shared = {
     ...props,
     type: "password" as const,
     autoComplete: "off",
     spellCheck: false,
     placeholder: configured
-      ? t("settings.providers.variable.storedSecret")
-      : (placeholder ?? "Not set"),
+      ? gt("Stored secret, enter a new value to replace")
+      : (placeholder ?? gt("Not set")),
   };
   if (onCommit) {
     return (

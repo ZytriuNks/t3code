@@ -9,7 +9,7 @@ import { act, fakeTimers, render, stubGlobal, type Screen } from "../../test/ren
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { getSyntaxHighlighterPromise } from "../lib/syntaxHighlighting";
-import { setMarkdownTaskChecked } from "./files/filePreviewMode";
+import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
 
 const diagramRender = vi.hoisted(() => ({ pending: null as Promise<void> | null }));
 vi.mock("./chat/MermaidDiagram", async () => {
@@ -505,7 +505,7 @@ describe("ChatMarkdown streaming", () => {
         text={text}
         onTaskListChange={({ markerOffset, checked }) => {
           editedText = setMarkdownTaskChecked(text, markerOffset, checked);
-          void renderer!.rerender(message(editedText));
+          if (editedText !== undefined) void renderer!.rerender(message(editedText));
         }}
       />
     );

@@ -1,3 +1,4 @@
+import { T, useGT } from "gt-react-native";
 import { useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 
@@ -8,6 +9,7 @@ import { SettingsSection } from "./components/SettingsSection";
 import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-environment-filter";
 
 export function ScratchBaseDirectorySettings() {
+  const gt = useGT();
   const { selectedTargets, selectedProjectKey } = useSettingsEnvironmentFilter();
   const targets = selectedTargets.filter(
     (target) => target.serverConfig.scratchWorkspaceRoot !== undefined,
@@ -15,12 +17,14 @@ export function ScratchBaseDirectorySettings() {
   if (selectedProjectKey !== null || targets.length === 0) return null;
 
   return (
-    <SettingsSection title="No-project chats">
+    <SettingsSection title={gt("No-project chats")}>
       <View className="gap-4 p-4">
         <Text className="text-sm text-foreground-muted">
-          Each new chat gets its own folder under this directory on the selected environment. Use an
-          absolute path or ~/ outside a Git repository. Leave blank for the default scratch
-          directory. Existing chats keep their folders.
+          <T>
+            Each new chat gets its own folder under this directory on the selected environment. Use
+            an absolute path or ~/ outside a Git repository. Leave blank for the default scratch
+            directory. Existing chats keep their folders.
+          </T>
         </Text>
         {targets.map((target) => (
           <ScratchBaseDirectoryField key={target.environmentId} target={target} />
@@ -31,6 +35,7 @@ export function ScratchBaseDirectorySettings() {
 }
 
 function ScratchBaseDirectoryField({ target }: { readonly target: SettingsTarget }) {
+  const gt = useGT();
   const value = target.serverConfig.settings.scratchBaseDirectory;
   const [draft, setDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -61,14 +66,16 @@ function ScratchBaseDirectoryField({ target }: { readonly target: SettingsTarget
     <View className="gap-3">
       <Text className="text-sm font-t3-medium text-foreground-muted">{target.label}</Text>
       <AppTextInput
-        accessibilityLabel={`No-project chats base directory on ${target.label}`}
+        accessibilityLabel={gt("No-project chats base directory on {environment}", {
+          environment: target.label,
+        })}
         className="min-h-11 rounded-xl border-continuous bg-card px-3 text-base text-foreground"
         value={draft ?? value}
         onChangeText={setDraft}
         onSubmitEditing={() => {
           if (nextValue !== value) void save(nextValue);
         }}
-        placeholder="Default scratch directory"
+        placeholder={gt("Default scratch directory")}
         autoCapitalize="none"
         autoCorrect={false}
         returnKeyType="done"
@@ -78,23 +85,27 @@ function ScratchBaseDirectoryField({ target }: { readonly target: SettingsTarget
         {nextValue !== value ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`Save no-project chats base directory on ${target.label}`}
+            accessibilityLabel={gt("Save no-project chats base directory on {environment}", {
+              environment: target.label,
+            })}
             disabled={saving}
             onPress={() => void save(nextValue)}
             className="min-h-11 justify-center rounded-full bg-subtle-strong px-4 py-2 active:opacity-70"
           >
-            <Text className="text-sm font-t3-medium text-foreground">Save</Text>
+            <Text className="text-sm font-t3-medium text-foreground">{gt("Save")}</Text>
           </Pressable>
         ) : null}
         {value !== "" ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`Use default no-project chats directory on ${target.label}`}
+            accessibilityLabel={gt("Use default no-project chats directory on {environment}", {
+              environment: target.label,
+            })}
             disabled={saving}
             onPress={() => void save("")}
             className="min-h-11 justify-center rounded-full bg-subtle px-4 py-2 active:opacity-70"
           >
-            <Text className="text-sm font-t3-medium text-foreground">Use default</Text>
+            <Text className="text-sm font-t3-medium text-foreground">{gt("Use default")}</Text>
           </Pressable>
         ) : null}
       </View>

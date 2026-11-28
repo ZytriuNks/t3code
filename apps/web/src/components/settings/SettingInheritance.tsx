@@ -8,20 +8,22 @@ import {
 } from "@t3tools/contracts";
 import { CheckIcon, ChevronRightIcon, LayersIcon } from "lucide-react";
 import * as Equal from "effect/Equal";
+import { msg, T, useGT, useMessages } from "gt-react";
 
+import { m, type MessageResolver } from "../../i18n/messages";
 import { cn } from "../../lib/utils";
 import type { EnvironmentPresentation } from "../../state/environments";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
-import { WORKTREE_SUBMODULES_LABELS } from "../BranchToolbar.logic";
+import { resolveEnvModeLabel, WORKTREE_SUBMODULES_LABELS } from "../BranchToolbar.logic";
 import { PULL_REQUEST_MERGE_METHOD_LABELS } from "../pullRequest/pullRequestDetail.logic";
 import { Button, InlineButton } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { useOptionalSettingsScope } from "./SettingsScopeContext";
 import type { ProjectOverrideEntry, ScopedSettingsTarget } from "./scopedSettings";
 import { isProjectScopedSettingKey } from "./scopedSettings";
 import { settingsScopeEnvironmentLabels } from "./settingsScopeAxis";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 interface InheritanceLayer {
   readonly key: "project" | "environment" | "t3.json" | "built-in";
@@ -44,6 +46,7 @@ export interface SettingInheritanceCopy {
   readonly never: string;
   readonly automatic: string;
   readonly textGenerationModel: string;
+  readonly sourceControlWriterModel: string;
   readonly notSet: string;
   readonly empty: string;
   readonly itemCount: (count: number) => string;
@@ -56,98 +59,137 @@ export interface SettingInheritanceCopy {
   readonly showSourceLabel: (summary: string) => string;
 }
 
-export const SETTING_INHERITANCE_COPY_DEFAULTS: SettingInheritanceCopy = {
-  settingValueLabel: (key, value) =>
-    key === "worktreeSubmodules" && value in WORKTREE_SUBMODULES_LABELS
-      ? WORKTREE_SUBMODULES_LABELS[value as WorktreeSubmodules]
-      : value,
-  layerProject: "Project",
-  layerEnvironment: "Environment",
-  layerDefault: "Default",
-  inherits: "Inherits",
-  on: "On",
-  off: "Off",
-  dayCount: (count) => `${count} ${count === 1 ? "day" : "days"}`,
-  lastSelected: "Last selected",
-  never: "Never",
-  automatic: "Automatic",
-  textGenerationModel: "Text generation model",
-  notSet: "Not set",
-  empty: "Empty",
-  itemCount: (count) => `${count} ${count === 1 ? "item" : "items"}`,
-  custom: "Custom",
-  envModeLocal: "Current checkout",
-  envModeWorktree: "New worktree",
-  overriddenBy: "Overridden by",
-  resetOverride: (count) => (count === 1 ? "Reset it" : "Reset all"),
-  projectOverrideSummary: (summary, count) =>
-    `${summary} · ${count} project ${count === 1 ? "override" : "overrides"}`,
-  showSourceLabel: (summary) => `${summary}. Show where this value comes from`,
-};
-
 const WRITING_STYLE_LABELS: Record<string, string> = {
-  repo_conventions: "Repository conventions",
-  conventional_commits: "Conventional Commits",
-  custom: "Custom instructions",
+  repo_conventions: msg("Repository conventions"),
+  conventional_commits: msg("Conventional Commits"),
+  custom: msg("Custom instructions"),
 };
 
 const BACKGROUND_ACTIVITY_PROFILE_LABELS: Record<string, string> = {
-  balanced: "Balanced",
-  performance: "Performance",
-  "battery-saver": "Battery saver",
-  custom: "Advanced",
+  balanced: msg("Balanced"),
+  performance: msg("Performance"),
+  "battery-saver": msg("Battery saver"),
+  custom: msg("Advanced", { $context: "background activity power profile" }),
 };
 
 function formatValue(
   key: keyof ServerSettings,
   value: unknown,
-  copy: SettingInheritanceCopy,
+  resolve: MessageResolver = m,
+  copy?: SettingInheritanceCopy,
 ): string {
+  if (copy) {
+    if (value === null || value === undefined) {
+      return key === "pullRequestMergeMethod"
+        ? copy.lastSelected
+        : key === "sidebarAutoSettleAfterDays"
+          ? copy.never
+          : key === "defaultModelSelection"
+            ? copy.automatic
+            : key === "sourceControlWriterModelSelection"
+              ? copy.textGenerationModel
+              : key === "reviewGuideModelSelection"
+                ? copy.sourceControlWriterModel
+                : key === "defaultThreadEnvMode" || key === "worktreeSubmodules"
+                  ? copy.inherits
+                  : copy.notSet;
+    }
+    if (typeof value === "boolean") return value ? copy.on : copy.off;
+    if (typeof value === "number") {
+      return key === "sidebarAutoSettleAfterDays" ? copy.dayCount(value) : String(value);
+    }
+    if (typeof value === "string") {
+      if (key === "defaultThreadEnvMode" && (value === "local" || value === "worktree")) {
+        return value === "worktree" ? copy.envModeWorktree : copy.envModeLocal;
+      }
+      if (key === "pullRequestMergeMethod" && value in PULL_REQUEST_MERGE_METHOD_LABELS) {
+        return PULL_REQUEST_MERGE_METHOD_LABELS[
+          value as keyof typeof PULL_REQUEST_MERGE_METHOD_LABELS
+        ];
+      }
+      if (value === "") return copy.empty;
+      return copy.settingValueLabel?.(key, value) ?? value;
+    }
+    if (Array.isArray(value)) return copy.itemCount(value.length);
+    if (typeof value === "object") {
+      if (key === "backgroundActivity" && "profile" in value && typeof value.profile === "string") {
+        return BACKGROUND_ACTIVITY_PROFILE_LABELS[value.profile] ?? value.profile;
+      }
+      if ("model" in value && typeof value.model === "string") return value.model;
+      if ("mode" in value && typeof value.mode === "string") {
+        if (key === "worktreeCleanup") return value.mode === "off" ? copy.off : copy.custom;
+        return key === "sourceControlWritingStyle"
+          ? (WRITING_STYLE_LABELS[value.mode] ?? value.mode)
+          : value.mode;
+      }
+    }
+    return copy.custom;
+  }
   if (value === null || value === undefined) {
     return key === "pullRequestMergeMethod"
-      ? copy.lastSelected
+      ? resolve(msg("Last selected"))
       : key === "sidebarAutoSettleAfterDays"
-        ? copy.never
+        ? resolve(msg("Never"))
         : key === "defaultModelSelection"
-          ? copy.automatic
+          ? resolve(msg("Automatic"))
           : key === "sourceControlWriterModelSelection"
-            ? copy.textGenerationModel
+            ? resolve(msg("Text generation model"))
             : key === "reviewGuideModelSelection"
-              ? "Source control writer model"
+              ? resolve(msg("Source control writer model"))
               : key === "defaultThreadEnvMode" || key === "worktreeSubmodules"
-                ? copy.inherits
-                : copy.notSet;
+                ? resolve(msg("Inherit"))
+                : resolve(msg("Not set"));
   }
-  if (typeof value === "boolean") return value ? copy.on : copy.off;
+  if (typeof value === "boolean") {
+    return value
+      ? resolve(msg("On", { $context: "setting value" }))
+      : resolve(msg("Off", { $context: "setting value" }));
+  }
   if (typeof value === "number") {
-    return key === "sidebarAutoSettleAfterDays" ? copy.dayCount(value) : String(value);
+    return key === "sidebarAutoSettleAfterDays"
+      ? resolve(msg("{count, plural, one {{count} day} other {{count} days}}", { count: value }))
+      : String(value);
   }
   if (typeof value === "string") {
     if (key === "defaultThreadEnvMode" && (value === "local" || value === "worktree")) {
-      return value === "worktree" ? copy.envModeWorktree : copy.envModeLocal;
+      return resolveEnvModeLabel(value, resolve);
+    }
+    if (key === "worktreeSubmodules" && value in WORKTREE_SUBMODULES_LABELS) {
+      return resolve(WORKTREE_SUBMODULES_LABELS[value as WorktreeSubmodules]);
     }
     if (key === "pullRequestMergeMethod" && value in PULL_REQUEST_MERGE_METHOD_LABELS) {
-      return PULL_REQUEST_MERGE_METHOD_LABELS[
-        value as keyof typeof PULL_REQUEST_MERGE_METHOD_LABELS
-      ];
+      return resolve(
+        PULL_REQUEST_MERGE_METHOD_LABELS[value as keyof typeof PULL_REQUEST_MERGE_METHOD_LABELS],
+      );
     }
-    if (value === "") return copy.empty;
-    return copy.settingValueLabel?.(key, value) ?? value;
+    return value === "" ? resolve(msg("Empty")) : value;
   }
-  if (Array.isArray(value)) return copy.itemCount(value.length);
+  if (Array.isArray(value)) {
+    return resolve(
+      msg("{count, plural, one {{count} item} other {{count} items}}", { count: value.length }),
+    );
+  }
   if (typeof value === "object") {
     if (key === "backgroundActivity" && "profile" in value && typeof value.profile === "string") {
-      return BACKGROUND_ACTIVITY_PROFILE_LABELS[value.profile] ?? value.profile;
+      const label = BACKGROUND_ACTIVITY_PROFILE_LABELS[value.profile];
+      return label ? resolve(label) : value.profile;
     }
     if ("model" in value && typeof value.model === "string") return value.model;
     if ("mode" in value && typeof value.mode === "string") {
-      if (key === "worktreeCleanup") return value.mode === "off" ? copy.off : copy.custom;
+      if (key === "worktreeCleanup") {
+        return value.mode === "off"
+          ? resolve(msg("Off", { $context: "setting value" }))
+          : resolve(msg("Custom", { $context: "setting value" }));
+      }
       return key === "sourceControlWritingStyle"
-        ? (WRITING_STYLE_LABELS[value.mode] ?? value.mode)
+        ? (() => {
+            const label = WRITING_STYLE_LABELS[value.mode];
+            return label ? resolve(label) : value.mode;
+          })()
         : value.mode;
     }
   }
-  return copy.custom;
+  return resolve(msg("Custom", { $context: "setting value" }));
 }
 
 /** Matches resolveProjectSettings order. */
@@ -155,8 +197,10 @@ export function settingInheritanceLayers(
   target: ScopedSettingsTarget,
   environmentSettings: ServerSettings,
   key: keyof ServerSettings,
-  copy: SettingInheritanceCopy = SETTING_INHERITANCE_COPY_DEFAULTS,
+  translator: MessageResolver | SettingInheritanceCopy = m,
 ): readonly InheritanceLayer[] {
+  const copy = typeof translator === "function" ? undefined : translator;
+  const resolve = typeof translator === "function" ? translator : m;
   const environmentValue = environmentSettings[key];
   const source = isProjectScopedSettingKey(key) ? target.sources[key] : "environment";
   const environmentSet = !Equal.equals(environmentValue, DEFAULT_SERVER_SETTINGS[key]);
@@ -165,8 +209,11 @@ export function settingInheritanceLayers(
   if (target.projectId !== null && isProjectScopedSettingKey(key)) {
     layers.push({
       key: "project",
-      label: copy.layerProject,
-      value: source === "project" ? formatValue(key, target.settings[key], copy) : copy.inherits,
+      label: copy?.layerProject ?? resolve(msg("Project")),
+      value:
+        source === "project"
+          ? formatValue(key, target.settings[key], resolve, copy)
+          : (copy?.inherits ?? resolve(msg("Inherits"))),
       effective: source === "project",
       set: source === "project",
     });
@@ -174,7 +221,9 @@ export function settingInheritanceLayers(
   layers.push({
     key: "environment",
     label: target.label,
-    value: environmentSet ? formatValue(key, environmentValue, copy) : copy.inherits,
+    value: environmentSet
+      ? formatValue(key, environmentValue, resolve, copy)
+      : (copy?.inherits ?? resolve(msg("Inherits"))),
     effective: source === "environment" && environmentSet,
     set: environmentSet,
   });
@@ -182,7 +231,10 @@ export function settingInheritanceLayers(
     layers.push({
       key: "t3.json",
       label: "t3.json",
-      value: source === "t3.json" ? formatValue(key, target.settings[key], copy) : copy.inherits,
+      value:
+        source === "t3.json"
+          ? formatValue(key, target.settings[key], resolve, copy)
+          : (copy?.inherits ?? resolve(msg("Inherits"))),
       effective: source === "t3.json",
       set: source === "t3.json",
     });
@@ -193,8 +245,8 @@ export function settingInheritanceLayers(
     : DEFAULT_SERVER_SETTINGS[key];
   layers.push({
     key: "built-in",
-    label: copy.layerDefault,
-    value: formatValue(key, builtIn, copy),
+    label: copy?.layerDefault ?? resolve(msg("Default", { $context: "built-in default value" })),
+    value: formatValue(key, builtIn, resolve, copy),
     effective: source === "environment" && !environmentSet,
     set: true,
   });
@@ -219,17 +271,15 @@ export interface SettingOverridingProject extends ProjectOverrideEntry {
   readonly open: () => void;
 }
 
-const EMPTY_OVERRIDING_PROJECTS: readonly SettingOverridingProject[] = [];
-
 export function SettingInheritance({
   state,
   summary,
   targets,
   environments,
   keys,
-  overridingProjects = EMPTY_OVERRIDING_PROJECTS,
+  overridingProjects = [],
   onClearOverrides,
-  copy = SETTING_INHERITANCE_COPY_DEFAULTS,
+  copy,
 }: {
   state: SettingInheritanceState;
   summary: string;
@@ -243,13 +293,19 @@ export function SettingInheritance({
   onClearOverrides?: (entries: readonly ProjectOverrideEntry[]) => void;
   copy?: SettingInheritanceCopy;
 }) {
+  const messages = useMessages();
+  const gt = useGT();
   const scopeContext = useOptionalSettingsScope();
   const key = keys[0];
   if (!key || targets.length === 0) return null;
   const hasMultipleEnvironments = new Set(targets.map((target) => target.environmentId)).size > 1;
   const overrideSummary =
     overridingProjects.length > 0
-      ? copy.projectOverrideSummary(summary, overridingProjects.length)
+      ? (copy?.projectOverrideSummary(summary, overridingProjects.length) ??
+        gt("{summary} · {count, plural, one {# project override} other {# project overrides}}", {
+          summary,
+          count: overridingProjects.length,
+        }))
       : summary;
   const chains = targets.flatMap((target) => {
     const environment = environments.find(
@@ -263,7 +319,12 @@ export function SettingInheritance({
     const secondary = [labels.secondary, path?.split(/[\\/]/).filter(Boolean).slice(-2).join("/")]
       .filter(Boolean)
       .join(" · ");
-    const layers = settingInheritanceLayers(target, environment.serverConfig.settings, key, copy);
+    const layers = settingInheritanceLayers(
+      target,
+      environment.serverConfig.settings,
+      key,
+      copy ?? messages,
+    );
     const winningLayer = layers.find((layer) => layer.effective);
     return [
       {
@@ -303,30 +364,33 @@ export function SettingInheritance({
   }
   return (
     <Popover>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <PopoverTrigger
-              render={
-                <Button
-                  size="icon-micro"
-                  variant="ghost-muted"
-                  aria-label={copy.showSourceLabel(overrideSummary)}
-                />
-              }
-            />
-          }
-        >
-          <LayersIcon
-            className={cn(
-              "size-3",
-              state === "overridden" && "text-primary",
-              state === "mixed" && "text-warning",
-            )}
+      <SharedTooltipTrigger
+        render={
+          <PopoverTrigger
+            render={
+              <Button
+                size="icon-micro"
+                variant="ghost-muted"
+                aria-label={
+                  copy?.showSourceLabel(overrideSummary) ??
+                  gt("{overrideSummary}. Show where this value comes from", {
+                    overrideSummary,
+                  })
+                }
+              />
+            }
           />
-        </TooltipTrigger>
-        <TooltipPopup side="top">{overrideSummary}</TooltipPopup>
-      </Tooltip>
+        }
+        label={overrideSummary}
+      >
+        <LayersIcon
+          className={cn(
+            "size-3",
+            state === "overridden" && "text-primary",
+            state === "mixed" && "text-warning",
+          )}
+        />
+      </SharedTooltipTrigger>
       <PopoverPopup align="start" width="md" padding="none">
         <div className="divide-y divide-border/60">
           {groups.map((members) => {
@@ -349,7 +413,9 @@ export function SettingInheritance({
                         layer.effective ? "font-medium text-foreground" : "text-muted-foreground",
                       )}
                     >
-                      {layer.key === "environment" ? copy.layerEnvironment : layer.label}
+                      {layer.key === "environment"
+                        ? (copy?.layerEnvironment ?? gt("Environment"))
+                        : layer.label}
                     </span>
                     <span
                       className={cn(
@@ -402,7 +468,7 @@ export function SettingInheritance({
                           </span>
                           <span className="text-xs text-muted-foreground">
                             {winningLayer?.key === "environment"
-                              ? "Environment"
+                              ? (copy?.layerEnvironment ?? gt("Environment"))
                               : winningLayer?.label}
                           </span>
                           <ChevronRightIcon
@@ -436,7 +502,7 @@ export function SettingInheritance({
                     {chain}
                     {hasMultipleEnvironments ? (
                       <p className="px-2 pt-1.5 text-xs text-muted-foreground">
-                        Same on all machines
+                        <T>Same on all machines</T>
                       </p>
                     ) : null}
                   </>
@@ -455,14 +521,16 @@ export function SettingInheritance({
                             aria-hidden
                             className="size-3 [[data-panel-open]_&]:rotate-90"
                           />
-                          {copy.overriddenBy}
+                          <T>Overridden by</T>
                         </CollapsibleTrigger>
                       ) : (
-                        <span>{copy.overriddenBy}</span>
+                        <span>
+                          <T>Overridden by</T>
+                        </span>
                       )}
                       {onClearOverrides ? (
                         <InlineButton onClick={() => onClearOverrides(overriding)}>
-                          {copy.resetOverride(overriding.length)}
+                          {overriding.length === 1 ? gt("Reset it") : gt("Reset all")}
                         </InlineButton>
                       ) : null}
                     </div>
@@ -498,7 +566,7 @@ export function SettingInheritance({
                                     (member) =>
                                       member.target.environmentId === project.environmentId,
                                   )?.overrides[project.projectId]?.[key],
-                                  copy,
+                                  messages,
                                 )
                               : null}
                           </span>

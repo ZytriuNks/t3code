@@ -37,10 +37,15 @@ export function resolveEnvironmentIdentificationPillLabel(
   // Stages without artwork still need an identity when artwork is the saved default.
   if (mode === "artwork" && resolveSidebarStageBackdropVariant(stageLabel) !== null) return null;
   const normalized = stageLabel.trim().toLowerCase();
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- release channel names
   if (normalized === "beta") return "Beta";
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- release channel names
   if (normalized === "alpha") return "Alpha";
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- release channel names
   if (normalized === "experimental") return "Experimental";
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- release channel names
   if (normalized === "dev") return "Dev";
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- release channel names
   if (normalized === "nightly") return "Nightly";
   return null;
 }

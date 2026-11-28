@@ -1,4 +1,5 @@
 import { assert, it } from "@effect/vitest";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   CodexSettings,
@@ -14,13 +15,13 @@ import {
   type OrchestrationV2ProviderThread,
 } from "@t3tools/contracts";
 import * as CodexClient from "effect-codex-app-server/client";
-import * as Crypto from "effect/Crypto";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as Digest from "effect/crypto/Digest";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -61,7 +62,11 @@ it.effect(
                   Effect.sync(() => {
                     calls.push(`${credential}:${method}`);
                     if (method === "initialize") initializations.push(payload);
-                    return { turn: { id: "native-turn", startedAt: 1 } } as never;
+                    return (
+                      method === "config/read"
+                        ? { config: { mcp_servers: {} } }
+                        : { turn: { id: "native-turn", startedAt: 1 } }
+                    ) as never;
                   }),
                 notify: () => Effect.void,
                 raw: {
@@ -110,7 +115,7 @@ it.effect(
         settings,
         environment: {},
         clientFactory: factory,
-        crypto: yield* Crypto.Crypto,
+        digest: yield* Digest.Digest,
         fileSystem: yield* FileSystem.FileSystem,
         idAllocator: yield* IdAllocator.IdAllocatorV2,
         serverConfig: yield* ServerConfig,
@@ -194,7 +199,15 @@ it.effect(
       yield* runtime.startTurn(turn);
       assert.deepEqual(opened, ["first", "second"]);
       assert.deepEqual(closed, ["first"]);
-      assert.deepEqual(calls, ["second:initialize", "second:thread/resume", "second:turn/start"]);
+      assert.deepEqual(calls, [
+        "first:initialize",
+        "first:config/read",
+        "second:initialize",
+        "second:thread/resume",
+        "second:thread/name/set",
+        "second:config/read",
+        "second:turn/start",
+      ]);
       assert.isNotEmpty(
         (initializations[0] as { capabilities: { extensions: object } }).capabilities.extensions,
       );
@@ -217,6 +230,7 @@ it.effect(
       Effect.provide(
         Layer.mergeAll(
           NodeServices.layer,
+          NodeCrypto.layer,
           IdAllocator.layer,
           McpProviderSessions.layer,
           ServerConfig.layerTest(process.cwd(), { prefix: "codex-managed-integration-" }).pipe(

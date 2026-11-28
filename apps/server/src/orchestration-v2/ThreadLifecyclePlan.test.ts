@@ -44,6 +44,8 @@ import * as ThreadDataReclamation from "./ThreadDataReclamation.ts";
 import * as ThreadDeletionRecords from "./ThreadDeletionRecords.ts";
 import * as ThreadLifecyclePlan from "./ThreadLifecyclePlan.ts";
 import * as ThreadOwnership from "./ThreadOwnership.ts";
+import * as ProjectionReplay from "./testkit/ProjectionReplay.ts";
+import * as ThreadViewers from "./ThreadViewers.ts";
 import * as ProjectionMaintenance from "./ProjectionMaintenance.ts";
 
 const planThreadLifecycle = ThreadLifecyclePlan.planThreadLifecycle;
@@ -996,10 +998,9 @@ it.effect.each([
         }
         if (scenario === "pre-start-failure-after-rebuild") {
           yield* Effect.gen(function* () {
-            const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
-            yield* maintenance.compactEventStore();
-            assert.isTrue((yield* maintenance.rebuild).valid);
-          }).pipe(Effect.provide(ProjectionMaintenance.layer));
+            const replay = yield* ProjectionReplay.ProjectionReplay;
+            assert.isTrue((yield* replay.rebuild).valid);
+          }).pipe(Effect.provide(ProjectionReplay.layer));
         }
       }
       if (scenario.startsWith("rerouted-")) {
@@ -1340,10 +1341,9 @@ it.effect.each([
         }
         if (scenario === "rerouted-after-compaction") {
           yield* Effect.gen(function* () {
-            const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
-            yield* maintenance.compactEventStore();
-            assert.isTrue((yield* maintenance.rebuild).valid);
-          }).pipe(Effect.provide(ProjectionMaintenance.layer));
+            const replay = yield* ProjectionReplay.ProjectionReplay;
+            assert.isTrue((yield* replay.rebuild).valid);
+          }).pipe(Effect.provide(ProjectionReplay.layer));
         }
       }
       if (scenario === "existing-binding") {
@@ -1412,7 +1412,10 @@ it.effect.each([
             ],
           });
           yield* Effect.gen(function* () {
-            yield* (yield* ProjectionMaintenance.ProjectionMaintenanceV2).compactEventStore();
+            const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
+            yield* maintenance.pruneEventStore();
+            yield* TestClock.adjust("1 day");
+            yield* maintenance.pruneEventStore();
           }).pipe(Effect.provide(ProjectionMaintenance.layer));
           const sql = yield* SqlClient.SqlClient;
           assert.isEmpty(
@@ -1630,6 +1633,7 @@ it.effect.each([
     }).pipe(
       Effect.provide(
         Layer.mergeAll(ThreadLifecyclePlan.layer, EventSink.layerFromStores).pipe(
+          Layer.provide(ThreadViewers.layer),
           Layer.provideMerge(ThreadOwnership.layer),
           Layer.provideMerge(
             Layer.mergeAll(
@@ -2794,10 +2798,9 @@ it.effect.each([
           );
           if (scenario.endsWith("compacted")) {
             yield* Effect.gen(function* () {
-              const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
-              yield* maintenance.compactEventStore();
-              assert.isTrue((yield* maintenance.rebuild).valid);
-            }).pipe(Effect.provide(ProjectionMaintenance.layer));
+              const replay = yield* ProjectionReplay.ProjectionReplay;
+              assert.isTrue((yield* replay.rebuild).valid);
+            }).pipe(Effect.provide(ProjectionReplay.layer));
           } else if (scenario.endsWith("without-run-history")) {
             yield* sql`DELETE FROM orchestration_events WHERE stream_id = ${childId}
               AND event_type IN ('run.created', 'run.updated') AND json_extract(payload_json, '$.id') = ${activeRun.id}
@@ -2912,7 +2915,7 @@ it.effect.each([
         yield* sql`DELETE FROM orchestration_v2_projection_run_attempts WHERE attempt_id = ${initialAttempt.id}`;
       } else if (scenario === "parent-owner-restart-compacted") {
         yield* Effect.gen(function* () {
-          yield* (yield* ProjectionMaintenance.ProjectionMaintenanceV2).compactEventStore();
+          yield* (yield* ProjectionMaintenance.ProjectionMaintenanceV2).pruneEventStore();
         }).pipe(Effect.provide(ProjectionMaintenance.layer));
       }
     }
@@ -3255,6 +3258,7 @@ it.effect.each([
   }).pipe(
     Effect.provide(
       Layer.mergeAll(ThreadLifecyclePlan.layer, EventSink.layerFromStores).pipe(
+        Layer.provide(ThreadViewers.layer),
         Layer.provideMerge(ThreadOwnership.layer),
         Layer.provideMerge(
           Layer.mergeAll(

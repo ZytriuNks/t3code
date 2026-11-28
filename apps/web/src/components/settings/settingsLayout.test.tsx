@@ -1,4 +1,6 @@
 import { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import { GTProvider, initializeGT } from "gt-react";
+import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -66,6 +68,16 @@ import {
 const environmentId = EnvironmentId.make("laptop");
 const projectId = ProjectId.make("project");
 
+initializeGT({ defaultLocale: "en", locales: ["en"] });
+
+function renderSettings(node: ReactNode) {
+  return renderToStaticMarkup(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      {node}
+    </GTProvider>,
+  );
+}
+
 const ZH_COPY: SettingsRowCopy = {
   resetToInheritedTooltip: "重置为继承值",
   resetToDefaultTooltip: "重置为默认值",
@@ -90,6 +102,7 @@ const ZH_COPY: SettingsRowCopy = {
   never: "从不",
   automatic: "自动",
   textGenerationModel: "文本生成模型",
+  sourceControlWriterModel: "源代码管理写作模型",
   notSet: "未设置",
   empty: "空",
   itemCount: (count) => `${count} 项`,
@@ -129,7 +142,7 @@ afterEach(() => {
 
 describe("unavailable settings", () => {
   it("groups disabled controls under one reason", () => {
-    const markup = renderToStaticMarkup(
+    const markup = renderSettings(
       <SettingsUnavailableGroup message="Only available in the desktop app.">
         <SettingsRow title="Window capture" description="Capture a window." />
       </SettingsUnavailableGroup>,
@@ -218,7 +231,7 @@ describe("settings search targets", () => {
 
 describe("settings row copy", () => {
   it("keeps the reset affordance in English when no copy provider is mounted", () => {
-    const markup = renderToStaticMarkup(
+    const markup = renderSettings(
       <SettingResetButton label="default automatic pull" onClick={() => undefined} />,
     );
 
@@ -226,7 +239,7 @@ describe("settings row copy", () => {
   });
 
   it("labels the reset affordance and its tooltip from the mounted copy", () => {
-    const markup = renderToStaticMarkup(
+    const markup = renderSettings(
       <SettingsRowCopyProvider copy={ZH_COPY}>
         <SettingResetButton label="default automatic pull" onClick={() => undefined} />
       </SettingsRowCopyProvider>,
@@ -237,7 +250,7 @@ describe("settings row copy", () => {
   });
 
   it("keeps an explicitly passed tooltip ahead of the mounted copy", () => {
-    const markup = renderToStaticMarkup(
+    const markup = renderSettings(
       <SettingsRowCopyProvider copy={ZH_COPY}>
         <SettingResetButton
           label="default automatic pull"
@@ -254,7 +267,7 @@ describe("settings row copy", () => {
 
   it("summarizes a mixed selection with the mounted copy", () => {
     scopeState.value = connectedScope();
-    const markup = renderToStaticMarkup(
+    const markup = renderSettings(
       <SettingsRowCopyProvider copy={ZH_COPY}>
         <SettingsRow
           serverScoped
@@ -282,7 +295,7 @@ describe("settings row copy", () => {
       target,
       targets: [target],
     };
-    const markup = renderToStaticMarkup(
+    const markup = renderSettings(
       <SettingsRowCopyProvider copy={ZH_COPY}>
         <SettingsRow serverScoped settingKeys={["defaultAutoPull"]} title="Automatically pull" />
       </SettingsRowCopyProvider>,
@@ -307,7 +320,7 @@ describe("settings row copy", () => {
       target,
       targets: [target],
     };
-    const markup = renderToStaticMarkup(
+    const markup = renderSettings(
       <SettingsRowCopyProvider copy={ZH_COPY}>
         <SettingsRow
           serverScoped

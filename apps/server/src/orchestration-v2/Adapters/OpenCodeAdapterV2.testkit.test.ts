@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 
 import { OPENCODE_PROVIDER } from "../../../../../packages/provider-opencode/src/server/adapter.ts";
@@ -95,21 +95,18 @@ describe("OpenCodeAdapterV2 replay testkit", () => {
     }),
   );
 
-  it.effect("still rejects changed prompt text when binding a generated message ID", () =>
-    Effect.gen(function* () {
-      const controller = new OpenCodeReplayController({
-        ...metadata,
-        scenario: "prompt-text-mismatch",
-        entries: [{ type: "expect_outbound", frame: promptFrame("recorded-user") }],
-      });
-      const error = yield* Effect.tryPromise(() =>
-        controller.expectOutbound(promptFrame("generated-user", "different prompt")),
-      ).pipe(Effect.flip);
-      assert.instanceOf(error.cause, OpenCodeReplayMismatchError);
-    }),
-  );
+  it("still rejects changed prompt text when binding a generated message ID", async () => {
+    const controller = new OpenCodeReplayController({
+      ...metadata,
+      scenario: "prompt-text-mismatch",
+      entries: [{ type: "expect_outbound", frame: promptFrame("recorded-user") }],
+    });
+    await expect(
+      controller.expectOutbound(promptFrame("generated-user", "different prompt")),
+    ).rejects.toBeInstanceOf(OpenCodeReplayMismatchError);
+  });
 
-  it.effect.each([
+  it.each([
     {
       name: "rebinding an existing recorded ID",
       recordedId: "recorded-user",
@@ -120,23 +117,20 @@ describe("OpenCodeAdapterV2 replay testkit", () => {
       recordedId: "another-recorded-user",
       actualId: "generated-user",
     },
-  ])("rejects $name", ({ recordedId, actualId }) =>
-    Effect.gen(function* () {
-      const controller = new OpenCodeReplayController({
-        ...metadata,
-        scenario: "conflicting-message-identity",
-        entries: [
-          { type: "expect_outbound", frame: promptFrame("recorded-user") },
-          { type: "expect_outbound", frame: promptFrame(recordedId) },
-        ],
-      });
-      yield* Effect.promise(() => controller.expectOutbound(promptFrame("generated-user")));
-      const error = yield* Effect.tryPromise(() =>
-        controller.expectOutbound(promptFrame(actualId)),
-      ).pipe(Effect.flip);
-      assert.instanceOf(error.cause, OpenCodeReplayMismatchError);
-    }),
-  );
+  ])("rejects $name", async ({ recordedId, actualId }) => {
+    const controller = new OpenCodeReplayController({
+      ...metadata,
+      scenario: "conflicting-message-identity",
+      entries: [
+        { type: "expect_outbound", frame: promptFrame("recorded-user") },
+        { type: "expect_outbound", frame: promptFrame(recordedId) },
+      ],
+    });
+    await controller.expectOutbound(promptFrame("generated-user"));
+    await expect(controller.expectOutbound(promptFrame(actualId))).rejects.toBeInstanceOf(
+      OpenCodeReplayMismatchError,
+    );
+  });
 
   it.effect("stops an event stream when abort races with listener registration", () =>
     Effect.gen(function* () {

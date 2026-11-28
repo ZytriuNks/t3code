@@ -1,5 +1,6 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { settlePromise, type AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
+import { useGT } from "gt-react";
 import { PinIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { useI18n } from "../i18n/I18nProvider";
@@ -14,6 +15,7 @@ export function LegacySidebarPinButton(props: {
   pinThread: (ref: ScopedThreadRef) => Promise<AtomCommandResult<unknown, unknown>>;
   confirmAndUnpinThread: (ref: ScopedThreadRef) => Promise<AtomCommandResult<unknown, unknown>>;
 }) {
+  const gt = useGT();
   const { t } = useI18n();
   const pendingRef = useRef(false);
   const [pending, setPending] = useState(false);
@@ -52,7 +54,9 @@ export function LegacySidebarPinButton(props: {
                   toastManager.add(
                     stackedThreadToast({
                       type: "error",
-                      title: props.pinned ? "Failed to unpin thread" : "Failed to pin thread",
+                      title: props.pinned
+                        ? gt("Failed to unpin thread")
+                        : gt("Failed to pin thread"),
                       description: failureMessage,
                     }),
                   );

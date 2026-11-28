@@ -1,10 +1,11 @@
 import {
   EnvironmentId,
+  DEFAULT_SERVER_SETTINGS,
   ProviderDriverKind,
   ProviderInstanceId,
   type ServerProvider,
 } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -13,7 +14,9 @@ import { act, render } from "../../../test/render";
 import { AppAtomRegistryProvider, appAtomRegistry as registry } from "../../rpc/atomRegistry";
 
 const setup = vi.hoisted(() => ({
-  update: vi.fn(async () => ({ _tag: "Success" as const })),
+  update: vi.fn(async (_input: { instanceId: ProviderInstanceId }) =>
+    AsyncResult.success(DEFAULT_SERVER_SETTINGS),
+  ),
 }));
 
 const providersAtom = vi.hoisted(() => ({ current: null as unknown }));
@@ -40,7 +43,7 @@ vi.mock(import("../../state/session"), async (original) => ({
 }));
 vi.mock(import("../../hooks/useSettings"), async (original) => ({
   ...(await original()),
-  useEnvironmentSettings: (() => ({ providerInstances: {} })) as never,
+  usePersistEnvironmentProviderInstanceMutation: () => setup.update,
 }));
 
 import { AddCodexAccountDialog } from "./AddCodexAccountDialog";
@@ -68,13 +71,16 @@ function codexProvider(
 }
 
 function createdInstanceId(): ProviderInstanceId {
-  const [call] = setup.update.mock.calls as unknown as [
-    [{ input: { patch: { providerInstances: Record<string, unknown> } } }],
-  ];
-  return ProviderInstanceId.make(Object.keys(call[0].input.patch.providerInstances)[0]!);
+  return setup.update.mock.calls[0]![0].instanceId;
 }
 
-function Owner({ onClose }: { readonly onClose: () => void }) {
+function Owner({
+  onClose,
+  onAccountCreated,
+}: {
+  readonly onClose: () => void;
+  readonly onAccountCreated: (instanceId: ProviderInstanceId) => void;
+}) {
   const [shown, setShown] = useState(true);
   return shown ? (
     <AddCodexAccountDialog
@@ -83,6 +89,7 @@ function Owner({ onClose }: { readonly onClose: () => void }) {
         onClose();
         setShown(false);
       }}
+      onAccountCreated={onAccountCreated}
       renderSetup={() => <p>Sign in to ChatGPT</p>}
     />
   ) : null;
@@ -93,6 +100,7 @@ describe("AddCodexAccountDialog", () => {
     const atom = Atom.make<ReadonlyArray<ServerProvider> | null>([]).pipe(Atom.keepAlive);
     providersAtom.current = atom;
     const onClose = vi.fn();
+    const onAccountCreated = vi.fn();
     // A long exit transition that the test finishes by hand, so the close is
     // observable mid-animation without waiting on real time.
     const style = document.createElement("style");
@@ -102,13 +110,14 @@ describe("AddCodexAccountDialog", () => {
     using _style = { [Symbol.dispose]: () => style.remove() };
     await using _screen = await render(
       <AppAtomRegistryProvider>
-        <Owner onClose={onClose} />
+        <Owner onClose={onClose} onAccountCreated={onAccountCreated} />
       </AppAtomRegistryProvider>,
     );
 
     await userEvent.click(page.getByRole("button", { name: "Continue" }));
     const instanceId = createdInstanceId();
     await act(() => registry.set(atom, [codexProvider(instanceId, { status: "unauthenticated" })]));
+    // Telling the owner about the account does not skip the dialog's own sign-in.
     await expect.element(page.getByText("Sign in to ChatGPT")).toBeVisible();
 
     await act(() =>

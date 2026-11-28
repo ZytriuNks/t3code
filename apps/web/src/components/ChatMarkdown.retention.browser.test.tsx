@@ -472,20 +472,15 @@ describe("Markdown history conversion retention", () => {
     }
   });
 
-  it("keeps unknown document-wide remark transforms on the full path", async () => {
+  it("updates a compact preview from the current document", async () => {
     await using fixture = await setup();
     const { mount } = fixture;
-    const extraRemarkPlugins: NonNullable<
-      ComponentProps<typeof ChatMarkdown>["extraRemarkPlugins"]
-    > = [
-      () => (tree) => {
-        const first = tree.children[0];
-        if (first?.type === "paragraph")
-          first.children = [{ type: "text", value: `Blocks: ${tree.children.length}` }];
-      },
-    ];
-    const renderer = await mount("History.\n\nTail", { extraRemarkPlugins });
-    await update(renderer, "History.\n\nTail\n\nAnother", { extraRemarkPlugins });
-    expect(snapshot(renderer)).toContain("Blocks: 3");
+    const extensions = { preview: { fallback: "Empty", maxLength: 120 } };
+    const renderer = await mount("# History\n\nTail", { extensions });
+    await update(renderer, "# History\n\nAnother", { extensions });
+    expect(renderer.container.textContent).toContain("History");
+    expect(renderer.container.textContent).toContain("Another");
+    expect(renderer.container.textContent).not.toContain("Tail");
+    expect(renderer.container.querySelector("h1")).toBeNull();
   });
 });

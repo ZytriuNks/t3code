@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type {
@@ -63,6 +64,7 @@ export function SubagentConversationOverlay({
   conversation: ReturnType<typeof useSubagentConversation>;
   composerElement: HTMLElement | null;
 }) {
+  const gt = useGT();
   const shell = useThreadShell(conversation.threadRef);
   const [bottom, setBottom] = useState(0);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the composer element and observes its size to position the overlay
@@ -108,7 +110,7 @@ export function SubagentConversationOverlay({
         <SubagentConversationPanel
           threadRef={conversation.threadRef}
           mode="overlay"
-          title={shell?.title ?? "Subagent conversation"}
+          title={shell?.title ?? gt("Subagent conversation")}
           closing={conversation.closing}
           onClose={conversation.close}
           onClosed={conversation.finishClose}

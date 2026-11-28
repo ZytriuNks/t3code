@@ -1,10 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
 
-import { thinkingCapabilitiesForPiModel } from "./thinkingCapabilities.ts";
+import { piModelCapabilities } from "./modelCapabilities.ts";
 
-describe("thinkingCapabilitiesForPiModel", () => {
+describe("piModelCapabilities", () => {
   it("exposes the OpenAI Fast service tier when the extension is active", () => {
-    const capabilities = thinkingCapabilitiesForPiModel({ reasoning: false }, undefined, true);
+    const capabilities = piModelCapabilities({ reasoning: false }, undefined, true);
     assert.deepEqual(capabilities.optionDescriptors, [
       {
         id: "serviceTier",
@@ -20,7 +20,7 @@ describe("thinkingCapabilitiesForPiModel", () => {
   });
 
   it("keeps the standard service tier selected when Fast is configured off", () => {
-    const capabilities = thinkingCapabilitiesForPiModel({ reasoning: false }, undefined, false);
+    const capabilities = piModelCapabilities({ reasoning: false }, undefined, false);
     const serviceTier = capabilities.optionDescriptors?.[0];
     assert.equal(serviceTier?.type, "select");
     if (serviceTier?.type !== "select") return;
@@ -31,8 +31,24 @@ describe("thinkingCapabilitiesForPiModel", () => {
     ]);
   });
 
+  it("prefers the tiers a model advertises over the Fast extension's", () => {
+    const capabilities = piModelCapabilities(
+      { reasoning: false, serviceTiers: [{ id: "flex", name: "Flex" }] },
+      undefined,
+      true,
+    );
+    const serviceTier = capabilities.optionDescriptors?.[0];
+    assert.equal(serviceTier?.type, "select");
+    if (serviceTier?.type !== "select") return;
+    assert.equal(serviceTier.currentValue, "default");
+    assert.deepEqual(
+      serviceTier.options.map((option) => option.id),
+      ["default", "flex"],
+    );
+  });
+
   it("gives every choice its real level id and tags Pi's default", () => {
-    const capabilities = thinkingCapabilitiesForPiModel(
+    const capabilities = piModelCapabilities(
       {
         reasoning: true,
         thinkingLevelMap: { off: null, xhigh: "extra_high", max: null },
@@ -57,7 +73,7 @@ describe("thinkingCapabilitiesForPiModel", () => {
   });
 
   it("clamps Pi's default to each model's supported levels", () => {
-    const capabilities = thinkingCapabilitiesForPiModel(
+    const capabilities = piModelCapabilities(
       {
         reasoning: true,
         thinkingLevelMap: { xhigh: "extra_high", max: null },

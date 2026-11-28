@@ -44,7 +44,6 @@ describe("DesktopEnvironment", () => {
       appName: "T3 Code (Dev)",
       stageLabel: "Dev",
       appUserModelId: "com.t3tools.t3code.dev",
-      linuxWmClass: "t3code-dev",
       linuxDesktopEntryName: "com.t3tools.T3Code.Development.desktop",
       stateDir: "/Users/alice/.t3-dev/userdata",
     },
@@ -52,7 +51,6 @@ describe("DesktopEnvironment", () => {
       appName: "T3 Code (Beta)",
       stageLabel: "Beta",
       appUserModelId: "com.t3tools.t3code",
-      linuxWmClass: "t3code",
       linuxDesktopEntryName: "com.t3tools.T3Code.desktop",
       stateDir: "/Users/alice/.t3-alpha/userdata",
     },
@@ -60,7 +58,6 @@ describe("DesktopEnvironment", () => {
       appName: "T3 Code (Experimental)",
       stageLabel: "Experimental",
       appUserModelId: "com.t3tools.t3code.experimental",
-      linuxWmClass: "t3code-experimental",
       linuxDesktopEntryName: "com.t3tools.T3Code.Experimental.desktop",
       stateDir: "/Users/alice/.t3-experimental/userdata",
     },
@@ -79,7 +76,6 @@ describe("DesktopEnvironment", () => {
         displayName: stage.appName,
       });
       assert.equal(environment.appUserModelId, stage.appUserModelId);
-      assert.equal(environment.linuxWmClass, stage.linuxWmClass);
       assert.equal(environment.linuxDesktopEntryName, stage.linuxDesktopEntryName);
       assert.equal(environment.isDevelopment, false);
       assert.deepEqual(environment.devServerUrl, Option.none());
@@ -125,7 +121,6 @@ describe("DesktopEnvironment", () => {
       assert.equal(environment.backendEntryPath, "/repo/apps/server/dist/bin.mjs");
       assert.equal(environment.backendCwd, "/repo");
       assert.equal(environment.appUserModelId, "com.t3tools.t3code.dev");
-      assert.equal(environment.linuxWmClass, "t3code-dev");
       assert.equal(environment.linuxDesktopEntryName, "com.t3tools.T3Code.Development.desktop");
       assert.deepEqual(
         Option.map(environment.devServerUrl, (url) => url.href),

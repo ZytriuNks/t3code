@@ -8,9 +8,10 @@ import { cn } from "../../lib/utils";
 import { sourceControlIcon } from "../../sourceControlPresentation";
 
 export const MARKDOWN_LINK_FAVICON_BOX_CLASS_NAME =
-  "ms-[0.25em] me-[0.2em] inline-flex size-[14px] [vertical-align:-0.125em]";
+  "ms-[0.25em] me-[0.2em] inline-block size-[14px] [vertical-align:-0.125em]";
 
-const MARKDOWN_LINK_FAVICON_CLASS_NAME = "block size-full shrink-0 select-none";
+// Inline-level and selectable: triple-click selection stops at block-level and select-none boxes.
+const MARKDOWN_LINK_FAVICON_CLASS_NAME = "inline-block size-[14px] [vertical-align:-0.125em]";
 
 const failedFaviconHosts = new Set<string>();
 
@@ -26,7 +27,7 @@ const MarkdownLinkFavicon = memo(function MarkdownLinkFavicon({ host }: { host: 
   const brandIcon = sourceControlHostIcon(host);
   const faviconUrl = brandIcon ? null : faviconUrlForOrigin(`https://${host}`);
   return (
-    <span className={MARKDOWN_LINK_FAVICON_BOX_CLASS_NAME} aria-hidden>
+    <span className="ms-[0.25em] me-[0.2em]" aria-hidden>
       {brandIcon ? (
         brandIcon
       ) : faviconUrl === null || failedHost === host || failedFaviconHosts.has(host) ? (
@@ -51,7 +52,8 @@ const MarkdownLinkFavicon = memo(function MarkdownLinkFavicon({ host }: { host: 
 export function leadingExternalLinkTextLength(text: string): number {
   const protocol = /^(?:https?:\/\/)/i.exec(text)?.[0];
   if (protocol) return protocol.length;
-  return Math.min(text.length, 1);
+  // A whole code point, so a surrogate pair is not split across elements.
+  return Array.from(text.slice(0, 2))[0]?.length ?? 0;
 }
 
 // Keep short labels such as PR numbers intact in narrow table columns.

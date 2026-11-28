@@ -116,9 +116,10 @@ const make = Effect.gen(function* () {
   const safeAttachmentIds = Effect.fn("ThreadLifecycleResources.safeAttachmentIds")(
     function* (threadIds: ReadonlyArray<ThreadId>) {
       if (threadIds.length === 0) return [];
-      const candidates = [
-        ...new Set((yield* Effect.forEach(threadIds, store.getThreadAttachmentIds)).flat()),
-      ];
+      const attachmentIds = yield* Effect.forEach(threadIds, (threadId) =>
+        store.getThreadAttachmentIds(threadId),
+      );
+      const candidates = [...new Set(attachmentIds.flat())];
       if (candidates.length === 0) return [];
       // A source edge protects its entire history, including lazy fork hydration and pending transfers.
       const dependencies = yield* sql<{
@@ -126,7 +127,7 @@ const make = Effect.gen(function* () {
         readonly known: number;
       }>`
         WITH RECURSIVE edges(source_id, target_id) AS (
-          SELECT json_extract(payload_json, '$.forkedFrom.sourceThreadId'), thread_id
+          SELECT json_extract(payload_json, '$.forkedFrom.threadId'), thread_id
           FROM orchestration_v2_projection_threads WHERE json_type(payload_json, '$.forkedFrom') = 'object'
           UNION
           SELECT json_extract(payload_json, '$.lineage.parentThreadId'), thread_id

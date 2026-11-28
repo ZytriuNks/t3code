@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import {
-  ProviderInstanceId,
-  ProviderDriverKind,
-  type ProviderOptionDescriptor,
-} from "@t3tools/contracts";
+import { ProviderInstanceId, type ProviderOptionDescriptor } from "@t3tools/contracts";
 import { buildTraitsTriggerDisplay } from "@t3tools/client-runtime/model-traits";
 
 function selectDescriptor(
@@ -54,8 +50,6 @@ const CONTEXT_WINDOW = selectDescriptor(
   "1m",
 );
 
-const CODEX = ProviderDriverKind.make("codex");
-const PI = ProviderDriverKind.make("pi");
 const THINKING: Extract<ProviderOptionDescriptor, { type: "select" }> = {
   id: "thinking",
   label: "Thinking",
@@ -67,12 +61,8 @@ const THINKING: Extract<ProviderOptionDescriptor, { type: "select" }> = {
   currentValue: "enabled",
 };
 
-function display(
-  descriptors: ReadonlyArray<ProviderOptionDescriptor>,
-  provider: ProviderDriverKind = CODEX,
-) {
+function display(descriptors: ReadonlyArray<ProviderOptionDescriptor>) {
   return buildTraitsTriggerDisplay({
-    provider,
     descriptors,
     primarySelectDescriptorId: "reasoningEffort",
     ultrathinkPromptControlled: false,
@@ -81,16 +71,16 @@ function display(
 
 describe("buildTraitsTriggerDisplay", () => {
   it("omits fast mode from the label entirely when it is off", () => {
-    expect(display([EFFORT, fastModeDescriptor(false), CONTEXT_WINDOW])).toEqual({
+    expect(display([EFFORT, fastModeDescriptor(false), CONTEXT_WINDOW])).toMatchObject({
       label: "High · 1M",
     });
   });
 
   it("pairs fast mode with reasoning before the context window", () => {
-    expect(display([EFFORT, fastModeDescriptor(true), CONTEXT_WINDOW])).toEqual({
+    expect(display([EFFORT, fastModeDescriptor(true), CONTEXT_WINDOW])).toMatchObject({
       label: "High Fast · 1M",
     });
-    expect(display([EFFORT, CONTEXT_WINDOW, fastModeDescriptor(true)])).toEqual({
+    expect(display([EFFORT, CONTEXT_WINDOW, fastModeDescriptor(true)])).toMatchObject({
       label: "High Fast · 1M",
     });
   });
@@ -101,7 +91,6 @@ describe("buildTraitsTriggerDisplay", () => {
       for (const speed of [fastModeDescriptor(true), serviceTierDescriptor("priority")]) {
         expect(
           buildTraitsTriggerDisplay({
-            provider: CODEX,
             descriptors: [
               selectDescriptor("profile", [{ id: "balanced", label: "Balanced" }], "balanced"),
               CONTEXT_WINDOW,
@@ -111,23 +100,21 @@ describe("buildTraitsTriggerDisplay", () => {
             primarySelectDescriptorId: "profile",
             ultrathinkPromptControlled: false,
           }),
-        ).toEqual({ label: "Balanced · 1M · High Fast" });
+        ).toMatchObject({ label: "Balanced · 1M · High Fast" });
       }
       expect(
         buildTraitsTriggerDisplay({
-          provider: CODEX,
           descriptors: [CONTEXT_WINDOW, { ...EFFORT, id }, serviceTierDescriptor("ultrafast")],
           primarySelectDescriptorId: CONTEXT_WINDOW.id,
           ultrathinkPromptControlled: false,
         }),
-      ).toEqual({ label: "1M · High Ultrafast" });
+      ).toMatchObject({ label: "1M · High Ultrafast" });
     },
   );
 
   it("pairs Cursor Fast with reasoning rather than the thinking toggle", () => {
     expect(
       buildTraitsTriggerDisplay({
-        provider: ProviderDriverKind.make("cursor"),
         descriptors: [
           { ...EFFORT, id: "reasoning" },
           fastModeDescriptor(true),
@@ -136,7 +123,7 @@ describe("buildTraitsTriggerDisplay", () => {
         primarySelectDescriptorId: "reasoning",
         ultrathinkPromptControlled: false,
       }),
-    ).toEqual({ label: "High Fast · Thinking On" });
+    ).toMatchObject({ label: "High Fast · Thinking On" });
   });
 
   it.each([true, false])("keeps boolean thinking %s independent of Fast", (currentValue) => {
@@ -147,43 +134,48 @@ describe("buildTraitsTriggerDisplay", () => {
       currentValue,
     };
     const label = `Thinking ${currentValue ? "On" : "Off"}`;
-    expect(display([thinking, fastModeDescriptor(true)])).toEqual({ label: `${label} · Fast` });
-    expect(display([thinking, { ...EFFORT, id: "reasoning" }, fastModeDescriptor(true)])).toEqual({
+    expect(display([thinking, fastModeDescriptor(true)])).toMatchObject({
+      label: `${label} · Fast`,
+    });
+    expect(
+      display([thinking, { ...EFFORT, id: "reasoning" }, fastModeDescriptor(true)]),
+    ).toMatchObject({
       label: `${label} · High Fast`,
     });
-    expect(display([thinking, fastModeDescriptor(false)])).toEqual({ label });
+    expect(display([thinking, fastModeDescriptor(false)]).label).toBe(label);
   });
 
   it("keeps speed separate when there is no reasoning descriptor", () => {
-    expect(display([CONTEXT_WINDOW, fastModeDescriptor(true)])).toEqual({ label: "1M · Fast" });
+    expect(display([CONTEXT_WINDOW, fastModeDescriptor(true)])).toMatchObject({
+      label: "1M · Fast",
+    });
   });
 
   it.each(["Low", "Medium", "High", "Extra High", "Max", "Ultra"])(
     "preserves %s reasoning with Fast across harnesses",
     (label) => {
-      for (const provider of ["codex", "claudeAgent", "cursor"]) {
-        expect(
-          buildTraitsTriggerDisplay({
-            provider: ProviderDriverKind.make(provider),
-            descriptors: [
-              { ...EFFORT, options: [{ id: "effort", label }], currentValue: "effort" },
-              fastModeDescriptor(true),
-            ],
-            primarySelectDescriptorId: EFFORT.id,
-            ultrathinkPromptControlled: false,
-          }),
-        ).toEqual({ label: `${label} Fast` });
-      }
+      expect(
+        buildTraitsTriggerDisplay({
+          descriptors: [
+            { ...EFFORT, options: [{ id: "effort", label }], currentValue: "effort" },
+            fastModeDescriptor(true),
+          ],
+          primarySelectDescriptorId: EFFORT.id,
+          ultrathinkPromptControlled: false,
+        }),
+      ).toMatchObject({ label: `${label} Fast` });
     },
   );
 
   it("treats Codex standard and fast service tiers as fast mode states", () => {
-    expect(display([EFFORT, serviceTierDescriptor("default")])).toEqual({ label: "High" });
-    expect(display([EFFORT, serviceTierDescriptor("priority")])).toEqual({ label: "High Fast" });
+    expect(display([EFFORT, serviceTierDescriptor("default")])).toMatchObject({ label: "High" });
+    expect(display([EFFORT, serviceTierDescriptor("priority")])).toMatchObject({
+      label: "High Fast",
+    });
   });
 
   it("keeps Codex Ultrafast distinct from Fast", () => {
-    expect(display([EFFORT, serviceTierDescriptor("ultrafast")])).toEqual({
+    expect(display([EFFORT, serviceTierDescriptor("ultrafast")])).toMatchObject({
       label: "High Ultrafast",
     });
   });
@@ -195,20 +187,22 @@ describe("buildTraitsTriggerDisplay", () => {
         EFFORT,
         { ...descriptor, options: descriptor.options.filter(({ id }) => id !== "priority") },
       ]),
-    ).toEqual({ label: "High Ultrafast" });
+    ).toMatchObject({ label: "High Ultrafast" });
   });
 
   it("shows Pi service tiers beside Thinking as text", () => {
-    expect(display([THINKING, serviceTierDescriptor("default")], PI)).toEqual({
+    expect(display([THINKING, serviceTierDescriptor("default")])).toMatchObject({
       label: "Enabled",
     });
-    expect(display([THINKING, serviceTierDescriptor("priority")], PI)).toEqual({
+    expect(display([THINKING, serviceTierDescriptor("priority")])).toMatchObject({
       label: "Enabled Fast",
     });
   });
 
   it("keeps other Codex service tiers in the label", () => {
-    expect(display([EFFORT, serviceTierDescriptor("flex")])).toEqual({ label: "High · Flex" });
+    expect(display([EFFORT, serviceTierDescriptor("flex")])).toMatchObject({
+      label: "High · Flex",
+    });
   });
 
   it("keeps Standard as text for models without speed tiers", () => {
@@ -217,17 +211,17 @@ describe("buildTraitsTriggerDisplay", () => {
       ...descriptor,
       options: descriptor.options.filter(({ id }) => id === "default" || id === "flex"),
     };
-    expect(display([EFFORT, nonSpeedDescriptor])).toEqual({ label: "High · Standard" });
-    expect(display([nonSpeedDescriptor])).toEqual({ label: "Standard" });
+    expect(display([EFFORT, nonSpeedDescriptor])).toMatchObject({ label: "High · Standard" });
+    expect(display([nonSpeedDescriptor])).toMatchObject({ label: "Standard" });
   });
 
   it("keeps the Codex service tier readable when it is the only trait", () => {
-    expect(display([serviceTierDescriptor("default")])).toEqual({ label: "Standard" });
-    expect(display([serviceTierDescriptor("priority")])).toEqual({ label: "Fast" });
+    expect(display([serviceTierDescriptor("default")])).toMatchObject({ label: "Standard" });
+    expect(display([serviceTierDescriptor("priority")])).toMatchObject({ label: "Fast" });
   });
 
   it("keeps Ultrafast readable when it is the only trait", () => {
-    expect(display([serviceTierDescriptor("ultrafast")])).toEqual({ label: "Ultrafast" });
+    expect(display([serviceTierDescriptor("ultrafast")])).toMatchObject({ label: "Ultrafast" });
   });
 
   it("keeps non-fastMode booleans as text labels", () => {
@@ -237,16 +231,16 @@ describe("buildTraitsTriggerDisplay", () => {
       type: "boolean",
       currentValue: true,
     };
-    expect(display([EFFORT, thinking])).toEqual({ label: "High · Thinking On" });
+    expect(display([EFFORT, thinking])).toMatchObject({ label: "High · Thinking On" });
   });
 
   it("falls back to a text label when fast mode is the only trait", () => {
-    expect(display([fastModeDescriptor(true)])).toEqual({ label: "Fast" });
-    expect(display([fastModeDescriptor(false)])).toEqual({ label: "Normal" });
+    expect(display([fastModeDescriptor(true)])).toMatchObject({ label: "Fast" });
+    expect(display([fastModeDescriptor(false)])).toMatchObject({ label: "Normal" });
   });
 
   it("does not add Fast to a model without a speed option", () => {
-    expect(display([EFFORT, CONTEXT_WINDOW])).toEqual({ label: "High · 1M" });
+    expect(display([EFFORT, CONTEXT_WINDOW])).toMatchObject({ label: "High · 1M" });
   });
 
   it("stays blank when descriptors resolve to no label and there is no fast mode", () => {
@@ -262,18 +256,17 @@ describe("buildTraitsTriggerDisplay", () => {
         { id: "high", label: "High" },
       ],
     };
-    expect(display([unresolved])).toEqual({ label: "" });
+    expect(display([unresolved])).toMatchObject({ label: "" });
   });
 
   it("still renders prompt-controlled ultrathink with Fast", () => {
     expect(
       buildTraitsTriggerDisplay({
-        provider: CODEX,
         descriptors: [EFFORT, fastModeDescriptor(true)],
         primarySelectDescriptorId: "reasoningEffort",
         ultrathinkPromptControlled: true,
       }),
-    ).toEqual({ label: "Ultrathink Fast" });
+    ).toMatchObject({ label: "Ultrathink Fast" });
   });
 });
 
@@ -284,7 +277,6 @@ it("shows Unknown until a matching provider report provides Default", () => {
     options: [],
   };
   const input = {
-    provider: ProviderDriverKind.make("opencode"),
     descriptors: [
       selectDescriptor(
         "variant",

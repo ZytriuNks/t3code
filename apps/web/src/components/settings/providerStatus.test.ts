@@ -151,18 +151,22 @@ it("localizes compatibility and update advisory defaults", () => {
     recommendedVersion: null,
   };
 
-  expect(getProviderVersionAdvisoryPresentation(advisory, compatibility, true, zhT)).toEqual({
+  expect(
+    getProviderVersionAdvisoryPresentation(advisory, compatibility, true, undefined, zhT),
+  ).toEqual({
     title: "支持受限",
     detail: "为获得完整支持，请使用 >=1.9.0。",
     updateCommand: "npm install -g fixture@latest",
     emphasis: "normal",
     targetVersion: null,
   });
-  expect(getProviderVersionAdvisoryPresentation(advisory, undefined, true, zhT)).toMatchObject({
+  expect(
+    getProviderVersionAdvisoryPresentation(advisory, undefined, true, undefined, zhT),
+  ).toMatchObject({
     title: "有可用更新",
     detail: "有可用更新：安装 v2.0.0。",
   });
-  expect(getProviderSummary({ ...provider, status: "warning" }, zhT)).toEqual({
+  expect(getProviderSummary({ ...provider, status: "warning" }, undefined, zhT)).toEqual({
     headline: "需要处理",
     detail: "提供商已安装，但服务器无法完全验证。",
   });

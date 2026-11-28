@@ -28,6 +28,7 @@ vi.mock("../../i18n/I18nProvider", async () => {
   const { translate } = await import("../../i18n/messages");
   return {
     useI18n: () => ({
+      language: state.locale,
       t: (
         key: import("../../i18n/messages").MessageKey,
         values?: import("../../i18n/messages").MessageValues,
@@ -99,8 +100,8 @@ async function mountRestore() {
 describe("restoring V2 settings", () => {
   it.each([
     ["persistComposerContextStrip", "Composer context"],
-    ["autoResumeLimitedThreads", "Auto-resume limited threads"],
-    ["snoozeLimitedThreads", "Snooze limited threads"],
+    ["autoResumeLimitedThreads", "Resume after usage limits"],
+    ["snoozeLimitedThreads", "Snooze until limits reset"],
   ] as const)("restores %s when it is the only changed setting", async (key, label) => {
     setup();
     state.settings = { ...DEFAULT_UNIFIED_SETTINGS, [key]: true };

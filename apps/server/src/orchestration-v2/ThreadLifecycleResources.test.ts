@@ -1,4 +1,5 @@
 import { assert, it } from "@effect/vitest";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   CommandId,
@@ -26,6 +27,7 @@ import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
+import * as DeviceService from "../device/DeviceService.ts";
 import * as PreviewManager from "../preview/Manager.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
@@ -452,6 +454,7 @@ it.effect.each(["exclusive", "fork", "transfer"] as const)(
               Layer.mergeAll(
                 Layer.mock(TerminalManager.TerminalManager)({}),
                 Layer.mock(PreviewManager.PreviewManager)({}),
+                Layer.mock(DeviceService.DeviceService)({}),
                 Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
               ),
             ),
@@ -486,7 +489,10 @@ it.effect(
       assert.lengthOf((yield* manager.list({ threadId: R })).sessions, 1);
     }).pipe(
       Effect.provide(
-        PreviewManager.layer.pipe(Layer.provideMerge(layerTest), Layer.provide(NodeServices.layer)),
+        PreviewManager.layer.pipe(
+          Layer.provideMerge(layerTest),
+          Layer.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
+        ),
       ),
     ),
 );
@@ -624,7 +630,7 @@ it.effect(
       );
       yield* Effect.gen(function* () {
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-        yield* worker.runOnce;
+        assert.isTrue(yield* worker.runOnce());
         assert.equal((yield* resources.assertCanCreate(R).pipe(Effect.result))._tag, "Failure");
         yield* outbox.reconcileAfterProcessLoss;
         yield* TestClock.adjust("100 millis");

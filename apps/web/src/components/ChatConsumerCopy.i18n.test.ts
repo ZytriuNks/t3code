@@ -1,10 +1,19 @@
 import * as NodeModule from "node:module";
-import { expect, it, vi } from "vite-plus/test";
+import { getTranslationsSnapshot, initializeGT, msg } from "gt-react";
+import { afterEach, expect, it, vi } from "vite-plus/test";
 import composerSource from "./chat/ChatComposer.tsx?raw";
 import diffSource from "./DiffPanel.tsx?raw";
 import paletteSource from "./CommandPalette.tsx?raw";
 import branchSource from "./BranchToolbarBranchSelector.tsx?raw";
-import { translate, type MessageKey, type MessageValues } from "../i18n/messages";
+import { DEFAULT_COMPOSER_PLACEHOLDER } from "../composerPlaceholder";
+import {
+  m,
+  setActiveLocale,
+  translate,
+  type MessageKey,
+  type MessageValues,
+} from "../i18n/messages";
+import { toBranchActionErrorMessage } from "./BranchToolbar.logic";
 
 // 在 Node 中执行消费者自身的表达式，避免为纯文案分支引入 DOM 或复制实现。
 function between(source: string, from: string, to: string) {
@@ -27,11 +36,24 @@ function translator(language: "en" | "zh-CN") {
   return (key: MessageKey, values?: MessageValues) => translate(language, key, values);
 }
 
-it("selects the production composer placeholder and disabled state in both languages", () => {
+async function loadChinese() {
+  await initializeGT({
+    defaultLocale: "en",
+    locales: ["en", "zh"],
+    loadTranslations: async (locale) =>
+      locale === "zh" ? (await import("../i18n/translations/zh.json")).default : {},
+  });
+  await getTranslationsSnapshot("zh");
+}
+
+afterEach(() => setActiveLocale("en"));
+
+it("selects the production composer placeholder and disabled state in both languages", async () => {
+  await loadChinese();
   const placeholder = between(
     composerSource,
     "                    placeholder={",
-    "\n                    disabled={",
+    "\n                    placeholderSuffix={",
   )
     .trim()
     .replace(/}$/, "");
@@ -43,20 +65,22 @@ it("selects the production composer placeholder and disabled state in both langu
     .trim()
     .replace(/}$/, "");
   for (const [language, chosen, empty] of [
-    [
-      "en",
-      "Choose an option above",
-      "Ask anything, @tag files/folders, $use skills, or / for commands",
-    ],
+    ["en", "Choose an option above", "Ask anything. @ files, $ skills, / commands"],
     ["zh-CN", "请在上方选择一个选项", "输入消息…"],
   ] as const) {
+    setActiveLocale(language === "zh-CN" ? "zh" : "en");
     const bindings = {
       t: translator(language),
+      gt: m,
+      language,
+      m,
+      DEFAULT_COMPOSER_PLACEHOLDER,
+      offeredPromptSuggestion: null,
+      activeProposedPlan: null,
+      speechInput: { freezesEditor: false },
       isComposerApprovalState: false,
       activePendingProgress: {},
       isChoiceOnlyPendingQuestion: true,
-      showPlanFollowUpPrompt: false,
-      activeProposedPlan: null,
       projectSelectionRequired: false,
       showProviderUnavailable: false,
       phase: "idle",
@@ -81,33 +105,35 @@ it("selects the production composer placeholder and disabled state in both langu
   }
 });
 
-it("selects production Diff scope labels with the selected turn number", () => {
-  const expression = between(
-    diffSource,
-    "  const selectedScopeLabel =",
-    "  const reviewSectionId =",
-  ).trim();
+it("selects production Diff scope labels with the selected turn number", async () => {
+  await loadChinese();
+  const expression =
+    "const selectedGitScopeLabel =" +
+    between(diffSource, "  const selectedGitScopeLabel =", "  const reviewSectionTitle =") +
+    "return selectedScopeLabel;";
   for (const [language, turnLabel, workspace] of [
-    ["en", "Turn 3", "Working tree"],
-    ["zh-CN", "第 3 轮", "工作区"],
+    ["en", "Turn 3", "Uncommitted"],
+    ["zh-CN", "第 3 轮", "未提交的更改"],
   ] as const) {
+    setActiveLocale(language === "zh-CN" ? "zh" : "en");
     const bindings = {
       t: translator(language),
+      gt: m,
       toolCallSelection: null,
+      selectedCommitSha: null,
       selectedRunId: "selected",
       selectedGitScope: "unstaged",
       selectedTurn: { runId: "selected" },
       latestTurn: { runId: "latest" },
       selectedCheckpointTurnCount: 3,
     };
-    expect(evaluate<string>(`return ${expression}`, bindings)).toBe(turnLabel);
-    expect(evaluate<string>(`return ${expression}`, { ...bindings, selectedRunId: null })).toBe(
-      workspace,
-    );
+    expect(evaluate<string>(expression, bindings)).toBe(turnLabel);
+    expect(evaluate<string>(expression, { ...bindings, selectedRunId: null })).toBe(workspace);
   }
 });
 
 it("uses current branch copy success and failure copy after a locale change", async () => {
+  await loadChinese();
   const callback = between(
     branchSource,
     "  const copyBranchName =",
@@ -121,13 +147,14 @@ it("uses current branch copy success and failure copy after a locale change", as
   const write = vi.fn().mockResolvedValue(true);
   const toast = vi.fn();
   const show = (language: "en" | "zh-CN") => {
+    setActiveLocale(language === "zh-CN" ? "zh" : "en");
     const bindings = {
       t: translator(language),
+      msg,
       writeTextToClipboard: write,
       toastManager: { add: toast },
       stackedThreadToast: (value: unknown) => value,
-      toBranchActionErrorMessage: (error: unknown, fallback: string) =>
-        error instanceof Error ? error.message : fallback,
+      toBranchActionErrorMessage,
       isInitialBranchesLoadPending: false,
       isFetchingNextPage: false,
       hasNextPage: true,
@@ -150,7 +177,10 @@ it("uses current branch copy success and failure copy after a locale change", as
       description: "feature/keep-me",
     }),
   );
-  expect(write).toHaveBeenCalledWith("feature/keep-me", "branch name");
+  expect(write).toHaveBeenCalledWith(
+    "feature/keep-me",
+    expect.objectContaining({ target: "branch name" }),
+  );
   write.mockRejectedValueOnce(null);
   chinese.copy("feature/keep-me");
   await vi.waitFor(() =>
@@ -171,6 +201,7 @@ it("uses current branch copy success and failure copy after a locale change", as
 });
 
 it("runs the production restart action in both languages with the same stop command", async () => {
+  await loadChinese();
   const block = between(
     paletteSource,
     'value: "action:restart-agent-session",',
@@ -183,14 +214,16 @@ it("runs the production restart action in both languages with the same stop comm
       "en",
       "Restart agent session",
       "Agent session will restart",
-      "Your next message starts a fresh session.",
+      "Your next message restarts the agent. This conversation is kept.",
     ],
-    ["zh-CN", "重启代理会话", "代理会话将重启", "发送下一条消息时将启动新的代理会话。"],
+    ["zh-CN", "重启代理会话", "代理会话将重启", "你的下一条消息将重启智能体，当前对话会保留。"],
   ] as const) {
+    setActiveLocale(language === "zh-CN" ? "zh" : "en");
     const stop = vi.fn().mockResolvedValue({ _tag: "Success" });
     const toast = vi.fn();
     const bindings = {
       t: translator(language),
+      gt: m,
       thread: {
         environmentId: "remote",
         id: "thread",

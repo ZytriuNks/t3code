@@ -18,11 +18,18 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import { applyToProjection, emptyProjection } from "./ProjectionStore.ts";
+import * as EffectOutbox from "./EffectOutbox.ts";
+import * as ProjectionStore from "./ProjectionStore.ts";
 import { planThreadDeletion } from "./ThreadDeletion.ts";
+import * as ThreadLifecyclePlan from "./ThreadLifecyclePlan.ts";
+import * as ThreadOwnership from "./ThreadOwnership.ts";
+
+const { applyToProjection, emptyProjection } = ProjectionStore;
 
 const threadId = ThreadId.make("thread:delete-plan");
 const providerInstanceId = ProviderInstanceId.make("codex");
@@ -281,7 +288,7 @@ it.effect("queues provider and resource cleanup and preserves an earlier deletio
     assert.equal(deleted.thread.lifecycleRevision, base.thread.lifecycleRevision ?? 0);
     assert.deepEqual(
       deleted.providerSessions.map((session) => session.status),
-      ["stopped", "error"],
+      ["stopped"],
     );
     assert.deepEqual(
       plan.effects.map((effect) => effect.request),
@@ -290,6 +297,12 @@ it.effect("queues provider and resource cleanup and preserves an earlier deletio
           {
             type: "provider-session.detach",
             providerSessionId: ProviderSessionId.make("session:delete-plan:running"),
+            detail: "Thread deleted.",
+            revokeMcpCredential: true,
+          },
+          {
+            type: "provider-session.detach",
+            providerSessionId: ProviderSessionId.make("session:delete-plan:error"),
             detail: "Thread deleted.",
             revokeMcpCredential: true,
           },
@@ -308,4 +321,61 @@ it.effect("queues provider and resource cleanup and preserves an earlier deletio
       })),
     );
   }).pipe(Effect.provide(IdAllocator.layer)),
+);
+
+it.effect("deletion detaches a stored errored session before a native thread is recorded", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const planner = yield* ThreadLifecyclePlan.ThreadLifecyclePlanner;
+    const sessionId = ProviderSessionId.make("session:delete-plan:unbound-error");
+    yield* store.apply({
+      id: EventId.make("event:delete-plan-created"),
+      type: "thread.created",
+      threadId,
+      occurredAt: createdAt,
+      payload: makeProjection().thread,
+    });
+    yield* store.apply({
+      id: EventId.make("event:delete-plan-error-session"),
+      type: "provider-session.attached",
+      threadId,
+      occurredAt: createdAt,
+      payload: {
+        id: sessionId,
+        driver,
+        providerInstanceId,
+        status: "error",
+        cwd: "/workspace/feature",
+        model: null,
+        capabilities: CodexProviderCapabilitiesV2,
+        createdAt,
+        updatedAt: createdAt,
+        lastError: null,
+      },
+    });
+
+    const plan = yield* planner.plan(command);
+    const detaches = plan.effects
+      .map((effect) => effect.request)
+      .filter((request) => request.type === "provider-session.detach");
+    assert.deepEqual(
+      detaches.map((request) => request.providerSessionId),
+      [sessionId],
+    );
+    assert.isTrue(detaches[0]?.revokeMcpCredential);
+    for (const event of plan.events) yield* store.apply(event);
+    assert.isEmpty(
+      (yield* store.getThreadRecords(threadId, ["providerSessions"])).providerSessions,
+    );
+  }).pipe(
+    Effect.provide(
+      ThreadLifecyclePlan.layer.pipe(
+        Layer.provideMerge(ThreadOwnership.layer),
+        Layer.provideMerge(
+          Layer.mergeAll(ProjectionStore.layer, EffectOutbox.layer, IdAllocator.layer),
+        ),
+        Layer.provideMerge(SqlitePersistence.layerMemory),
+      ),
+    ),
+  ),
 );

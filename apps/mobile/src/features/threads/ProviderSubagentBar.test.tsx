@@ -30,6 +30,7 @@ vi.mock("../../components/ui/Button", () => ({
   }) => createElement("button", { disabled, onClick: onPress }, label),
 }));
 vi.mock("./use-visible-second-clock", () => ({ useVisibleSecondClock: () => 0 }));
+vi.mock("./NativeChildWorkSheet", () => ({ NativeChildWorkSheet: () => null }));
 
 import { ProviderSubagentBar } from "./ProviderSubagentBar";
 
@@ -58,6 +59,7 @@ async function render(onContinue: (() => void) | null, preparing = false) {
         effortLabel={null}
         status={null}
         onOpenParent={null}
+        inspect={null}
         onContinueInNewThread={onContinue}
         isContinuingInNewThread={preparing}
       />,

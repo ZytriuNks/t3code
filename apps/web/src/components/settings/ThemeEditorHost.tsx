@@ -1,7 +1,8 @@
+import { msg } from "gt-react";
 import { lazy, Suspense, useSyncExternalStore } from "react";
 
 import { useTheme } from "../../hooks/useTheme";
-import { useI18n } from "../../i18n/I18nProvider";
+import { m } from "../../i18n/messages";
 import {
   getThemeDefinition,
   subscribeToCustomThemes,
@@ -26,42 +27,25 @@ function useThemeDefinition(id: string | null | undefined) {
 export function ThemeEditorHost() {
   const session = useThemeEditorStore((store) => store.session);
   const closeThemeEditor = useThemeEditorStore((store) => store.closeThemeEditor);
-  const { t } = useI18n();
   const { theme, setTheme, themeHalves, refreshTheme } = useTheme();
   const editingTheme = useThemeDefinition(session?.editingThemeId);
   const seedTheme = useThemeDefinition(session?.seedThemeId);
 
-  // The panel reports which path it actually took: a theme removed while its
-  // editor is open resolves to null there, so the save becomes a create even
-  // though the session still names it.
   const handleSaved = (
     savedTheme: ThemeDefinition,
     { created, mergedAppearance }: { created: boolean; mergedAppearance?: ThemeAppearance },
   ) => {
-    // A merge completed an existing theme's light/dark pair; activating the
-    // whole theme shows the new palette right away.
     if (mergedAppearance) {
       if (!setTheme(savedTheme.id)) {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: t("settings.appearance.theme.saveFailed"),
-            description: t("settings.appearance.theme.storageUnavailable"),
+            title: m(msg("Could not save your theme")),
+            description: m(msg("Browser storage is unavailable, so the change was not kept.")),
           }),
         );
         return false;
       }
-      toastManager.add(
-        stackedThreadToast({
-          type: "success",
-          title: t("settings.appearance.theme.updated", { name: savedTheme.label }),
-          description: t(
-            mergedAppearance === "light"
-              ? "settings.appearance.theme.lightPaletteAdded"
-              : "settings.appearance.theme.darkPaletteAdded",
-          ),
-        }),
-      );
       return true;
     }
     if (!created) {
@@ -71,17 +55,6 @@ export function ThemeEditorHost() {
         themeHalves?.light === savedTheme.id ||
         themeHalves?.dark === savedTheme.id;
       if (wasActive) refreshTheme();
-      toastManager.add(
-        stackedThreadToast({
-          type: "success",
-          title: t("settings.appearance.theme.saved", { name: savedTheme.label }),
-          description: t(
-            wasActive
-              ? "settings.appearance.theme.changesActive"
-              : "settings.appearance.theme.changesSaved",
-          ),
-        }),
-      );
       return true;
     }
 
@@ -89,19 +62,12 @@ export function ThemeEditorHost() {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: t("settings.appearance.theme.saveFailed"),
-          description: t("settings.appearance.theme.storageUnavailable"),
+          title: m(msg("Could not save your theme")),
+          description: m(msg("Browser storage is unavailable, so the change was not kept.")),
         }),
       );
       return false;
     }
-    toastManager.add(
-      stackedThreadToast({
-        type: "success",
-        title: t("settings.appearance.theme.created", { name: savedTheme.label }),
-        description: t("settings.appearance.theme.nowActive"),
-      }),
-    );
     return true;
   };
 

@@ -5,6 +5,7 @@ import {
   type OrchestrationV2Subagent,
   type ServerProvider,
 } from "@t3tools/contracts";
+import { useGT } from "gt-react";
 import { ZapIcon } from "lucide-react";
 import { cn } from "~/lib/utils";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
@@ -63,8 +64,9 @@ export function SubagentModelInfo({
   info: ReturnType<typeof resolveSubagentModelInfo>;
   className?: string;
 }) {
+  const gt = useGT();
   const prefix = `${info.providerLabel} · ${info.modelLabel}`;
-  const traits = [info.fast ? "Fast" : "", info.effortLabel].filter(Boolean).join(" ");
+  const traits = [info.fast ? gt("Fast") : "", info.effortLabel].filter(Boolean).join(" ");
   return (
     <Tooltip>
       <TooltipTrigger
@@ -77,7 +79,7 @@ export function SubagentModelInfo({
             {info.fast ? (
               <>
                 <ZapIcon className="size-3 fill-current opacity-80" aria-hidden />
-                <span className="sr-only">Fast</span>
+                <span className="sr-only">{gt("Fast")}</span>
               </>
             ) : null}
             {info.effortLabel}

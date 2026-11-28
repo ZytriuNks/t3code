@@ -1,32 +1,30 @@
-import { ScrollFrame } from "~/components/ui/scroll-frame";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { DownloadIcon, PlusIcon } from "lucide-react";
 import type { ChangeEvent, DragEvent, UIEvent } from "react";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
-import { useRef, useState } from "react";
-import { useI18n } from "../../i18n/I18nProvider";
-import type { AppLanguage } from "../../i18n/locale";
-import { translate } from "../../i18n/messages";
+import { useEffect, useRef, useState } from "react";
+import { formatBytes } from "../../lib/formatBytes";
 import { cn } from "../../lib/utils";
 import {
   getCustomThemes,
   installCustomTheme,
-  parseThemeFile,
   removeCustomTheme,
-  THEME_FILE_VERSION,
+  renameTheme,
   updateCustomTheme,
   type ThemeDefinition,
 } from "../../themePalette";
 import {
   humanizeThemeName,
-  isVsCodeThemeFile,
   pairVsCodeThemes,
-  parseVsCodeThemeFile,
+  parseThemeImport,
   resolveThemeLabelCollisions,
 } from "../../vscodeThemeImport";
 import { Alert } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
 import { ThemeSearchSection } from "./ThemeSearchSection";
+import { msg, T, useGT } from "gt-react";
+import { m } from "../../i18n/messages";
 
 /**
  * The guard runs on the size before the bytes are ever read: a large file
@@ -38,19 +36,18 @@ const MAX_THEME_FILE_BYTES = 256 * 1024;
 /** Highlighting rebuilds markup per keystroke; fall back to plain text for oversized pastes. */
 const MAX_HIGHLIGHTED_JSON_LENGTH = 20_000;
 
-function formatByteSize(bytes: number): string {
-  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${bytes} bytes`;
+function describeOversizedThemeFile(bytes: number): string | null {
+  if (bytes <= MAX_THEME_FILE_BYTES) return null;
+  return m(
+    msg(
+      "That file is {size}. Theme files are only a few KB, so this one was not read (limit {limit}).",
+      { size: formatBytes(bytes), limit: formatBytes(MAX_THEME_FILE_BYTES) },
+    ),
+  );
 }
 
-/** Returns the error to show for a file too large to be a theme, else null. */
-function describeOversizedThemeFile(bytes: number, language: AppLanguage = "en"): string | null {
-  if (bytes <= MAX_THEME_FILE_BYTES) return null;
-  return translate(language, "settings.appearance.theme.fileTooLarge", {
-    size: formatByteSize(bytes),
-    limit: formatByteSize(MAX_THEME_FILE_BYTES),
-  });
+function isThemeIdTaken(themeId: string): boolean {
+  return getCustomThemes().some((existing) => existing.id === themeId);
 }
 
 function escapeJsonHtml(value: string): string {
@@ -95,15 +92,14 @@ function highlightJson(value: string): string {
 
 function ThemeJsonEditor({
   id,
-  language,
   value,
   onChange,
 }: {
   id: string;
-  language: AppLanguage;
   value: string;
   onChange: (value: string) => void;
 }) {
+  const gt = useGT();
   const highlightRef = useRef<HTMLPreElement>(null);
   const isPlainText = value.length > MAX_HIGHLIGHTED_JSON_LENGTH;
   const highlightedJson = isPlainText ? "" : highlightJson(value);
@@ -126,23 +122,22 @@ function ThemeJsonEditor({
           <code dangerouslySetInnerHTML={{ __html: highlightedJson }} />
         </pre>
       )}
-      <ScrollFrame variant="compact">
-        <textarea
-          aria-label={translate(language, "settings.appearance.theme.jsonLabel")}
-          className={cn(
-            "relative z-10 block min-h-44 w-full resize-y overflow-auto bg-transparent p-3 font-mono text-xs leading-5 caret-foreground outline-none placeholder:text-muted-foreground selection:bg-primary selection:text-primary-foreground",
-            isPlainText ? "text-foreground" : "text-transparent",
-          )}
-          id={id}
-          onChange={(event) => onChange(event.currentTarget.value)}
-          onScroll={syncScroll}
-          placeholder={
-            '{\n  "version": 1,\n  "name": "Aurora",\n  "appearance": "light",\n  "colors": { ... }\n}'
-          }
-          spellCheck={false}
-          value={value}
-        />
-      </ScrollFrame>
+      <textarea
+        aria-label={gt("Theme JSON")}
+        className={cn(
+          "relative z-10 block min-h-44 w-full resize-y overflow-auto bg-transparent p-3 font-mono text-xs leading-5 caret-foreground outline-none placeholder:text-muted-foreground selection:bg-primary selection:text-primary-foreground",
+          isPlainText ? "text-foreground" : "text-transparent",
+        )}
+        id={id}
+        onChange={(event) => onChange(event.currentTarget.value)}
+        onScroll={syncScroll}
+        placeholder={
+          // oxlint-disable-next-line t3code/no-untranslated-copy -- example theme JSON
+          '{\n  "version": 1,\n  "name": "Aurora",\n  "appearance": "light",\n  "colors": { ... }\n}'
+        }
+        spellCheck={false}
+        value={value}
+      />
     </div>
   );
 }
@@ -163,7 +158,6 @@ export function ThemeImportDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const { t } = useI18n();
   // Each opening is a fresh session: its body remounts with clean state, and
   // closing aborts every read, search, and install the session started.
   const [session, setSession] = useState(() => ({
@@ -180,6 +174,20 @@ export function ThemeImportDialog({
     session.controller.abort();
     onOpenChange(false);
   };
+  // Leaving the page ends the session as closing does. The abort waits a microtask
+  // so StrictMode's replayed cleanup, undone by its replayed setup, keeps it alive.
+  const { controller } = session;
+  const mountedController = useRef<AbortController | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- unmounting must abort in-flight Open VSX installs
+  useEffect(() => {
+    mountedController.current = controller;
+    return () => {
+      mountedController.current = null;
+      queueMicrotask(() => {
+        if (mountedController.current !== controller) controller.abort();
+      });
+    };
+  }, [controller]);
 
   return (
     <Dialog
@@ -191,7 +199,9 @@ export function ThemeImportDialog({
     >
       <DialogPopup className="max-w-3xl overflow-hidden">
         <DialogHeader>
-          <DialogTitle>{t("settings.appearance.theme.addTitle")}</DialogTitle>
+          <DialogTitle>
+            <T>Add a theme</T>
+          </DialogTitle>
         </DialogHeader>
         <ThemeImportBody
           key={session.id}
@@ -214,34 +224,35 @@ function ThemeImportBody({
   session: AbortController;
   onClose: () => void;
 }) {
+  const gt = useGT();
   const { signal } = session;
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const { language, t } = useI18n();
   const [json, setJson] = useState("");
   const [fileName, setFileName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isReading, setIsReading] = useState(false);
   const [isDropTarget, setIsDropTarget] = useState(false);
   const [conflicts, setConflicts] = useState<ReadonlyArray<ThemeDefinition> | null>(null);
-  // A newer read supersedes an older one still in flight.
+  // A new file selection supersedes a pending import even if the selection is rejected.
   const importRequestRef = useRef(0);
   const isCurrentRequest = (requestId: number) =>
     requestId === importRequestRef.current && !signal.aborted;
 
   const readThemeFile = async (file: ImportableThemeFile) => {
-    const oversized = describeOversizedThemeFile(file.size, language);
+    const requestId = ++importRequestRef.current;
+    const oversized = describeOversizedThemeFile(file.size);
     if (oversized) {
+      setIsReading(false);
       setError(oversized);
       return;
     }
 
-    const requestId = ++importRequestRef.current;
     setIsReading(true);
     const fileText = await settlePromise(() => file.text());
     if (!isCurrentRequest(requestId)) return;
     setIsReading(false);
     if (fileText._tag === "Failure") {
-      setError(t("settings.appearance.theme.readFailed"));
+      setError(gt("Could not read that file. Paste the JSON below instead."));
       return;
     }
     setJson(fileText.value);
@@ -264,24 +275,19 @@ function ThemeImportBody({
     const failures: string[] = [];
     const parsed: Array<{ theme: ThemeDefinition; sourceName: string }> = [];
     for (const file of files) {
-      const oversized = describeOversizedThemeFile(file.size, language);
+      const oversized = describeOversizedThemeFile(file.size);
       if (oversized) {
-        failures.push(t("settings.appearance.theme.batchTooLarge", { name: file.name }));
+        failures.push(`${file.name}: too large`);
         continue;
       }
       try {
-        const value: unknown = JSON.parse(await file.text());
         parsed.push({
           sourceName: file.name,
-          theme: isVsCodeThemeFile(value) ? parseVsCodeThemeFile(value) : parseThemeFile(value),
+          theme: parseThemeImport(await file.text()),
         });
       } catch (cause) {
         failures.push(
-          t("settings.appearance.theme.batchFailure", {
-            name: file.name,
-            reason:
-              cause instanceof Error ? cause.message : t("settings.appearance.theme.notAThemeFile"),
-          }),
+          `${file.name}: ${cause instanceof Error ? (thrownErrorMessage(cause, m) ?? cause.message) : gt("not a theme file")}`,
         );
       }
     }
@@ -289,7 +295,7 @@ function ThemeImportBody({
     const installed: ThemeDefinition[] = [];
     const conflicting: ThemeDefinition[] = [];
     for (const theme of pairVsCodeThemes(resolveThemeLabelCollisions(parsed))) {
-      if (getCustomThemes().some((existing) => existing.id === theme.id)) {
+      if (isThemeIdTaken(theme.id)) {
         conflicting.push(theme);
         continue;
       }
@@ -297,13 +303,7 @@ function ThemeImportBody({
         installed.push(installCustomTheme(theme));
       } catch (cause) {
         failures.push(
-          t("settings.appearance.theme.batchFailure", {
-            name: theme.label,
-            reason:
-              cause instanceof Error
-                ? cause.message
-                : t("settings.appearance.theme.couldNotInstall"),
-          }),
+          `${theme.label}: ${cause instanceof Error ? (thrownErrorMessage(cause, m) ?? cause.message) : gt("could not install")}`,
         );
       }
     }
@@ -356,30 +356,19 @@ function ThemeImportBody({
     theme: ThemeDefinition,
     preferredName?: string | null,
   ): ThemeDefinition => {
+    // renameTheme leaves the collection behind: updating a collection replaces every theme in it.
     if (preferredName && preferredName.toLowerCase() !== theme.label.toLowerCase()) {
-      const candidate = parseThemeFile({
-        version: THEME_FILE_VERSION,
-        name: preferredName.slice(0, 48),
-        appearance: theme.appearance,
-        colors: theme.colors,
-        ...(theme.variants ? { variants: theme.variants } : {}),
-        ...(theme.managed ? { managed: true } : {}),
-      });
-      if (!getCustomThemes().some((existing) => existing.id === candidate.id)) return candidate;
+      const candidate = renameTheme(theme, preferredName.slice(0, 48));
+      if (!isThemeIdTaken(candidate.id)) return candidate;
     }
     for (let copy = 1; copy < 100; copy += 1) {
-      const candidate = parseThemeFile({
-        version: THEME_FILE_VERSION,
-        name: `${theme.label.slice(0, 48 - ` (${copy})`.length)} (${copy})`,
-        appearance: theme.appearance,
-        colors: theme.colors,
-        ...(theme.variants ? { variants: theme.variants } : {}),
-        ...(theme.managed ? { managed: true } : {}),
-      });
-      if (getCustomThemes().some((existing) => existing.id === candidate.id)) continue;
-      return candidate;
+      const candidate = renameTheme(
+        theme,
+        `${theme.label.slice(0, 48 - ` (${copy})`.length)} (${copy})`,
+      );
+      if (!isThemeIdTaken(candidate.id)) return candidate;
     }
-    throw new Error(`Too many copies of "${theme.label}".`);
+    throw new Error(m(msg('Too many copies of "{label}".', { label: theme.label })));
   };
 
   const resolveConflicts = (mode: "update" | "copy") => {
@@ -406,13 +395,7 @@ function ThemeImportBody({
         );
       } catch (cause) {
         failures.push(
-          t("settings.appearance.theme.batchFailure", {
-            name: theme.label,
-            reason:
-              cause instanceof Error
-                ? cause.message
-                : t("settings.appearance.theme.installFailedShort"),
-          }),
+          `${theme.label}: ${cause instanceof Error ? (thrownErrorMessage(cause, m) ?? cause.message) : gt("failed", { $context: "theme import result" })}`,
         );
       }
     }
@@ -423,18 +406,14 @@ function ThemeImportBody({
   };
 
   const handleSubmit = () => {
-    // Pasted text bypasses the file guard, so the same limit applies here.
-    const oversized = describeOversizedThemeFile(json.length, language);
+    const oversized = describeOversizedThemeFile(json.length);
     if (oversized) {
       setError(oversized);
       return;
     }
     try {
-      const parsed: unknown = JSON.parse(json);
-      const theme = isVsCodeThemeFile(parsed)
-        ? parseVsCodeThemeFile(parsed)
-        : parseThemeFile(parsed);
-      if (getCustomThemes().some((existing) => existing.id === theme.id)) {
+      const theme = parseThemeImport(json);
+      if (isThemeIdTaken(theme.id)) {
         setError(null);
         setConflicts([theme]);
         return;
@@ -443,15 +422,17 @@ function ThemeImportBody({
       if (!onImported(installedTheme)) {
         try {
           removeCustomTheme(installedTheme.id);
-        } catch {
-          // Storage is failing wholesale; the error below covers it.
-        }
-        setError(t("settings.appearance.theme.selectionFailed"));
+        } catch {}
+        setError(gt("Theme added, but it could not be selected. Try again."));
         return;
       }
       onClose();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("settings.appearance.theme.invalidFile"));
+      setError(
+        cause instanceof Error
+          ? (thrownErrorMessage(cause, m) ?? cause.message)
+          : gt("That theme file is invalid."),
+      );
     }
   };
 
@@ -468,7 +449,7 @@ function ThemeImportBody({
       <div className="flex items-center gap-3" aria-hidden>
         <div className="h-px flex-1 bg-border" />
         <span className="text-muted-foreground text-2xs uppercase tracking-wider">
-          {t("settings.appearance.theme.orImportFile")}
+          <T>or import a file</T>
         </span>
         <div className="h-px flex-1 bg-border" />
       </div>
@@ -499,25 +480,20 @@ function ThemeImportBody({
             type="file"
           />
         );
-        const chooseButton = (label = t("settings.appearance.theme.chooseFiles")) => (
+        const chooseButton = (label = gt("Choose files")) => (
           <Button disabled={isReading} size="sm" variant="outline" onClick={openFilePicker}>
             <DownloadIcon />
-            {isReading ? t("settings.appearance.theme.reading") : label}
+            {isReading ? gt("Reading…") : label}
           </Button>
         );
         const editorSection = () => (
           <div className="space-y-2">
             <div className="flex items-baseline justify-between gap-3">
               <label className="text-sm font-medium" htmlFor="theme-json-editor">
-                {t("settings.appearance.theme.jsonLabel")}
+                <T>Theme JSON</T>
               </label>
             </div>
-            <ThemeJsonEditor
-              id="theme-json-editor"
-              language={language}
-              onChange={setJson}
-              value={json}
-            />
+            <ThemeJsonEditor id="theme-json-editor" onChange={setJson} value={json} />
           </div>
         );
         if (conflicts) {
@@ -525,7 +501,7 @@ function ThemeImportBody({
             <div className="space-y-3">
               <div className="rounded-xl border border-border/70 bg-muted/20 p-3">
                 <p className="text-sm font-medium">
-                  {t("settings.appearance.theme.alreadyInstalled")}
+                  <T>Already installed</T>
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
                   {conflicts.map((theme) => theme.label).join(", ")}
@@ -533,16 +509,16 @@ function ThemeImportBody({
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <Button size="sm" onClick={() => resolveConflicts("update")}>
-                  {t("settings.appearance.theme.updateExisting")}
+                  <T>Update existing</T>
                 </Button>
                 <Button size="sm" variant="outline" onClick={() => resolveConflicts("copy")}>
-                  {t("settings.appearance.theme.keepBoth")}
+                  <T>Keep both</T>
                 </Button>
                 <Button size="sm" variant="ghost" onClick={() => setConflicts(null)}>
-                  {t("settings.appearance.theme.back")}
+                  <T>Back</T>
                 </Button>
                 <Button size="sm" variant="ghost" onClick={() => onClose()}>
-                  {t("settings.general.cancel")}
+                  <T>Cancel</T>
                 </Button>
               </div>
             </div>
@@ -558,9 +534,11 @@ function ThemeImportBody({
               {...dropHandlers}
             >
               <div className="min-w-0">
-                <p className="text-sm font-medium">{t("settings.appearance.theme.fileLabel")}</p>
+                <p className="text-sm font-medium">
+                  <T>Theme file</T>
+                </p>
                 <p className="truncate text-xs text-muted-foreground">
-                  {fileName ?? t("settings.appearance.theme.dropHint")}
+                  {fileName ?? gt("Drop T3 Code or VS Code .json files")}
                 </p>
               </div>
               {chooseButton()}
@@ -569,11 +547,11 @@ function ThemeImportBody({
             {editorSection()}
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
               <Button variant="ghost" onClick={() => onClose()}>
-                {t("settings.general.cancel")}
+                <T>Cancel</T>
               </Button>
               <Button disabled={!json.trim() || isReading} onClick={handleSubmit}>
                 <PlusIcon />
-                {t("settings.appearance.theme.add")}
+                <T>Add theme</T>
               </Button>
             </div>
           </div>

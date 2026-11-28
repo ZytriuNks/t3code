@@ -1,14 +1,14 @@
+import { useI18n } from "~/i18n/I18nProvider";
 import { DeviceHostUpdates } from "./DeviceHostUpdates";
 import type { DevicePlatform, DeviceServiceState, EnvironmentId } from "@t3tools/contracts";
-import { Check } from "lucide-react";
-import { Check as CheckGlyph, CircleAlert } from "lucide";
+import { Check, CircleAlert } from "lucide-react";
 import { AuthSettingsWriteScope } from "@t3tools/contracts";
 import { useAtomMount } from "@effect/atom-react";
+import { msg, T, useMessages, Var } from "gt-react";
 import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { DialogClose } from "~/components/ui/dialog";
-import { MorphIcon } from "~/components/MorphIcon";
 import { WizardHeader, WizardPanel, WizardSteps, WizardFooter } from "~/components/ui/wizard";
 import { Spinner } from "~/components/ui/spinner";
 import { Switch } from "~/components/ui/switch";
@@ -16,14 +16,24 @@ import { deviceEnvironment, deviceHostProbeAtom, NO_DEVICE_PROBE_ATOM } from "~/
 import { useAtomCommand } from "~/state/use-atom-command";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { cn } from "~/lib/utils";
-import { translate, type MessageKey, type MessageValues } from "~/i18n/messages";
-import { useI18n } from "~/i18n/I18nProvider";
+import { m, type MessageResolver } from "~/i18n/messages";
 
 const platformName = (platform: DevicePlatform) => (platform === "ios" ? "iOS" : "Android");
 
+/** Platforms whose latest listing on a ready host may be missing devices. */
+export const incompleteListings = (
+  status: DeviceServiceState["hostStatuses"][string] | undefined,
+) =>
+  (["ios", "android"] as const).filter(
+    (platform) =>
+      status?.status === "ready" &&
+      (status.incompletePlatforms?.includes(platform) ||
+        (platform === "android" && status.androidDiscoveryIncomplete === true)),
+  );
+
 export const isAndroidDiscoveryUncertain = (state: DeviceServiceState) =>
-  Object.values(state.hostStatuses).some(
-    (status) => status.status === "ready" && status.androidDiscoveryIncomplete,
+  Object.values(state.hostStatuses).some((status) =>
+    incompleteListings(status).includes("android"),
   );
 
 /**
@@ -65,24 +75,28 @@ function DeviceHostDiagnostics(props: {
     <div role="status" className={cn("space-y-1 text-xs text-muted-foreground", props.className)}>
       {diagnostics.map(({ hostId, label, detail }) => (
         <p key={hostId} className="whitespace-pre-line break-words">
-          {label}: {detail}
+          <T>
+            <Var>{label}</Var>: <Var>{detail}</Var>
+          </T>
         </p>
       ))}
     </div>
   );
 }
 
+/** Components pass `useMessages()` so the message follows a language switch. */
 export function platformSetupStatus(
   state: DeviceServiceState,
   platform: DevicePlatform,
-  t: (key: MessageKey, values?: MessageValues) => string = (key, values) =>
-    translate("en", key, values),
+  resolve: MessageResolver = m,
 ) {
   const hasDevices = state.devices.some((device) => device.platform === platform);
   if (platform === "android" && !hasDevices && isAndroidDiscoveryUncertain(state)) {
     return {
       ready: false,
-      message: "The Android device list may be incomplete. Check the device host and try again.",
+      message: resolve(
+        msg("The Android device list may be incomplete. Check the device host and try again."),
+      ),
     };
   }
   const availabilities = state.hosts.flatMap((host) =>
@@ -96,7 +110,9 @@ export function platformSetupStatus(
   if (supportingHosts.length === 0) {
     return {
       ready: false,
-      message: availabilities[0]?.reason ?? `${platformName(platform)} support was not detected.`,
+      message:
+        availabilities[0]?.reason ??
+        resolve(msg("{platform} support was not detected.", { platform: platformName(platform) })),
     };
   }
   const readyHosts = supportingHosts.filter(
@@ -105,26 +121,58 @@ export function platformSetupStatus(
       (host.kind === "local" && state.hostStatus === "ready"),
   );
   if (readyHosts.length > 0 && !hasDevices) {
+    if (
+      readyHosts.some((host) =>
+        state.hostStatuses[host.id]?.incompletePlatforms?.includes(platform),
+      )
+    ) {
+      return {
+        ready: false,
+        message: resolve(
+          msg("No {platform} devices were listed because device discovery reported a problem.", {
+            platform: platformName(platform),
+          }),
+        ),
+      };
+    }
     return {
       ready: false,
       message:
         platform === "ios"
-          ? t("settings.devices.setup.iosRuntimeMissing")
-          : t("settings.devices.setup.androidDeviceMissing"),
+          ? resolve(
+              msg(
+                "Xcode is installed, but no iOS Simulator is available. Install a runtime in Xcode Settings → Components.",
+              ),
+            )
+          : resolve(
+              msg(
+                "The Android SDK is installed, but no Android device was found. Connect a phone with USB debugging on, or create a virtual device in Android Studio → Device Manager.",
+              ),
+            ),
     };
   }
   const remoteHost = supportingHosts.every((host) => host.kind !== "local")
     ? supportingHosts[0]
     : undefined;
-  const location = remoteHost ? ` on ${remoteHost.label}` : "";
+  const host = remoteHost?.label;
   return {
     ready: true,
     message:
       remoteHost?.kind === "eas"
-        ? `${remoteHost.label} starts ${platform === "ios" ? "iOS Simulators" : "Android emulators"} in the cloud with EAS Simulator.`
+        ? platform === "ios"
+          ? resolve(
+              msg("{host} starts iOS Simulators in the cloud with Expo Simulators.", { host }),
+            )
+          : resolve(
+              msg("{host} starts Android emulators in the cloud with Expo Simulators.", { host }),
+            )
         : platform === "ios"
-          ? `Xcode and iOS Simulator are available${location}.`
-          : `The Android SDK and Emulator are available${location}.`,
+          ? host
+            ? resolve(msg("Xcode and iOS Simulator are available on {host}.", { host }))
+            : resolve(msg("Xcode and iOS Simulator are available."))
+          : host
+            ? resolve(msg("The Android SDK and Emulator are available on {host}.", { host }))
+            : resolve(msg("The Android SDK is available.")),
   };
 }
 
@@ -133,8 +181,8 @@ export function DeviceSetup(props: {
   readonly state: DeviceServiceState;
   readonly onComplete?: () => void;
 }) {
-  const { t } = useI18n();
   const canConfigure = useEnvironmentScope(props.environmentId, AuthSettingsWriteScope);
+  const { t } = useI18n();
   const configure = useAtomCommand(deviceEnvironment.configure);
   const list = useAtomCommand(deviceEnvironment.list, { reportFailure: false });
   const [pending, setPending] = useState<"hub" | "check" | "agent" | "complete" | null>(null);
@@ -317,10 +365,11 @@ function DevicePlatformSetup(props: {
   readonly onCheck: () => void;
 }) {
   const { t } = useI18n();
+  const m = useMessages();
   return (
     <div className="space-y-3">
-      <PlatformStatus platform="iOS" status={platformSetupStatus(props.state, "ios", t)} />
-      <PlatformStatus platform="Android" status={platformSetupStatus(props.state, "android", t)} />
+      <PlatformStatus platform="iOS" status={platformSetupStatus(props.state, "ios", m)} />
+      <PlatformStatus platform="Android" status={platformSetupStatus(props.state, "android", m)} />
       <DeviceHostDiagnostics hosts={props.state.hosts} hostStatuses={props.state.hostStatuses} />
       <p className="text-xs text-muted-foreground">{t("settings.devices.setup.platformHint")}</p>
       <Button size="compact" variant="outline" disabled={props.disabled} onClick={props.onCheck}>
@@ -384,13 +433,11 @@ function PlatformStatus(props: {
     <div
       className={cn("flex gap-2", !props.compact && "rounded-md border border-border/60 px-3 py-2")}
     >
-      <MorphIcon
-        className={cn(
-          "mt-0.5 size-4 shrink-0",
-          props.status.ready ? "text-success" : "text-muted-foreground",
-        )}
-        icon={props.status.ready ? CheckGlyph : CircleAlert}
-      />
+      {props.status.ready ? (
+        <Check className="mt-0.5 size-4 shrink-0 text-success" />
+      ) : (
+        <CircleAlert className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+      )}
       <div className={cn(props.compact && props.status.ready && "flex items-center gap-2")}>
         <p className="font-medium">{props.platform}</p>
         <p className="text-xs text-muted-foreground">

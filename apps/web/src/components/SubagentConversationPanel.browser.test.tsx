@@ -997,6 +997,9 @@ async function renderOverlayEntry(onNavigate = vi.fn()) {
           handle={createPopoverHandle()}
           environmentId={environmentId}
           threadId={threadRef(ownerId).threadId}
+          composerDraftTarget={threadRef(ownerId)}
+          workspaceMutationId={null}
+          offersWorkspaceModes={false}
           projectId={v2Projection.thread.projectId}
           worktreePath={null}
           isServerThread
@@ -1022,7 +1025,13 @@ async function renderOverlayEntry(onNavigate = vi.fn()) {
           onUpdateProjectScript={vi.fn() as ThreadDetailsPanelProps["onUpdateProjectScript"]}
           onDeleteProjectScript={vi.fn() as ThreadDetailsPanelProps["onDeleteProjectScript"]}
           onOpenThread={conversation.openRelatedThread}
-          usage={{ providerInstanceId: null, providers: [], sources: [], contextWindow: null }}
+          usage={{
+            providerInstanceId: null,
+            model: null,
+            providers: [],
+            sources: [],
+            contextWindow: null,
+          }}
         />
         <SubagentConversationOverlay conversation={conversation} composerElement={null} />
       </>

@@ -1,4 +1,5 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -26,6 +27,7 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import { PiAdapterV2Driver } from "@t3tools/provider-pi/server";
 import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
 import * as Cause from "effect/Cause";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as Schema from "effect/Schema";
@@ -49,10 +51,13 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as CheckpointStore from "../../checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../../config.ts";
+import * as DeviceService from "../../device/DeviceService.ts";
 import * as GitWorkflow from "../../git/GitWorkflowService.ts";
 import * as McpSessionRegistryTestkit from "../../mcp/McpSessionRegistry.testkit.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
+import * as ProjectSetupScriptRunner from "../../project/ProjectSetupScriptRunner.ts";
+import * as ModelManifest from "../../provider/ModelManifest.ts";
 import * as ProviderInstanceRegistry from "../../provider/ProviderInstanceRegistry.ts";
 import * as TerminalManager from "../../terminal/Manager.ts";
 import * as PreviewManager from "../../preview/Manager.ts";
@@ -65,6 +70,7 @@ import * as EffectWorker from "../EffectWorker.ts";
 import * as EventSink from "../EventSink.ts";
 import * as EventStore from "../EventStore.ts";
 import * as NativeSessionBindings from "../NativeSessionBindings.ts";
+import * as ProjectionReplay from "./ProjectionReplay.ts";
 import * as ProjectionMaintenance from "../ProjectionMaintenance.ts";
 import * as ProjectionStore from "../ProjectionStore.ts";
 import * as ProjectStore from "../ProjectStore.ts";
@@ -76,6 +82,7 @@ import * as RuntimeLayer from "../runtimeLayer.ts";
 import * as ThreadDeletionRecords from "../ThreadDeletionRecords.ts";
 import * as ThreadLifecycleResources from "../ThreadLifecycleResources.ts";
 import * as ThreadOwnership from "../ThreadOwnership.ts";
+import { layerNoTaskFolders } from "../ProviderTurnStartService.testkit.ts";
 
 const [R, A, B, F, AF] = ["R", "A", "B", "F", "AF"].map((id) => ThreadId.make(`task8:${id}`)) as [
   ThreadId,
@@ -386,7 +393,8 @@ const makeRealPiProviderInstance = Effect.fn("test.makeRealPiProviderInstance")(
   let piExit: Deferred.Deferred<ChildProcessSpawner.ExitCode> | null = null;
   const spawner = ChildProcessSpawner.make((command) =>
     Effect.gen(function* () {
-      if (ChildProcess.isStandardCommand(command) && command.command === "taskkill") {
+      const taskkill = windowsSystem32Path(yield* HostProcess.Environment, "taskkill.exe");
+      if (ChildProcess.isStandardCommand(command) && command.command === taskkill) {
         if (yield* Ref.get(input.pauseClose)) {
           yield* Deferred.succeed(input.closeEntered, undefined);
           yield* Deferred.await(input.closeRelease);
@@ -566,6 +574,12 @@ const makeRuntime = <E, R>(
     Layer.provide(McpProviderSessions.layer),
     Layer.provideMerge(database),
     Layer.provide(ServerSettings.layerTest()),
+    Layer.provide(Layer.mergeAll(NodeCrypto.layer, ModelManifest.layerTest, layerNoTaskFolders)),
+    Layer.provide(
+      Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({
+        runForThread: () => Effect.succeed({ status: "no-script" }),
+      }),
+    ),
     Layer.provide(provider.registry),
     Layer.provide(
       Layer.mock(CheckpointStore.CheckpointStore)({ isGitRepository: () => Effect.succeed(false) }),
@@ -808,15 +822,13 @@ it.effect.each([
         }
         const runtime = Option.getOrThrow(yield* sessions.get(providerSessionId));
         if (scenario.resume) {
+          const requestsBeforeResume = pi.requests.length;
           const resumed = yield* runtime.resumeThread({ threadId, providerThread: native });
           assert.equal(resumed.id, providerThreadId);
           assert.equal(resumed.nativeThreadRef?.nativeId, sessionFile);
-          assert.isTrue(
-            pi.requests.some(
-              (request) =>
-                request["type"] === "switch_session" && request["sessionPath"] === sessionFile,
-            ),
-          );
+          const resumeRequests = pi.requests.slice(requestsBeforeResume);
+          assert.isTrue(resumeRequests.some((request) => request["type"] === "get_state"));
+          assert.isFalse(resumeRequests.some((request) => request["type"] === "switch_session"));
         }
         assert.lengthOf(
           pi.requests.filter((request) => request["type"] === "prompt"),
@@ -1769,6 +1781,9 @@ it.effect(
                   cleaned.push(`preview:${threadId}`);
                 }),
             }),
+            Layer.mock(DeviceService.DeviceService)({
+              sessionsForThread: () => Effect.succeed([]),
+            }),
           ),
         ),
       );
@@ -2287,9 +2302,9 @@ it.effect(
         };
       }).pipe(Effect.provide(Layer.fresh(runtime)));
 
-      // Close and reopen the actual SQLite file, then replay through the public maintenance API.
+      // Close and reopen the actual SQLite file, then check recovery against a replay.
       yield* Effect.gen(function* () {
-        const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
+        const maintenance = yield* ProjectionReplay.ProjectionReplay;
         const recovery = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
         const store = yield* ProjectionStore.ProjectionStoreV2;
         const sink = yield* EventSink.EventSinkV2;
@@ -2347,7 +2362,9 @@ it.effect(
           }),
           [],
         );
-      }).pipe(Effect.provide(Layer.fresh(runtime)));
+      }).pipe(
+        Effect.provide(ProjectionReplay.layer.pipe(Layer.provideMerge(Layer.fresh(runtime)))),
+      );
     }).pipe(
       Effect.provide(
         ServerConfig.layerTest(process.cwd(), { prefix: "task8-lifecycle-" }).pipe(

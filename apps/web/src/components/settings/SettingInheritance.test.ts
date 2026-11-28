@@ -38,6 +38,7 @@ const zhCopy: SettingInheritanceCopy = {
   never: "从不",
   automatic: "自动",
   textGenerationModel: "文本生成模型",
+  sourceControlWriterModel: "源代码管理写作模型",
   notSet: "未设置",
   empty: "空",
   itemCount: (count) => `${count} 项`,
@@ -93,6 +94,18 @@ describe("worktree cleanup inheritance", () => {
 });
 
 describe("settingInheritanceLayers", () => {
+  it("localizes the inherited review guide model fallback", () => {
+    const resolved = resolveProjectSettings(DEFAULT_SERVER_SETTINGS, null);
+    const layers = settingInheritanceLayers(
+      { environmentId, label: "Laptop", projectId: null, ...resolved },
+      DEFAULT_SERVER_SETTINGS,
+      "reviewGuideModelSelection",
+      zhCopy,
+    );
+
+    expect(layers.at(-1)?.value).toBe("源代码管理写作模型");
+  });
+
   it("marks the built-in default effective when nothing is set", () => {
     const resolved = resolveProjectSettings(DEFAULT_SERVER_SETTINGS, null);
     const layers = settingInheritanceLayers(

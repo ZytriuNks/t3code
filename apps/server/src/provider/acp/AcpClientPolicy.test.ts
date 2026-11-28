@@ -14,7 +14,7 @@ const linkDirectory = Effect.fn("AcpClientPolicyTest.linkDirectory")(function* (
   link: string,
 ) {
   const platform = yield* HostProcess.Platform;
-  return yield* Effect.tryPromise(() =>
+  return yield* Effect.promise(() =>
     NodeFSP.symlink(target, link, platform === "win32" ? "junction" : "dir"),
   );
 });
@@ -326,7 +326,7 @@ describe("makeAcpClientPolicyGrants", () => {
   it("grants writes to approved locations for the approving turn only", () => {
     const grants = makeAcpClientPolicyGrants();
     grants.recordApproval({
-      kind: "file-change",
+      toolKind: "edit",
       locations: [filePath],
       cwd,
       scope: "turn",
@@ -343,7 +343,7 @@ describe("makeAcpClientPolicyGrants", () => {
   it("keeps accept-for-session grants across turns", () => {
     const grants = makeAcpClientPolicyGrants();
     grants.recordApproval({
-      kind: "file-change",
+      toolKind: "edit",
       locations: [filePath],
       cwd,
       scope: "session",
@@ -356,7 +356,7 @@ describe("makeAcpClientPolicyGrants", () => {
   it("treats a location-free file change as an unscoped write grant", () => {
     const grants = makeAcpClientPolicyGrants();
     grants.recordApproval({
-      kind: "file-change",
+      toolKind: "edit",
       locations: [],
       cwd,
       scope: "turn",
@@ -370,10 +370,10 @@ describe("makeAcpClientPolicyGrants", () => {
     );
   });
 
-  it("grants reads only to approved locations and terminals only from commands", () => {
+  it("grants reads only to approved locations and terminals only from execute approvals", () => {
     const grants = makeAcpClientPolicyGrants();
     grants.recordApproval({
-      kind: "file-read",
+      toolKind: "read",
       locations: [filePath],
       cwd,
       scope: "turn",
@@ -387,7 +387,7 @@ describe("makeAcpClientPolicyGrants", () => {
     assert.isFalse(grants.allowsExecute("turn-1"));
     assert.isFalse(grants.allowsWrite({ path: filePath, cwd, turnKey: "turn-1" }));
     grants.recordApproval({
-      kind: "command",
+      toolKind: "execute",
       locations: [],
       cwd,
       scope: "turn",
@@ -401,14 +401,14 @@ describe("makeAcpClientPolicyGrants", () => {
   it("starting a later turn's grants drops the previous turn's grants", () => {
     const grants = makeAcpClientPolicyGrants();
     grants.recordApproval({
-      kind: "command",
+      toolKind: "execute",
       locations: [],
       cwd,
       scope: "turn",
       turnKey: "turn-1",
     });
     grants.recordApproval({
-      kind: "file-change",
+      toolKind: "edit",
       locations: [filePath],
       cwd,
       scope: "turn",
@@ -433,7 +433,7 @@ describe("makeAcpClientPolicyGrants", () => {
 
       const grants = makeAcpClientPolicyGrants();
       grants.recordApproval({
-        kind: "file-change",
+        toolKind: "edit",
         locations: [path.join(workspace, "approved")],
         cwd: workspace,
         scope: "turn",

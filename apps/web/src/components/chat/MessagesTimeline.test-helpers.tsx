@@ -89,6 +89,7 @@ export function buildSnapShotTimelineEntry(previewUrl?: string) {
             kind: "snap-shot" as const,
             capturedAt: "2026-03-17T19:12:28.000Z",
             appName: "Terminal",
+            // oxlint-disable-next-line t3code/no-untranslated-copy -- operating-system window title fixture
             windowTitle: "t3code: Tests",
             appIconDataUrl: "data:image/png;base64,aWNvbg==",
           },

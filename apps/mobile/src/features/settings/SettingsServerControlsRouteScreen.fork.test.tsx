@@ -56,14 +56,18 @@ vi.mock("@effect/atom-react", async () => {
 });
 vi.mock("../../state/preferences", () => ({
   mobilePreferencesAtom: {},
-  updateMobilePreferencesAtom: {},
+  saveMobilePreferences: {},
 }));
 vi.mock("../../state/environments", () => ({ useEnvironments: () => ({ environments: [] }) }));
-vi.mock("../threads/thread-settings-options", () => ({ RUNTIME_MODE_CHOICES: [] }));
+vi.mock("../threads/thread-settings-options", () => ({
+  RUNTIME_MODE_CHOICES: [],
+  withManagedRuntimeModeLimits: (choices: readonly unknown[]) => choices,
+}));
 vi.mock("../../components/ui/Button", () => ({ Button: () => null }));
 vi.mock("./components/AutoSettleDaysField", () => ({ AutoSettleDaysField: () => null }));
-vi.mock("./components/SourceControlSignInSection", () => ({
-  SourceControlSignInSection: () => null,
+vi.mock("./components/IssueTrackerSection", () => ({ IssueTrackerSection: () => null }));
+vi.mock("./components/SourceControlProvidersSection", () => ({
+  SourceControlProvidersSection: () => null,
 }));
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
@@ -111,11 +115,13 @@ vi.mock("./components/SettingsRow", async () => {
   };
 });
 vi.mock("./components/DatabaseStorageNotice", () => ({ DatabaseStorageNotice: () => null }));
-vi.mock("./components/SettingsEnvironmentFilterHeader", async () => {
-  const { createElement } = await import("react");
-  const Empty = () => createElement("div", null);
-  return { AndroidSettingsEnvironmentFilter: Empty, SettingsEnvironmentFilterHeader: Empty };
-});
+vi.mock("./components/SettingsEnvironmentFilterHeader", () => ({
+  useSettingsEnvironmentMenu: () => ({
+    title: "Filter",
+    icon: "line.3.horizontal.decrease.circle",
+    items: [],
+  }),
+}));
 vi.mock("./components/SettingsScreen", async () => {
   const { createElement } = await import("react");
   return {
