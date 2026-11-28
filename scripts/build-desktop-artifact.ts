@@ -3279,9 +3279,38 @@ function collectUnpackedAsarFiles(
   return output;
 }
 
+const decodePreparedCacheManifest = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      format: Schema.Literal(1),
+      runtime: Schema.String,
+      entries: Schema.NonEmptyArray(
+        Schema.Struct({
+          file: Schema.String.check(Schema.isPattern(/^[a-f0-9]{8}$/u)),
+          module: Schema.String.check(
+            Schema.isPattern(/^server\.asar\/apps\/server\/dist\/[^/\\]+\.mjs$/u),
+          ),
+        }),
+      ),
+    }),
+  ),
+);
+
 const countPayloadFiles = Effect.fn("desktopArtifact.countPayloadFiles")(function* (root: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const preparedCachePath = path.join(root, "resources", "server-compile-cache");
+  const cacheManifest = yield* fs
+    .readFileString(path.join(preparedCachePath, "manifest.json"))
+    .pipe(
+      Effect.map(decodePreparedCacheManifest),
+      Effect.orElseSucceed(() => Option.none()),
+    );
+  // One generated cache blob per compiled server chunk is separate from the unpacked payload budget.
+  const cacheFiles = Option.match(cacheManifest, {
+    onNone: () => new Set<string>(),
+    onSome: ({ entries }) => new Set(["manifest.json", ...entries.map(({ file }) => file)]),
+  });
   const pendingDirectories = [root];
   let count = 0;
 
@@ -3294,7 +3323,10 @@ const countPayloadFiles = Effect.fn("desktopArtifact.countPayloadFiles")(functio
       const stat = yield* fs.stat(entryPath);
       if (stat.type === "Directory") {
         pendingDirectories.push(entryPath);
-      } else if (stat.type === "File") {
+      } else if (
+        stat.type === "File" &&
+        !(directory === preparedCachePath && cacheFiles.has(entry))
+      ) {
         count += 1;
       }
     }

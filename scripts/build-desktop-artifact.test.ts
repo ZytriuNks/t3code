@@ -1647,6 +1647,48 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     ),
   );
 
+  it.effect(
+    "counts unexpected files without charging the generated cache against the payload budget",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const fixture = yield* makeWindowsPayloadFixture({ copyUnpackedNatives: true });
+          const input = {
+            stageDistDir: fixture.stageDistDir,
+            appExecutableName: fixture.appExecutableName,
+            targetArch: "x64" as const,
+            appVersion: WINDOWS_PAYLOAD_FIXTURE_VERSION,
+          };
+          const baseline = yield* validateWindowsPackagedPayload(input);
+          const cache = path.join(fixture.packagedAppDir, "resources", "server-compile-cache");
+          yield* fs.makeDirectory(cache);
+          yield* fs.writeFileString(
+            path.join(cache, "manifest.json"),
+            JSON.stringify({
+              format: 1,
+              runtime: "fixture-engine",
+              entries: [{ module: "server.asar/apps/server/dist/bin.mjs", file: "1234abcd" }],
+            }),
+          );
+          yield* fs.writeFileString(path.join(cache, "1234abcd"), "compiled bytecode");
+
+          const budget = { ...input, fileLimit: baseline.fileCount };
+          assert.equal(
+            (yield* validateWindowsPackagedPayload(budget)).fileCount,
+            baseline.fileCount,
+          );
+
+          yield* fs.writeFileString(path.join(cache, "00000000"), "unlisted file");
+          const error = yield* validateWindowsPackagedPayload(budget).pipe(Effect.flip);
+          assert.instanceOf(error, WindowsPackagedPayloadValidationError);
+          assert.equal(error.reason, "file-limit-exceeded");
+          assert.equal(error.fileCount, baseline.fileCount + 1);
+        }),
+      ).pipe(Effect.provideService(HostProcess.Platform, "linux")),
+  );
+
   it.effect("rejects a Windows payload that regresses above the file-count budget", () =>
     Effect.scoped(
       Effect.gen(function* () {
