@@ -63,16 +63,18 @@ function canOpenThreadInPanel(
 }
 
 /**
- * Opens a side chat or subagent where the click asked: as a tab beside `panelRef`, the thread the
- * click happened in, or on the main screen through `navigate`. Returns where it went.
+ * The primary open can use the owning conversation's subagent preview. Otherwise respect the
+ * setting and explicit actions for opening a tab or navigating to the main view.
  */
 export function openSideThread(input: {
   readonly threadRef: ScopedThreadRef;
   readonly panelRef: ScopedThreadRef | null;
   readonly intent: SideThreadOpenIntent;
+  readonly preview?: ((threadRef: ScopedThreadRef) => boolean) | undefined;
   readonly navigate: (threadRef: ScopedThreadRef) => void;
-}): SideThreadOpenTarget {
+}): SideThreadOpenTarget | "overlay" {
   const { threadRef, panelRef } = input;
+  if (input.intent === "primary" && input.preview?.(threadRef)) return "overlay";
   const target = resolveSideThreadOpenTarget({
     preference: getClientSettings().sideThreadOpenTarget,
     intent: input.intent,

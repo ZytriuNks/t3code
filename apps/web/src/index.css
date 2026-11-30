@@ -3023,6 +3023,10 @@ code {
       );
     }
   }
+
+  [data-subagent-conversation-panel="sidebar"] .messages-timeline-scroll {
+    padding-inline: 1rem;
+  }
 }
 
 [data-subagent-conversation-panel="overlay"] {

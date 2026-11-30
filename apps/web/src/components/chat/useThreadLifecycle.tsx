@@ -100,6 +100,7 @@ type LocalDispatchState = ReturnType<typeof useLocalDispatchState>;
 
 interface ThreadLifecycleInput {
   readonly openRelatedThread: (threadId: ThreadId, allowArchived?: boolean) => void;
+  readonly previewRelatedSubagent?: ((threadRef: ScopedThreadRef) => boolean) | undefined;
   readonly environmentId: EnvironmentId;
   readonly routeThreadKey: string;
   readonly currentRouteThreadKeyRef: { readonly current: string | null };
@@ -538,6 +539,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
         threadRef,
         panelRef: activeThreadRef,
         intent: intent ?? "primary",
+        preview: input.previewRelatedSubagent,
         navigate: navigateToThread,
       });
       return;

@@ -51,3 +51,34 @@ it("opens a side thread beside the thread the click was in, or in its place", ()
   expect(navigated).toEqual([sideChatRef, mainRef, elsewhere, sideChatRef]);
   expect(surfaces()).toHaveLength(1);
 });
+
+it("lets a subagent preview consume only the primary open before changing the right panel", () => {
+  useRightPanelStore.setState(useRightPanelStore.getInitialState());
+  const childRef = scopeThreadRef(environmentId, ThreadId.make("child"));
+  const previewed: unknown[] = [];
+  const navigated: unknown[] = [];
+  const open = (intent: Parameters<typeof openSideThread>[0]["intent"]) =>
+    openSideThread({
+      threadRef: childRef,
+      panelRef: mainRef,
+      intent,
+      preview: (ref) => {
+        previewed.push(ref);
+        return true;
+      },
+      navigate: (ref) => void navigated.push(ref),
+    });
+  const activeSurface = () =>
+    selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, mainRef)?.id;
+
+  open("primary");
+  expect(previewed).toEqual([childRef]);
+  expect(activeSurface()).toBeUndefined();
+  expect(navigated).toEqual([]);
+
+  open("panel");
+  expect(activeSurface()).toBe("thread:child");
+  open("main");
+  expect(navigated).toEqual([childRef]);
+  expect(previewed).toEqual([childRef]);
+});

@@ -37,16 +37,23 @@ export function useSubagentConversation({
     if (allowArchived) onNavigate(threadRef, true);
     else onNavigate(threadRef);
   };
+  const previewChild = (threadRef: ScopedThreadRef) => {
+    if (threadRef.environmentId !== owner.environmentId || threadRef.threadId === owner.threadId) {
+      return false;
+    }
+    if (!projection?.subagents.some((subagent) => subagent.childThreadId === threadRef.threadId)) {
+      return false;
+    }
+    setSelection({ ownerKey, threadRef, closing: false });
+    return true;
+  };
   return {
     threadRef: current?.threadRef ?? null,
     closing: current?.closing ?? false,
+    previewChild,
     openRelatedThread: (threadId: ThreadId, allowArchived = false) => {
       const target = scopeThreadRef(owner.environmentId, threadId);
-      if (projection?.subagents.some((subagent) => subagent.childThreadId === threadId)) {
-        setSelection({ ownerKey, threadRef: target, closing: false });
-      } else {
-        openThread(target, allowArchived);
-      }
+      if (!previewChild(target)) openThread(target, allowArchived);
     },
     openThread,
     close: () => setSelection((value) => (value === null ? null : { ...value, closing: true })),

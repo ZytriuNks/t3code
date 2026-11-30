@@ -86,9 +86,9 @@ The server automatically links open PRs matching an unsettled thread's branch. O
 
 ## Open a thread beside the one you are in
 
-On web and desktop, subagents, side chats, and [threads on linked machines](./remote-access.md#read-a-linked-machines-threads) open as a tab in the right panel by default so your main thread stays visible.
+On web and desktop, side chats and [threads on linked machines](./remote-access.md#read-a-linked-machines-threads) can open as tabs in the right panel. Clicking a local child subagent card in the main conversation opens an in-chat preview instead. Use **Agents** to browse its thread in the right panel, or right-click the card to choose a destination.
 
-- Hold `Cmd`/`Ctrl` while clicking (or middle-click) to open in the main view instead.
+- Hold `Cmd`/`Ctrl` while clicking (or middle-click) to use the alternate destination instead of the configured default.
 - Change the default in **Settings → Chat → Open subagents and side chats in**.
 - From a right-panel tab, choose **Open in main view** to promote it.
 - On mobile, they open in the inspector where available, or full screen otherwise.

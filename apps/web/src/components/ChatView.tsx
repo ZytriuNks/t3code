@@ -2729,6 +2729,7 @@ export default function ChatView(props: ChatViewProps) {
     shortcuts: threadLifecycleShortcuts,
   } = useThreadLifecycle({
     openRelatedThread: subagentConversation.openRelatedThread,
+    previewRelatedSubagent: embedded ? undefined : subagentConversation.previewChild,
     environmentId,
     routeThreadKey,
     currentRouteThreadKeyRef,
