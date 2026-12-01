@@ -2283,7 +2283,10 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
         assert.isTrue(messageReads.every((query) => query.includes("message_id IN")));
         const wake = yield* requests.take;
         assert.equal(wake.delegatedCompletion?.parentRunId, runId);
-      }),
+      }).pipe(
+        // Global recovery and the SQL tracer must not see other tests' threads or queued wakes.
+        Effect.provide(Layer.fresh(Layer.merge(layerTest, ProviderContinuationRequests.layer))),
+      ),
     );
     it.effect("keeps a checkpoint completion committed between finalize's read and write", () =>
       Effect.gen(function* () {

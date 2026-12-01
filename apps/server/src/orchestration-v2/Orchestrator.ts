@@ -17373,10 +17373,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ),
           );
       }
-      yield* updateDelegatedParentTask(threadId, run.id);
+      return run.id;
     },
     (effect, stored) =>
       withThreadRoot(stored.event.threadId, effect).pipe(
+        // Parent synchronization acquires the same non-reentrant root lock as this reaction.
+        Effect.flatMap((runId) =>
+          runId === undefined
+            ? Effect.void
+            : updateDelegatedParentTask(stored.event.threadId, runId),
+        ),
         Effect.catchCause((cause) =>
           Effect.logWarning("Failed to react to V2 run update", {
             threadId: stored.event.threadId,
