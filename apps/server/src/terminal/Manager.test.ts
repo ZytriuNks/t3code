@@ -277,6 +277,7 @@ const lifecycleResourcesFixture = {
   withCreateCommit: <A, E, R>(_threadId: ThreadId, commit: Effect.Effect<A, E, R>) => commit,
   safeAttachmentIds: () => Effect.succeed([]),
   getCleanupStatus: () => Effect.succeed({ pendingCount: 0, failedCount: 0 }),
+  awaitCleanup: () => Effect.succeed({ pendingCount: 0, failedCount: 0 }),
 } satisfies ThreadLifecycleResources.ThreadLifecycleResources["Service"];
 
 interface ManagerFixture {

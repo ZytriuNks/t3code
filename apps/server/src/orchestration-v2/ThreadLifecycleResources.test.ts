@@ -136,6 +136,27 @@ const attach = Effect.fn("test.seedResourceAttachment")(function* (
   });
 });
 
+it.effect("waits for deletion cleanup to settle before reporting its final failures", () =>
+  Effect.gen(function* () {
+    yield* enqueue();
+    const outbox = yield* EffectOutbox.EffectOutboxV2;
+    const resources = yield* Resources.ThreadLifecycleResources;
+    const claimed = yield* outbox.claimNext({ workerId: "task6:notice" });
+    assert.equal(claimed._tag, "Some");
+    const result = yield* resources.awaitCleanup(commandId).pipe(Effect.forkChild);
+    assert.deepEqual(yield* resources.getCleanupStatus(commandId), {
+      pendingCount: 1,
+      failedCount: 0,
+    });
+    yield* outbox.fail({
+      workerId: "task6:notice",
+      effectId: "task6:terminal-cleanup",
+      error: "fixture cleanup failure",
+    });
+    assert.deepEqual(yield* Fiber.join(result), { pendingCount: 0, failedCount: 1 });
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect(
   "lifecycle cleanup blocks restored creation until the durable worker drain succeeds",
   () =>

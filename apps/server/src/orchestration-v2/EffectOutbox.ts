@@ -437,6 +437,17 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
               )
             )
         )
+        AND NOT (
+          candidate.effect_type = 'provider-thread.delete'
+          AND EXISTS (
+            SELECT 1 FROM orchestration_v2_effect_outbox AS detach
+            JOIN json_each(candidate.payload_json, '$.threadIds') AS target
+              ON target.value = detach.thread_id
+            WHERE detach.command_id = candidate.command_id
+              AND detach.effect_type = 'provider-session.detach'
+              AND detach.status IN ('pending', 'running')
+          )
+        )
         AND ${
           maxRunningTitleGenerations === undefined
             ? sql`1 = 1`

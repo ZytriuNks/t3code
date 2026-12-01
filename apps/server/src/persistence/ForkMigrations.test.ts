@@ -42,9 +42,17 @@ it.effect("records fork migrations by name without taking upstream ids", () =>
   Effect.gen(function* () {
     yield* runMigrations();
     assert.deepStrictEqual(yield* history, migrationManifest);
-    assert.deepStrictEqual(yield* forkHistory, ["ThreadLifecycleRecords", "ThreadOwnershipIndex"]);
+    assert.deepStrictEqual(yield* forkHistory, [
+      "ConfirmedSessionExits",
+      "ThreadLifecycleRecords",
+      "ThreadOwnershipIndex",
+    ]);
     assert.deepStrictEqual(yield* runMigrations(), []);
-    assert.deepStrictEqual(yield* forkHistory, ["ThreadLifecycleRecords", "ThreadOwnershipIndex"]);
+    assert.deepStrictEqual(yield* forkHistory, [
+      "ConfirmedSessionExits",
+      "ThreadLifecycleRecords",
+      "ThreadOwnershipIndex",
+    ]);
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
 
@@ -54,7 +62,11 @@ it.effect("reports pending fork migrations even when the upstream ledger is curr
     yield* runMigrations({ toMigrationInclusive: latest });
     assert.isTrue(yield* hasPendingMigrations());
     assert.deepStrictEqual(yield* runMigrations(), []);
-    assert.deepStrictEqual(yield* forkHistory, ["ThreadLifecycleRecords", "ThreadOwnershipIndex"]);
+    assert.deepStrictEqual(yield* forkHistory, [
+      "ConfirmedSessionExits",
+      "ThreadLifecycleRecords",
+      "ThreadOwnershipIndex",
+    ]);
     assert.isFalse(yield* hasPendingMigrations());
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
@@ -69,7 +81,11 @@ it.effect("upgrades Exp history at upstream 72 without replaying named fork migr
       migrationManifest.filter(([id]) => id <= 72),
     );
     const before = yield* sql`SELECT name, executed_at FROM fork_sql_migrations ORDER BY name`;
-    assert.deepStrictEqual(yield* forkHistory, ["ThreadLifecycleRecords", "ThreadOwnershipIndex"]);
+    assert.deepStrictEqual(yield* forkHistory, [
+      "ConfirmedSessionExits",
+      "ThreadLifecycleRecords",
+      "ThreadOwnershipIndex",
+    ]);
     yield* sql`
       INSERT INTO orchestration_v2_thread_deletions (
         thread_id, project_id, operation_root_thread_id, deleted_at, command_id, scope, payload_json
@@ -91,7 +107,11 @@ it.effect("upgrades Exp history at upstream 72 without replaying named fork migr
       { thread_id: "exp-kept" },
     ]);
     assert.deepStrictEqual(yield* runMigrations(), []);
-    assert.deepStrictEqual(yield* forkHistory, ["ThreadLifecycleRecords", "ThreadOwnershipIndex"]);
+    assert.deepStrictEqual(yield* forkHistory, [
+      "ConfirmedSessionExits",
+      "ThreadLifecycleRecords",
+      "ThreadOwnershipIndex",
+    ]);
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
 
@@ -112,7 +132,11 @@ it.effect("moves fork rows off upstream ids and then runs upstream 068+", () =>
       migrationManifest.filter(([id]) => id >= 68).map(([id]) => id),
     );
     assert.deepStrictEqual(yield* history, migrationManifest);
-    assert.deepStrictEqual(yield* forkHistory, ["ThreadLifecycleRecords", "ThreadOwnershipIndex"]);
+    assert.deepStrictEqual(yield* forkHistory, [
+      "ConfirmedSessionExits",
+      "ThreadLifecycleRecords",
+      "ThreadOwnershipIndex",
+    ]);
     assert.lengthOf(
       yield* sql`SELECT name FROM sqlite_master WHERE name = 'legacy_canonical_assistant_messages'`,
       0,

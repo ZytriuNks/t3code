@@ -29,6 +29,8 @@ import {
   useSubagentConversation,
 } from "./SubagentConversationOverlay";
 import { ThreadAgentsPanel } from "./ThreadAgentsPanel";
+import { SubagentOverlayContext, useSideThreadTrigger } from "../hooks/useSideThreadTrigger";
+import { ensureLocalApi } from "../localApi";
 import { ThreadDetailsPanel } from "./chat/ThreadDetailsPanel";
 import { PopoverCreateHandle as createPopoverHandle } from "./ui/popover";
 import { RightPanelTabs } from "./RightPanelTabs";
@@ -67,7 +69,9 @@ const state = vi.hoisted(() => ({
 vi.mock("~/state/entities", { spy: true });
 
 vi.mock("@tanstack/react-router", { spy: true });
-vi.mock("~/hooks/useT3ProjectFileScripts", () => ({ useT3ProjectFileScripts: () => [] }));
+vi.mock("~/hooks/useT3ProjectFileScripts", () => ({
+  useT3ProjectFileState: () => ({ status: "missing", file: null, scripts: [], refresh: () => {} }),
+}));
 vi.mock("./BranchToolbar", () => ({ BranchToolbar: () => null }));
 vi.mock("./GitActionsControl", () => ({ default: () => null }));
 vi.mock("./ProjectScriptsControl", () => ({ default: () => null }));
@@ -230,6 +234,10 @@ function setup() {
         : ref === null || state.projection === null
           ? null
           : { projection: { ...v2Projection, ...state.projection } },
+    useQuietThreadProjection: (ref: ScopedThreadRef | null) =>
+      ref?.threadId === "parent" && state.parentProjection !== null
+        ? { projection: state.parentProjection }
+        : null,
     useThreadVisibleTurnItems: () => [],
     useThreadTextPlayback: () => null,
     useProject: () => null,
@@ -991,7 +999,7 @@ async function renderOverlayEntry(onNavigate = vi.fn()) {
       onNavigate,
     });
     return (
-      <>
+      <SubagentOverlayContext value={conversation.previewActionFor}>
         <ThreadDetailsPanel
           anchor={{ current: null }}
           handle={createPopoverHandle()}
@@ -1034,7 +1042,7 @@ async function renderOverlayEntry(onNavigate = vi.fn()) {
           }}
         />
         <SubagentConversationOverlay conversation={conversation} composerElement={null} />
-      </>
+      </SubagentOverlayContext>
     );
   }
   const screen = stack.use(
@@ -1042,21 +1050,75 @@ async function renderOverlayEntry(onNavigate = vi.fn()) {
   );
   const { container } = screen;
   const update = (ownerId = "parent") => screen.rerender(<Entry ownerId={ownerId} />);
-  const open = async () =>
-    act(() => {
-      const row = [
-        ...container.querySelectorAll<HTMLButtonElement>(
-          "[data-thread-relationships-panel] button",
-        ),
-      ].find((button) => button.textContent?.includes("Review"));
-      if (!row) throw new Error("Missing child lineage entry");
-      row.click();
-    });
+  const open = async () => {
+    const menu = vi
+      .spyOn(ensureLocalApi().contextMenu, "show")
+      .mockImplementation(
+        async (items) =>
+          items.find((item) => item.label === "Open in floating preview")?.id ?? null,
+      );
+    try {
+      await act(() => {
+        const row = [
+          ...container.querySelectorAll<HTMLButtonElement>(
+            "[data-thread-relationships-panel] button",
+          ),
+        ].find((button) => button.textContent?.includes("Review"));
+        if (!row) throw new Error("Missing child lineage entry");
+        row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      });
+    } finally {
+      menu.mockRestore();
+    }
+  };
   const owned = stack.move();
   return { container, update, open, onNavigate, [Symbol.asyncDispose]: () => owned.disposeAsync() };
 }
 
 describe("subagent entry integration with the real conversation panel", () => {
+  it("opens the floating preview explicitly from the context menu", async () => {
+    using _fixture = setup();
+    prepareChild();
+    const onNavigate = vi.fn();
+    const openElsewhere = vi.fn();
+    const menu = vi
+      .spyOn(ensureLocalApi().contextMenu, "show")
+      .mockImplementation(
+        async (items) =>
+          items.find((item) => item.label === "Open in floating preview")?.id ?? null,
+      );
+    try {
+      function Entry() {
+        const conversation = useSubagentConversation({
+          owner: threadRef("parent"),
+          projection: parentProjection(),
+          onNavigate,
+        });
+        const trigger = useSideThreadTrigger();
+        const options = { preview: () => conversation.previewChild(threadRef("child-1")) };
+        return (
+          <>
+            <button type="button" {...trigger(openElsewhere, options)}>
+              Review child menu
+            </button>
+            <SubagentConversationOverlay conversation={conversation} composerElement={null} />
+          </>
+        );
+      }
+      await using view = await render(<Entry />, { container: sizedContainer() });
+      await act(() =>
+        findElement(view.container, "button").dispatchEvent(
+          new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+        ),
+      );
+      expect(view.container.querySelector("[data-subagent-overlay-content]")).not.toBeNull();
+      expect(openElsewhere).not.toHaveBeenCalled();
+      expect(onNavigate).not.toHaveBeenCalled();
+    } finally {
+      menu.mockRestore();
+    }
+  });
+
   it("opens direct children as a preview, waits for real readiness, and closes after the exit", async () => {
     using _fixture = setup();
     prepareChild();

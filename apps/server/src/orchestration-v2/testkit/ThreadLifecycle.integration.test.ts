@@ -648,6 +648,13 @@ it.effect.each([
   { name: "lazy client detach", lazy: true, detach: true, resume: false },
   { name: "existing resume direct delete", lazy: false, detach: false, resume: true },
   {
+    name: "delegated child after idle exit and restart",
+    lazy: true,
+    detach: false,
+    resume: false,
+    restart: true,
+  },
+  {
     name: "lazy concurrent client close",
     lazy: true,
     detach: false,
@@ -670,6 +677,11 @@ it.effect.each([
       assert.isTrue(yield* fs.exists(path.dirname(sessionFile)));
       assert.equal(yield* fs.exists(sessionFile), !scenario.lazy);
       const threadId = ThreadId.make(`fix06:${scenario.name}`);
+      const restartedScenario = "restart" in scenario;
+      const deleteRoot = restartedScenario ? ThreadId.make(`${threadId}:parent`) : threadId;
+      const database = restartedScenario
+        ? SqlitePersistence.layerFromPath(path.join(root, "statev2.sqlite"))
+        : SqlitePersistence.layerMemory;
       const piInstanceId = ProviderInstanceId.make("task8-pi");
       const piDriver = ProviderDriverKind.make("pi");
       const selection = { instanceId: piInstanceId, model: "default" };
@@ -693,6 +705,7 @@ it.effect.each([
             yield* Deferred.succeed(prompted, undefined);
           }).pipe(Effect.orDie),
       });
+      const provider = makeProvider([pi.instance]);
       yield* Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const events = yield* EventStore.EventStoreV2;
@@ -725,6 +738,28 @@ it.effect.each([
           },
         });
         yield* create(threadId, selection);
+        if (restartedScenario) {
+          yield* create(deleteRoot);
+          const sink = yield* EventSink.EventSinkV2;
+          yield* sink.write({
+            events: [
+              {
+                id: EventId.make(`${threadId}:lineage`),
+                type: "thread.metadata-updated",
+                threadId,
+                occurredAt: now,
+                payload: {
+                  ...(yield* store.getThread(threadId)),
+                  lineage: {
+                    parentThreadId: deleteRoot,
+                    rootThreadId: deleteRoot,
+                    relationshipToParent: "subagent",
+                  },
+                },
+              },
+            ],
+          });
+        }
         const source = yield* orchestrator.resolveLifecycleSource(threadId);
         const startCommandId = CommandId.make(`${threadId}:message`);
         yield* orchestrator.dispatch({
@@ -873,8 +908,13 @@ it.effect.each([
               attachment.sourceToken === source.sourceToken,
           ),
         );
+        if (restartedScenario) {
+          yield* sessions.release({ providerSessionId, reason: "idle_timeout" });
+          assert.isTrue(yield* pi.childExited);
+          assert.isTrue(yield* fs.exists(sessionFile));
+        }
         const commandId = CommandId.make(`${threadId}:delete`);
-        yield* orchestrator.dispatch({ type: "thread.delete", commandId, threadId });
+        yield* orchestrator.dispatch({ type: "thread.delete", commandId, threadId: deleteRoot });
         const deletion = Option.getOrThrow(yield* records.get(threadId));
         assert.deepEqual(deletion.sessions, persistedBindings);
         assert.equal(deletion.commandId, commandId);
@@ -993,7 +1033,13 @@ it.effect.each([
             ),
           );
         }
-        assert.isAbove(yield* worker.drain(), 0);
+        const drain = restartedScenario
+          ? Effect.gen(function* () {
+              const restarted = yield* EffectWorker.OrchestrationEffectWorkerV2;
+              return yield* restarted.drain();
+            }).pipe(Effect.provide(Layer.fresh(makeRuntime(database, provider))))
+          : worker.drain();
+        assert.isAbove(yield* drain, 0);
         const completedRetirement = Option.getOrThrow(yield* outbox.get(retirement!.id));
         const completedDelete = Option.getOrThrow(yield* outbox.get(nativeDelete!.id));
         if (completedRetirement.status !== "succeeded" || completedDelete.status !== "succeeded") {
@@ -1023,7 +1069,7 @@ it.effect.each([
               receipt.retirementRevision === source.lifecycleRevision &&
               receipt.retirementSourceToken === source.sourceToken &&
               receipt.lifecycleCommandId === commandId &&
-              receipt.lifecycleRootThreadId === threadId,
+              receipt.lifecycleRootThreadId === deleteRoot,
           ),
         );
         assert.equal(
@@ -1035,11 +1081,7 @@ it.effect.each([
           }),
           "deleted",
         );
-      }).pipe(
-        Effect.provide(
-          Layer.fresh(makeRuntime(SqlitePersistence.layerMemory, makeProvider([pi.instance]))),
-        ),
-      );
+      }).pipe(Effect.provide(Layer.fresh(makeRuntime(database, provider))));
     }).pipe(
       Effect.provide(
         ServerConfig.layerTest(process.cwd(), { prefix: "fix06-pi-lifecycle-" }).pipe(

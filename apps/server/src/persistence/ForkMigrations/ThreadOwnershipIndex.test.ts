@@ -30,7 +30,7 @@ it.effect("indexes direct subagent parents including deleted rows as a fork migr
       (yield* sql<{
         readonly name: string;
       }>`SELECT name FROM fork_sql_migrations ORDER BY name`).map((row) => row.name),
-      ["ThreadLifecycleRecords", "ThreadOwnershipIndex"],
+      ["ConfirmedSessionExits", "ThreadLifecycleRecords", "ThreadOwnershipIndex"],
     );
     yield* ThreadOwnershipIndex;
     const rows = yield* sql`

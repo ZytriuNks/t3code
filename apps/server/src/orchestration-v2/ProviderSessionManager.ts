@@ -428,6 +428,8 @@ function sessionKey(providerSessionId: ProviderSessionId): string {
   return String(providerSessionId);
 }
 
+const encodeRetirementKeys = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
+
 function confirmedSessionRetirementKey(input: {
   readonly providerSessionId: ProviderSessionId;
   readonly threadId: ThreadId;
@@ -636,8 +638,7 @@ export const layerWithOptions = (
           }),
       );
       const sessions = yield* Ref.make(new Map<string, LiveSessionEntry>());
-      // This proof is intentionally process-local: after restart only a durable succeeded
-      // receipt can prove retirement. Generic runtimes never write it.
+      // Keep the generation check in memory and persist its exact attachment proof for restart.
       const sessionScopeClosures = yield* Ref.make<ReadonlyMap<string, SessionScopeClosure>>(
         new Map(),
       );
@@ -647,23 +648,36 @@ export const layerWithOptions = (
           readonly scope: Scope.Closeable;
           readonly sources?: Iterable<ThreadLifecycleGuard.LifecycleSource>;
         }) =>
-          Ref.update(sessionScopeClosures, (current) => {
+          Effect.gen(function* () {
             const key = sessionKey(input.providerSessionId);
-            const tracked = current.get(key);
-            if (tracked?.scope !== input.scope) return current;
-            return new Map(current).set(key, {
-              ...tracked,
-              closed: true,
-              confirmedSources: new Set(
-                [...(input.sources ?? [])].map((source) =>
-                  confirmedSessionRetirementKey({
-                    providerSessionId: input.providerSessionId,
-                    threadId: source.threadId,
-                    lifecycleRevision: source.lifecycleRevision,
-                    sourceToken: source.sourceToken,
-                  }),
-                ),
+            if ((yield* Ref.get(sessionScopeClosures)).get(key)?.scope !== input.scope) return;
+            const confirmedSources = new Set(
+              [...(input.sources ?? [])].map((source) =>
+                confirmedSessionRetirementKey({
+                  providerSessionId: input.providerSessionId,
+                  threadId: source.threadId,
+                  lifecycleRevision: source.lifecycleRevision,
+                  sourceToken: source.sourceToken,
+                }),
               ),
+            );
+            if (confirmedSources.size > 0) {
+              // An open still sees the scope as closing until the proof has been written.
+              yield* sql`
+                INSERT INTO orchestration_v2_confirmed_session_exits VALUES (
+                  ${input.providerSessionId}, ${encodeRetirementKeys([...confirmedSources])}
+                ) ON CONFLICT(provider_session_id) DO UPDATE SET
+                  attachment_keys_json = excluded.attachment_keys_json
+              `.pipe(
+                Effect.catch((cause) =>
+                  Effect.logWarning("Could not persist confirmed provider session exit", { cause }),
+                ),
+              );
+            }
+            yield* Ref.update(sessionScopeClosures, (current) => {
+              const tracked = current.get(key);
+              if (tracked?.scope !== input.scope) return current;
+              return new Map(current).set(key, { ...tracked, closed: true, confirmedSources });
             });
           }),
       );
@@ -3912,6 +3926,9 @@ export const layerWithOptions = (
                     })
                 )
                   return yield* refuse("stale");
+                // Reopening a session can reuse its id and attachment source.
+                yield* sql`DELETE FROM orchestration_v2_confirmed_session_exits
+                  WHERE provider_session_id = ${input.providerSessionId}`;
                 const openedWithLinkedEnvironments = yield* readLinkedEnvironments;
                 const prepared = yield* prepareMcpSession(
                   input.threadId,
@@ -4267,6 +4284,16 @@ export const layerWithOptions = (
                           providerSessionId: input.providerSessionId,
                           reason: "retirement_unconfirmed",
                         });
+                      const confirmedSources =
+                        closure?.closed === true
+                          ? closure.confirmedSources
+                          : new Set(
+                              (yield* sql<{ readonly key: string }>`
+                            SELECT item.value AS key
+                            FROM orchestration_v2_confirmed_session_exits proof, json_each(proof.attachment_keys_json) item
+                            WHERE proof.provider_session_id = ${input.providerSessionId}
+                          `).map((row) => row.key),
+                            );
                       if (
                         sources.length > 0 &&
                         sources.every(
@@ -4284,15 +4311,14 @@ export const layerWithOptions = (
                                 receipt.retirementRevision === source.lifecycleRevision &&
                                 receipt.retirementSourceToken === source.sourceToken,
                             ) ||
-                              (closure?.closed === true &&
-                                closure.confirmedSources.has(
-                                  confirmedSessionRetirementKey({
-                                    providerSessionId: input.providerSessionId,
-                                    threadId: input.threadId,
-                                    lifecycleRevision: source.lifecycleRevision,
-                                    sourceToken: source.sourceToken,
-                                  }),
-                                ))),
+                              confirmedSources.has(
+                                confirmedSessionRetirementKey({
+                                  providerSessionId: input.providerSessionId,
+                                  threadId: input.threadId,
+                                  lifecycleRevision: source.lifecycleRevision,
+                                  sourceToken: source.sourceToken,
+                                }),
+                              )),
                         )
                       )
                         return;

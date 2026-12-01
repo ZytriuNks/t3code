@@ -5,7 +5,11 @@ import { projectedSubagentsToRuntime } from "@t3tools/client-runtime/state/subag
 import { use, type ReactNode } from "react";
 import { useThreadShell, useProject } from "../../state/entities";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
-import { SideThreadsOpenContext, useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
+import {
+  SideThreadsOpenContext,
+  SubagentOverlayContext,
+  useSideThreadTrigger,
+} from "../../hooks/useSideThreadTrigger";
 import { useLinkedThreadOpener } from "../../state/linkedThreadView";
 import { SubagentTooltipContent } from "./SubagentTooltipContent";
 import { useAtomValue } from "@effect/atom-react";
@@ -471,6 +475,11 @@ function SubagentTimelineLink(props: {
   const remoteOpener = useLinkedThreadOpener(props.parentRef, remote, props.title);
   const trigger = useSideThreadTrigger();
   const canOpen = use(SideThreadsOpenContext);
+  const previewActionFor = use(SubagentOverlayContext);
+  const preview =
+    threadId === null
+      ? undefined
+      : previewActionFor?.(scopeThreadRef(props.parentRef.environmentId, threadId));
   const open = !canOpen
     ? null
     : threadId !== null
@@ -562,7 +571,7 @@ function SubagentTimelineLink(props: {
               data-v2-item-type="subagent"
               aria-label={gt("Open {title}", { title: props.title })}
               aria-description={statusLabel}
-              {...trigger(open, { panel })}
+              {...trigger(open, { panel, preview })}
               className={cn(
                 className,
                 "cursor-pointer transition-colors hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",

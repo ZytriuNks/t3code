@@ -2,6 +2,7 @@ import {
   type SideThreadOpenIntent,
   sideThreadOpenIntentOf,
 } from "@t3tools/client-runtime/side-thread";
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { createContext, use, type KeyboardEvent, type MouseEvent } from "react";
 
@@ -15,6 +16,10 @@ import { readLocalApi } from "../localApi";
  */
 export const SideThreadsOpenContext = createContext(true);
 
+export const SubagentOverlayContext = createContext<
+  ((threadRef: ScopedThreadRef) => (() => void) | undefined) | null
+>(null);
+
 /**
  * The handlers every row, card and chip that opens a subagent, a side chat or a linked thread
  * shares: click and Enter open it where the setting says, the modifier or a middle click in the
@@ -24,7 +29,10 @@ export const SideThreadsOpenContext = createContext(true);
 export function useSideThreadTrigger() {
   const gt = useGT();
   const canOpen = use(SideThreadsOpenContext);
-  return (open: (intent: SideThreadOpenIntent) => void, options?: { readonly panel?: boolean }) => {
+  return (
+    open: (intent: SideThreadOpenIntent) => void,
+    options?: { readonly panel?: boolean; readonly preview?: (() => void) | undefined },
+  ) => {
     if (!canOpen) return {};
     const mac = isMacPlatform(navigator.platform);
     return {
@@ -53,11 +61,15 @@ export function useSideThreadTrigger() {
             ? []
             : ([{ id: "panel", label: gt("Open in side panel") }] as const)),
           { id: "main", label: gt("Open in main view") },
+          ...(options?.preview === undefined
+            ? []
+            : ([{ id: "preview", label: gt("Open in floating preview") }] as const)),
         ] as const;
         void api.contextMenu
           .show(items, { x: event.clientX, y: event.clientY }, contextMenuSourceOf(event))
           .then((clicked) => {
             if (clicked === "panel" || clicked === "main") open(clicked);
+            if (clicked === "preview") options?.preview?.();
           });
       },
     };

@@ -20,22 +20,27 @@ describe("lifecycle feedback", () => {
       "thread.lifecycle.archived",
     );
   });
-  it("reports failed cleanup before pending cleanup without implying physical reclamation", () => {
-    const pending = {
-      ...result,
-      lifecycle: { ...result.lifecycle, cleanup: { pendingCount: 3, failedCount: 0 } },
-    };
-    expect(resolveThreadLifecycleNotice("delete", pending, true)).toEqual({
-      title: "thread.lifecycle.deleted",
-      warning: "thread.lifecycle.cleanupPending",
-      count: 3,
-    });
+  it("keeps a successful deletion and pending resource cleanup silent", () => {
+    expect(resolveThreadLifecycleNotice("delete", result, true)).toBeNull();
     expect(
       resolveThreadLifecycleNotice(
         "delete",
         {
-          ...pending,
-          lifecycle: { ...pending.lifecycle, cleanup: { pendingCount: 3, failedCount: 2 } },
+          ...result,
+          lifecycle: { ...result.lifecycle, cleanup: { pendingCount: 3, failedCount: 0 } },
+        },
+        true,
+      ),
+    ).toBeNull();
+  });
+
+  it("reports failed deletion cleanup even if other resources are pending", () => {
+    expect(
+      resolveThreadLifecycleNotice(
+        "delete",
+        {
+          ...result,
+          lifecycle: { ...result.lifecycle, cleanup: { pendingCount: 3, failedCount: 2 } },
         },
         undefined,
       ),

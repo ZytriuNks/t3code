@@ -184,6 +184,7 @@ import * as ServerSettings from "./serverSettings.ts";
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
 
 import * as EventStore from "./orchestration-v2/EventStore.ts";
+import * as ThreadLifecycleResources from "./orchestration-v2/ThreadLifecycleResources.ts";
 import * as ThreadManagement from "./orchestration-v2/ThreadManagementService.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as ProjectionStore from "./orchestration-v2/ProjectionStore.ts";
@@ -916,6 +917,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(DatabaseStorage.DatabaseStorage)({}),
   Layer.mock(TerminalManager.TerminalManager)({}),
   Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
+  Layer.mock(ThreadLifecycleResources.ThreadLifecycleResources)({}),
   Layer.mock(ThreadManagement.ThreadManagementService)({}),
   Layer.mock(ThreadSearch.ThreadSearch)({}),
   Layer.mock(UsageService.UsageService)({}),
@@ -947,95 +949,117 @@ const layerConfigSources = Layer.mergeAll(
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 
-it.effect("dispatch RPC preserves lifecycle metadata and legacy sequence-only results", () =>
-  Effect.gen(function* () {
-    const root = ThreadId.make("root");
-    const commandId = CommandId.make("archive");
-    const lifecycle = {
-      commandId,
-      rootThreadId: root,
-      affectedThreadIds: [root, ThreadId.make("child")],
-      cleanup: { pendingCount: 2, failedCount: 1 },
-    };
-    for (const result of [{ sequence: 17, lifecycle }, { sequence: 18 }]) {
-      const completed = yield* Deferred.make<unknown>();
-      const commands: unknown[] = [];
-      const dependencies = Layer.mergeAll(
-        layerUnusedConfigRpcServices,
-        Layer.mock(ExternalLauncher.ExternalLauncher)({}),
-        Layer.mock(ProviderRegistry.ProviderRegistry)({}),
-        Layer.mock(UsageLimitSources.UsageLimitSources)({}),
-        Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
-        Layer.mock(DirectEndpoints.DirectEndpoints)({}),
-        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
-          namedProjectsRoot: process.cwd(),
-        }),
-        Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
-        Layer.mock(ServerEnvironment.ServerEnvironment)({}),
-        Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
-        Layer.mock(ServerRuntimeStartup.ServerRuntimeStartup)({
-          enqueueCommand: (effect) => effect,
-        }),
-        Layer.mock(ThreadManagement.ThreadManagementService)({
-          dispatch: (command) => {
-            commands.push(command);
-            return Effect.succeed({ ...result, storedEvents: [] });
-          },
-        }),
-        // Dispatch records feature usage for lifecycle commands.
-        Layer.mock(AnalyticsService.AnalyticsService)({ record: () => Effect.succeed(true) }),
-      );
-      const server = yield* RpcServer.makeNoSerialization(
-        RpcGroup.make(
-          Rpc.make(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, {
-            payload: OrchestrationV2RpcSchemas.dispatchCommand.input,
-            success: OrchestrationV2RpcSchemas.dispatchCommand.output,
-          }),
-        ),
+it.effect(
+  "dispatch RPC reports final delete cleanup and preserves archive and legacy receipts",
+  () =>
+    Effect.gen(function* () {
+      const root = ThreadId.make("root");
+      const commandId = CommandId.make("lifecycle-command");
+      const lifecycle = {
+        commandId,
+        rootThreadId: root,
+        affectedThreadIds: [root, ThreadId.make("child")],
+        cleanup: { pendingCount: 2, failedCount: 1 },
+      };
+      const finalCleanup = { pendingCount: 0, failedCount: 2 };
+      for (const { type, result, expected } of [
         {
-          ...WS_RPC_SERVER_OPTIONS,
-          onFromServer: (response) =>
-            response._tag === "Exit"
-              ? Deferred.succeed(completed, response.exit).pipe(Effect.asVoid)
-              : Effect.void,
+          type: "thread.archive",
+          result: { sequence: 17, lifecycle },
+          expected: { sequence: 17, lifecycle },
         },
-      ).pipe(
-        Effect.provide(
-          layerWsRpc(
-            {
-              sessionId: AuthSessionId.make("test"),
-              subject: "test",
-              method: "browser-session-cookie",
-              scopes: [AuthOrchestrationOperateScope],
+        { type: "thread.archive", result: { sequence: 18 }, expected: { sequence: 18 } },
+        {
+          type: "thread.delete",
+          result: { sequence: 19, lifecycle },
+          expected: { sequence: 19, lifecycle: { ...lifecycle, cleanup: finalCleanup } },
+        },
+      ] as const) {
+        const completed = yield* Deferred.make<unknown>();
+        const commands: unknown[] = [];
+        const dependencies = Layer.mergeAll(
+          layerUnusedConfigRpcServices,
+          Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+          Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+          Layer.mock(UsageLimitSources.UsageLimitSources)({}),
+          Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+          Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+          Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+            namedProjectsRoot: process.cwd(),
+          }),
+          Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
+          Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+          Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+          Layer.mock(ServerRuntimeStartup.ServerRuntimeStartup)({
+            enqueueCommand: (effect) => effect,
+          }),
+          Layer.mock(ThreadManagement.ThreadManagementService)({
+            dispatch: (command) => {
+              commands.push(command);
+              return Effect.succeed({ ...result, storedEvents: [] });
             },
-            {},
-            yield* ServerBrowser.ServerBrowser,
-            () => Effect.void,
-            { secretReferences: true },
-          ).pipe(Layer.provide(dependencies)),
+          }),
+          Layer.mock(ThreadLifecycleResources.ThreadLifecycleResources)({
+            awaitCleanup: (id) => {
+              assert.equal(id, commandId);
+              assert.equal(type, "thread.delete");
+              return Effect.succeed(finalCleanup);
+            },
+          }),
+          // Dispatch records feature usage for lifecycle commands.
+          Layer.mock(AnalyticsService.AnalyticsService)({ record: () => Effect.succeed(true) }),
+        );
+        const server = yield* RpcServer.makeNoSerialization(
+          RpcGroup.make(
+            Rpc.make(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, {
+              payload: OrchestrationV2RpcSchemas.dispatchCommand.input,
+              success: OrchestrationV2RpcSchemas.dispatchCommand.output,
+            }),
+          ),
+          {
+            ...WS_RPC_SERVER_OPTIONS,
+            onFromServer: (response) =>
+              response._tag === "Exit"
+                ? Deferred.succeed(completed, response.exit).pipe(Effect.asVoid)
+                : Effect.void,
+          },
+        ).pipe(
+          Effect.provide(
+            layerWsRpc(
+              {
+                sessionId: AuthSessionId.make("test"),
+                subject: "test",
+                method: "browser-session-cookie",
+                scopes: [AuthOrchestrationOperateScope],
+              },
+              {},
+              yield* ServerBrowser.ServerBrowser,
+              () => Effect.void,
+              { secretReferences: true },
+            ).pipe(Layer.provide(dependencies)),
+          ),
+        );
+        const command = { type, commandId, threadId: root } as const;
+        yield* server.write(0, {
+          _tag: "Request",
+          id: RpcMessage.RequestId(commandId),
+          tag: ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
+          payload: command,
+          headers: Headers.empty,
+        });
+        assert.deepEqual(yield* Deferred.await(completed), Exit.succeed(expected));
+        assert.deepEqual(commands, [command]);
+      }
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          Layer.fresh(layerConfigSources),
+          Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
+          Layer.mock(ServerBrowser.ServerBrowser)({}),
         ),
-      );
-      const command = { type: "thread.archive", commandId, threadId: root } as const;
-      yield* server.write(0, {
-        _tag: "Request",
-        id: RpcMessage.RequestId("archive"),
-        tag: ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
-        payload: command,
-        headers: Headers.empty,
-      });
-      assert.deepEqual(yield* Deferred.await(completed), Exit.succeed(result));
-      assert.deepEqual(commands, [command]);
-    }
-  }).pipe(
-    Effect.provide(
-      Layer.mergeAll(
-        Layer.fresh(layerConfigSources),
-        Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
-        Layer.mock(ServerBrowser.ServerBrowser)({}),
       ),
+      Effect.scoped,
     ),
-    Effect.scoped,
-  ),
 );
 
 it.live.each([

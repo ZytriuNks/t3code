@@ -43,6 +43,12 @@ export class ThreadLifecycleResources extends Context.Service<
       { readonly pendingCount: number; readonly failedCount: number },
       ThreadLifecycleResourceError
     >;
+    readonly awaitCleanup: (
+      commandId: CommandId,
+    ) => Effect.Effect<
+      { readonly pendingCount: number; readonly failedCount: number },
+      ThreadLifecycleResourceError
+    >;
   }
 >()("t3/orchestration-v2/ThreadLifecycleResources") {}
 
@@ -198,11 +204,22 @@ const make = Effect.gen(function* () {
       (cause) => new ThreadLifecycleResourceError({ operation: "cleanup-status", cause }),
     ),
   );
+  const awaitCleanup = Effect.fn("ThreadLifecycleResources.awaitCleanup")(
+    function* (commandId: CommandId) {
+      const effects = yield* outbox.listByCommandId(commandId);
+      yield* Effect.forEach(effects, (effect) => outbox.awaitSettled(effect.id), { discard: true });
+      return yield* getCleanupStatus(commandId);
+    },
+    Effect.mapError(
+      (cause) => new ThreadLifecycleResourceError({ operation: "cleanup-status", cause }),
+    ),
+  );
   return ThreadLifecycleResources.of({
     assertCanCreate,
     withCreateCommit,
     safeAttachmentIds,
     getCleanupStatus,
+    awaitCleanup,
   });
 });
 

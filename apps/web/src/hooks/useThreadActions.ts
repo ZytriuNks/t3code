@@ -541,6 +541,7 @@ export function useThreadActions() {
         }
         expireThreadUndos(target, [...LIST_PLACEMENT_UNDO_KINDS, "archive"]);
         refreshArchivedThreadsForEnvironment(target.environmentId);
+        showLifecycleResult("delete", target, result.value);
         clearTerminalUiState(target);
         clearDeletedThreadPanelState(target);
       }

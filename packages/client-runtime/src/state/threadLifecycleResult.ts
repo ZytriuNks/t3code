@@ -26,6 +26,7 @@ export function resolveThreadLifecycleNotice(
       : ("thread.lifecycle.saved" as const);
   if (failedCount > 0)
     return { title, warning: "thread.lifecycle.cleanupFailed" as const, count: failedCount };
+  if (operation === "delete") return null;
   if (pendingCount > 0)
     return { title, warning: "thread.lifecycle.cleanupPending" as const, count: pendingCount };
   return supportsCascade === true ? { title, warning: null, count: 0 } : null;

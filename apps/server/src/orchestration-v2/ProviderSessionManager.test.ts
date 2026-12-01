@@ -6755,7 +6755,7 @@ const persistConfirmedSessionRetirement = Effect.fn("test.persistConfirmedSessio
 );
 
 it.effect(
-  "lifecycle confirmed native client detach preserves exact exit until worker retirement",
+  "lifecycle confirmed native client detach preserves exact exit after a manager restart",
   () =>
     Effect.gen(function* () {
       const state = yield* Ref.make(emptyState);
@@ -6767,13 +6767,16 @@ it.effect(
         assert.equal((yield* Ref.get(state)).closeCount, 1);
         assert.isEmpty((yield* Ref.get(state)).unloadedNativeThreadIds);
         assert.isEmpty(yield* outbox.attachmentRetirements(threadId));
-        // A new manager shares SQLite but has no process-local exit evidence.
+        // The manager restarts before a lifecycle retirement has been enqueued.
         yield* Effect.gen(function* () {
           const restarted = yield* ProviderSessionManager.ProviderSessionManagerV2;
-          const result = yield* restarted.detach(retirement).pipe(Effect.exit);
-          assert.isTrue(Exit.isFailure(result));
-          if (Exit.isFailure(result))
-            assert.include(Cause.pretty(result.cause), "retirement_unconfirmed");
+          yield* restarted.detach(retirement);
+          const unrelated = yield* restarted
+            .detach({ ...retirement, retirementSourceToken: "unrelated-source" })
+            .pipe(Effect.exit);
+          assert.isTrue(Exit.isFailure(unrelated));
+          if (Exit.isFailure(unrelated))
+            assert.include(Cause.pretty(unrelated.cause), "retirement_unconfirmed");
         }).pipe(
           Effect.provide(
             Layer.fresh(ProviderSessionManager.layerWithOptions({ idleTimeoutMs: 60000 })),

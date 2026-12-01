@@ -111,9 +111,10 @@ saved. Pending or failed cleanup can block new work after restoration until
 cleanup succeeds.
 
 Deleting a thread keeps its T3 history and deletion record. T3 deletion also
-queues asynchronous cleanup of an isolated Pi transcript. A live session,
-shared file, or unresolved identity leaves cleanup visibly failed. Other
-providers' transcripts are not deleted. Archiving keeps the Pi transcript,
+queues asynchronous cleanup of an isolated Pi transcript. Successful deletion
+and pending cleanup are silent. If cleanup fails, T3 warns after the cleanup
+attempts finish. A live session, shared file, or unresolved identity can block
+cleanup. Other providers' transcripts are kept. Archiving keeps the Pi transcript,
 history, and attachments.
 Existing forks retain their inherited history and referenced attachments, and
 can continue after the source is deleted. Historical subagent cards do not

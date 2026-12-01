@@ -37,13 +37,13 @@ export function useSubagentConversation({
     if (allowArchived) onNavigate(threadRef, true);
     else onNavigate(threadRef);
   };
+  const canPreviewChild = (threadRef: ScopedThreadRef) =>
+    threadRef.environmentId === owner.environmentId &&
+    threadRef.threadId !== owner.threadId &&
+    projection?.subagents.some((subagent) => subagent.childThreadId === threadRef.threadId) ===
+      true;
   const previewChild = (threadRef: ScopedThreadRef) => {
-    if (threadRef.environmentId !== owner.environmentId || threadRef.threadId === owner.threadId) {
-      return false;
-    }
-    if (!projection?.subagents.some((subagent) => subagent.childThreadId === threadRef.threadId)) {
-      return false;
-    }
+    if (!canPreviewChild(threadRef)) return false;
     setSelection({ ownerKey, threadRef, closing: false });
     return true;
   };
@@ -51,6 +51,8 @@ export function useSubagentConversation({
     threadRef: current?.threadRef ?? null,
     closing: current?.closing ?? false,
     previewChild,
+    previewActionFor: (threadRef: ScopedThreadRef) =>
+      canPreviewChild(threadRef) ? () => previewChild(threadRef) : undefined,
     openRelatedThread: (threadId: ThreadId, allowArchived = false) => {
       const target = scopeThreadRef(owner.environmentId, threadId);
       if (!previewChild(target)) openThread(target, allowArchived);

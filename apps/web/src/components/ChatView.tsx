@@ -215,6 +215,7 @@ import {
   usePreviewMiniPlayerStore,
 } from "../previewMiniPlayerStore";
 import { threadPullRequestPanelTarget } from "./pullRequest/pullRequestDetail.logic";
+import { SubagentOverlayContext } from "../hooks/useSideThreadTrigger";
 import {
   SubagentConversationOverlay,
   useSubagentConversation,
@@ -4520,7 +4521,9 @@ export default function ChatView(props: ChatViewProps) {
       checkpoints={serverProjection?.checkpoints}
       checkpointScopes={serverProjection?.checkpointScopes}
     >
-      {content}
+      <SubagentOverlayContext value={embedded ? null : subagentConversation.previewActionFor}>
+        {content}
+      </SubagentOverlayContext>
     </FileMetadataThreadProvider>
   );
 }

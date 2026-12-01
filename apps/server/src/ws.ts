@@ -125,6 +125,7 @@ import * as ServerConfig from "./config.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
+import * as ThreadLifecycleResources from "./orchestration-v2/ThreadLifecycleResources.ts";
 import * as ThreadManagementService from "./orchestration-v2/ThreadManagementService.ts";
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
@@ -1482,6 +1483,7 @@ export const layerWsRpc = (
       const scratchThreadPromotion = yield* ScratchThreadPromotion.ScratchThreadPromotion;
       const eventLoopMonitor = yield* EventLoopMonitor.EventLoopMonitor;
       const threadSearch = yield* ThreadSearch.ThreadSearch;
+      const lifecycleResources = yield* ThreadLifecycleResources.ThreadLifecycleResources;
 
       const providerSessionsV2 = yield* ProviderSessionManager.ProviderSessionManagerV2;
       const mcpAppRequests = yield* McpAppRequests.McpAppRequests;
@@ -2095,10 +2097,21 @@ export const layerWsRpc = (
                   Effect.tap((result) =>
                     result.replayed ? Effect.void : recordClientCommandAnalytics(command),
                   ),
-                  Effect.map((result) => ({
-                    sequence: result.sequence,
-                    ...(result.lifecycle === undefined ? {} : { lifecycle: result.lifecycle }),
-                  })),
+                  Effect.flatMap((result) => {
+                    const { sequence, lifecycle } = result;
+                    if (lifecycle === undefined) return Effect.succeed({ sequence });
+                    if (command.type !== "thread.delete" || lifecycle.cleanup.pendingCount === 0)
+                      return Effect.succeed({ sequence, lifecycle });
+                    // The delete and its shell event are already committed; wait outside its locks.
+                    return lifecycleResources.awaitCleanup(command.commandId).pipe(
+                      Effect.catch((cause) =>
+                        Effect.logWarning("Could not observe deletion cleanup", { cause }).pipe(
+                          Effect.as(lifecycle.cleanup),
+                        ),
+                      ),
+                      Effect.map((cleanup) => ({ sequence, lifecycle: { ...lifecycle, cleanup } })),
+                    );
+                  }),
                   Effect.mapError((cause) => {
                     if (cause._tag === "EnvironmentAuthorizationError") return cause;
                     const detail = userFacingDispatchErrorMessage(cause);
