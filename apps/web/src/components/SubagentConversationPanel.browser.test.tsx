@@ -1194,40 +1194,36 @@ describe("subagent entry integration with the real conversation panel", () => {
     expect(view.onNavigate).not.toHaveBeenCalled();
   });
 
-  it("opens and returns from an Agents sidebar using real child readiness and maximization", async () => {
+  it("opens an Agents entry in the standard child tab even if the sidebar omitted its shell", async () => {
     using _fixture = setup();
     const parent = prepareChild();
-    const onOpenThread = vi.fn();
+    state.shells = [parent];
+    const ref = threadRef("parent");
+    const store = useRightPanelStore.getState();
+    useRightPanelStore.setState({ byThreadKey: {} });
+    store.open(ref, "agents");
     await using screen = await render(
       <ThreadAgentsPanel
         environmentId={environmentId}
         threadId={parent.id}
         projection={parentProjection()}
         shell={parent}
-        onOpenThread={onOpenThread}
+        onOpenThread={vi.fn()}
       />,
       { container: sizedContainer() },
     );
-    const { container } = screen;
-    const roster = findElement(container, "[aria-busy]").lastElementChild as HTMLElement;
-    const open = () => findElement(roster, "button").click();
-    await act(open);
-    expect(roster.hidden).toBe(false);
-    expect(markdownBody(container)).toBe("Read label");
-    await finishLayout(container);
-    await expectReady(container);
-    expect(roster.hidden).toBe(true);
-    await act(() => findElement(container, '[aria-label="Back to agents"]').click());
-    expect(roster.hidden).toBe(false);
-    expect(container.querySelector("[data-subagent-conversation-panel]")).toBeNull();
-    await act(open);
-    await finishLayout(container);
-    await expectReady(container);
-    await act(() => findElement(container, '[aria-label="Open subagent conversation"]').click());
-    expect(onOpenThread).toHaveBeenCalledExactlyOnceWith(threadRef("child-1"));
+    const panel = () => selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, ref);
+    await act(() => findElement(screen.container, "button").click());
+    const childTab = `thread:${threadRef("child-1").threadId}`;
+    expect(panel().activeSurfaceId).toBe(childTab);
+    expect(panel().surfaces.map((surface) => surface.id)).toEqual(["agents", childTab]);
+    store.activateSurface(ref, "agents");
+    await act(() => findElement(screen.container, "button").click());
+    expect(panel().activeSurfaceId).toBe(childTab);
+    expect(panel().surfaces.map((surface) => surface.id)).toEqual(["agents", childTab]);
   });
 
-  it("launches the actual Agents surface, opens its real child panel, and closes back to the launcher", async () => {
+  it("keeps the Agents launcher available when returning from a child tab", async () => {
     using _fixture = setup();
     const parent = prepareChild();
     const ref = threadRef("parent");
@@ -1304,15 +1300,13 @@ describe("subagent entry integration with the real conversation panel", () => {
     expect(
       selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, ref).activeSurfaceId,
     ).toBe("agents");
-    const roster = findElement(container, "[aria-busy]").lastElementChild as HTMLElement;
+    const roster = findElement(container, "[aria-busy]");
     await act(() => findElement(roster, "button").click());
-    expect(markdownBody(container)).toBe("Read label");
-    expect(isReady(container)).toBe(false);
-    await finishLayout(container);
-    await expectReady(container);
-    expect(roster.hidden).toBe(true);
-    await act(() => findElement(container, 'button[aria-label="Close Agents"]').click());
+    const currentPanel = () =>
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, ref);
+    expect(currentPanel().activeSurfaceId).toBe("thread:child-1");
     expect(container.querySelector("[data-subagent-conversation-panel]")).toBeNull();
-    expect(container.textContent).toContain("Open a surface");
+    await act(() => useRightPanelStore.getState().activateSurface(ref, "agents"));
+    expect(container.textContent).toContain("Review child");
   });
 });

@@ -122,6 +122,18 @@ describe("chat math parsing", () => {
     },
   );
 
+  it.each([" ", "   ", "\t"])(
+    "does not consume EOF while looking for a TeX fence after whitespace %j",
+    (trailing) => {
+      const source = String.raw`\[unfinished` + "\n" + trailing;
+      expect(formulas(source)).toEqual([]);
+      expect(text(source)).toBe("[unfinished");
+      expect(formulas(String.raw`\[` + "\nx\n  " + String.raw`\]` + trailing)).toEqual([
+        ["display", "x"],
+      ]);
+    },
+  );
+
   it("keeps block syntax inside display blocks as TeX", () => {
     expect(formulas("\\[\nx\n- y\n# z\n\\]\nafter")).toEqual([["display", "x\n- y\n# z"]]);
     expect(formulas("> $$\n> x\n> $$")).toEqual([["display", "x"]]);

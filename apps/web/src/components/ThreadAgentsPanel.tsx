@@ -10,15 +10,16 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 import { msg, T, useGT, useMessages } from "gt-react";
-import { Bot, ChevronRight, ArrowLeft } from "lucide-react";
+import { ArrowLeft, Bot, ChevronRight } from "lucide-react";
 import { useState } from "react";
 
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useThreadShells } from "~/state/entities";
 import { useEnvironmentProviders } from "~/state/environments";
 import { cn } from "~/lib/utils";
-import { ScrollArea } from "~/components/ui/scroll-area";
 import { Button } from "~/components/ui/button";
+import { ScrollArea } from "~/components/ui/scroll-area";
+import { useRightPanelStore } from "../rightPanelStore";
 import { SubagentConversationPanel } from "./SubagentConversationPanel";
 import { resolveSubagentModelInfo, SubagentModelInfo } from "./SubagentModelInfo";
 
@@ -85,7 +86,7 @@ function SubagentRow({
   const title = subagentTitle(subagent, childThread);
   const statusLabel = messages(STATUS_LABELS[subagent.status]);
   const target =
-    subagent.childThreadId !== null && childThread !== undefined
+    subagent.childThreadId !== null && subagent.remoteChild === undefined
       ? scopeThreadRef(environmentId, subagent.childThreadId)
       : null;
   const modelInfo = resolveSubagentModelInfo({
@@ -175,8 +176,7 @@ export function ThreadAgentsPanel({
 }: ThreadAgentsPanelProps) {
   const gt = useGT();
   const [selection, setSelection] = useState<{
-    threadRef: ScopedThreadRef;
-    task?: OrchestrationV2PendingBackgroundTask;
+    task: OrchestrationV2PendingBackgroundTask;
     ready: boolean;
   } | null>(null);
   const shells = useThreadShells();
@@ -214,34 +214,16 @@ export function ThreadAgentsPanel({
     setSelection(null);
   }
 
-  const selectedThreadRef = selection?.threadRef;
+  const selectedTask = selection?.task;
   const onConversationReadyChange = (ready: boolean) => {
     setSelection((current) =>
-      current === null || current.threadRef !== selectedThreadRef || current.ready === ready
+      current === null || current.task !== selectedTask || current.ready === ready
         ? current
         : { ...current, ready },
     );
   };
-  const selectedTask = selection?.task;
-  const selectedChildShell =
-    selectedThreadRef === undefined || selectedTask !== undefined
-      ? null
-      : (childThreads.get(selectedThreadRef.threadId) ?? null);
-  let conversation = null;
-  if (selection !== null && selectedChildShell !== null) {
-    conversation = (
-      <SubagentConversationPanel
-        threadRef={selection.threadRef}
-        mode="sidebar"
-        title={selectedChildShell.title}
-        onBack={() => setSelection(null)}
-        onMaximize={() => onOpenThread(selection.threadRef)}
-        onOpenThread={onOpenThread}
-        onReadyChange={onConversationReadyChange}
-      />
-    );
-  } else if (selection !== null && selectedTask !== undefined) {
-    conversation = (
+  const conversation =
+    selectedTask === undefined ? null : (
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="flex shrink-0 items-center gap-2 border-b border-border/70 px-2 py-2">
           <Button
@@ -262,17 +244,15 @@ export function ThreadAgentsPanel({
           </div>
         </div>
         <SubagentConversationPanel
-          threadRef={selection.threadRef}
+          threadRef={currentThreadRef}
           mode="sidebar"
           title={gt("Parent conversation")}
-          onBack={() => setSelection(null)}
-          onMaximize={() => onOpenThread(selection.threadRef)}
+          onMaximize={() => onOpenThread(currentThreadRef)}
           onOpenThread={onOpenThread}
           onReadyChange={onConversationReadyChange}
         />
       </div>
     );
-  }
 
   const conversationReady = conversation !== null && selection?.ready === true;
   return (
@@ -282,7 +262,7 @@ export function ThreadAgentsPanel({
     >
       {conversation !== null ? (
         <div
-          key={selectedTask?.taskId ?? selectedThreadRef?.threadId}
+          key={selectedTask?.taskId}
           className={cn(
             "absolute inset-0 flex min-h-0 flex-col",
             !conversationReady && "invisible",
@@ -324,7 +304,11 @@ export function ThreadAgentsPanel({
                             ? undefined
                             : childThreads.get(subagent.childThreadId)
                         }
-                        onOpenThread={(target) => setSelection({ threadRef: target, ready: false })}
+                        onOpenThread={(target) =>
+                          useRightPanelStore
+                            .getState()
+                            .openThread(currentThreadRef, target.threadId)
+                        }
                       />
                     ))}
                   </div>
@@ -341,9 +325,7 @@ export function ThreadAgentsPanel({
                         key={task.taskId}
                         task={task}
                         modelInfo={backgroundModelInfo}
-                        onSelect={(task) =>
-                          setSelection({ threadRef: currentThreadRef, task, ready: false })
-                        }
+                        onSelect={(task) => setSelection({ task, ready: false })}
                       />
                     ))}
                   </div>
