@@ -23,6 +23,7 @@ import {
   DesktopBackendBootstrap,
   type DesktopBackendBootstrap as DesktopBackendBootstrapValue,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
+  PROVIDER_SESSION_CLOSE_TIMEOUT_MS,
   DesktopTelemetryControlMessage,
   type DesktopTelemetryControlMessage as DesktopTelemetryControlMessageValue,
   type DatabaseMigrationProgress,
@@ -47,12 +48,16 @@ const DEFAULT_BACKEND_READINESS_INTERVAL = Duration.millis(100);
 const DEFAULT_BACKEND_READINESS_REQUEST_TIMEOUT = Duration.seconds(1);
 // Match the service launcher's grace period so backends can stop provider sessions.
 const DEFAULT_BACKEND_TERMINATE_GRACE = Duration.seconds(5);
-// Allow SIGKILL and the spawner exit wait after the SIGTERM grace so quit cannot
-// orphan a backend whose shutdown hangs.
-export const BACKEND_QUIT_STOP_TIMEOUT = Duration.sum(
-  DEFAULT_BACKEND_TERMINATE_GRACE,
-  Duration.seconds(2),
+// Allow one provider close window plus time for restart capture and the SQLite exit receipts.
+const WINDOWS_BACKEND_EOF_GRACE = Duration.sum(
+  Duration.millis(PROVIDER_SESSION_CLOSE_TIMEOUT_MS),
+  Duration.seconds(5),
 );
+export const backendQuitStopTimeout = (platform: NodeJS.Platform) =>
+  Duration.sum(
+    platform === "win32" ? WINDOWS_BACKEND_EOF_GRACE : DEFAULT_BACKEND_TERMINATE_GRACE,
+    Duration.seconds(2),
+  );
 const DEFAULT_BACKEND_OUTPUT_DRAIN_TIMEOUT = Duration.seconds(5);
 const BACKEND_READINESS_PATH = "/.well-known/t3/environment";
 // Three restarts without readiness is about 2 s of backoff: past a blip, early enough to help.
@@ -545,7 +550,18 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
         Effect.andThen(handle.exitCode),
         Effect.when(handle.isRunning),
         Effect.interruptible,
-        Effect.timeoutOption(DEFAULT_BACKEND_TERMINATE_GRACE),
+        Effect.timeoutOption(WINDOWS_BACKEND_EOF_GRACE),
+        Effect.tap((exit) =>
+          Option.isNone(exit)
+            ? logBackendProcessWarning(
+                "backend did not exit after desktop closed stdin; terminating process",
+                {
+                  pid: Number(handle.pid),
+                  timeoutMs: Duration.toMillis(WINDOWS_BACKEND_EOF_GRACE),
+                },
+              )
+            : Effect.void,
+        ),
         Effect.ignore,
       ),
     );

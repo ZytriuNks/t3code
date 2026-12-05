@@ -2,6 +2,9 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
+// Supervisors need to allow this much time for the server to close a provider session.
+export const PROVIDER_SESSION_CLOSE_TIMEOUT_MS = 30_000;
+
 const TrimmedNonEmptyStringSchema = TrimmedNonEmptyString;
 
 const RuntimeTurnState = Schema.Literals(["completed", "failed", "interrupted", "cancelled"]);

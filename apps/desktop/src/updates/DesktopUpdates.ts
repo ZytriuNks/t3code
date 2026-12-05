@@ -953,7 +953,9 @@ export const make = Effect.gen(function* () {
               Effect.forEach(
                 instances,
                 (instance) =>
-                  instance.stop({ timeout: DesktopBackendManager.BACKEND_QUIT_STOP_TIMEOUT }),
+                  instance.stop({
+                    timeout: DesktopBackendManager.backendQuitStopTimeout(environment.platform),
+                  }),
                 { concurrency: "unbounded" },
               ),
               sshEnvironment.closeAllTunnels,

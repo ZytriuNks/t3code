@@ -11,7 +11,7 @@ import { msg } from "gt-i18n";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import { m } from "../i18n/messages.ts";
-import { BACKEND_QUIT_STOP_TIMEOUT } from "./DesktopBackendManager.ts";
+import { backendQuitStopTimeout } from "./DesktopBackendManager.ts";
 
 // The fields of the server's `server-runtime.json` that identify the owner of a T3 home.
 const HomeOwnerRuntimeState = Schema.Struct({
@@ -60,8 +60,6 @@ const isHomeOwnershipLocked = Effect.fn("DesktopHomeOwner.isHomeOwnershipLocked"
   });
 });
 
-// A quitting app's backend holds the lock until it exits, which can outlast the relaunch of an update.
-const HOME_OWNERSHIP_RELEASE_GRACE = Duration.sum(BACKEND_QUIT_STOP_TIMEOUT, Duration.seconds(3));
 const HOME_OWNERSHIP_RELEASE_POLL_INTERVAL = Duration.millis(250);
 
 /** Whether the ownership lock is free, or frees within the grace a shutting-down server needs. */
@@ -72,10 +70,17 @@ export const awaitHomeOwnershipRelease = Effect.fn("DesktopHomeOwner.awaitHomeOw
     }
     return true;
   },
-  Effect.timeoutOrElse({
-    duration: HOME_OWNERSHIP_RELEASE_GRACE,
-    orElse: () => Effect.succeed(false),
-  }),
+  (wait) =>
+    Effect.gen(function* () {
+      // A quitting backend holds the lock until it exits, which can outlast the relaunch of an update.
+      const { platform } = yield* DesktopEnvironment.DesktopEnvironment;
+      return yield* wait.pipe(
+        Effect.timeoutOrElse({
+          duration: Duration.sum(backendQuitStopTimeout(platform), Duration.seconds(3)),
+          orElse: () => Effect.succeed(false),
+        }),
+      );
+    }),
 );
 
 /** The live server recorded as owning the desktop's T3 home. Only call once the ownership lock is known held: a live PID alone may be reused. */

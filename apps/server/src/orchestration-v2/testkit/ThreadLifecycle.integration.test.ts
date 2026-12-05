@@ -917,8 +917,16 @@ it.effect.each([
           ),
         );
         if (restartedScenario) {
-          if (scenario.restart === "shutdown") yield* sessions.shutdown;
-          else yield* sessions.release({ providerSessionId, reason: "idle_timeout" });
+          if (scenario.restart === "shutdown") {
+            yield* Ref.set(pauseClose, true);
+            const shutdown = yield* sessions.shutdown.pipe(Effect.forkScoped);
+            yield* Deferred.await(closeEntered);
+            yield* TestClock.adjust(Duration.seconds(29));
+            yield* Deferred.succeed(closeRelease, undefined);
+            yield* Fiber.join(shutdown);
+          } else {
+            yield* sessions.release({ providerSessionId, reason: "idle_timeout" });
+          }
           assert.isTrue(yield* pi.childExited);
           assert.isTrue(yield* fs.exists(sessionFile));
         }

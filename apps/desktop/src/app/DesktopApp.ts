@@ -165,11 +165,10 @@ const stopAllPoolInstances = Effect.fn("desktop.app.stopAllPoolInstances")(
   function* (): Effect.fn.Return<void, never, DesktopBackendPool.DesktopBackendPool> {
     const pool = yield* DesktopBackendPool.DesktopBackendPool;
     const instances = yield* pool.list;
-    yield* Effect.forEach(
-      instances,
-      (instance) => instance.stop({ timeout: DesktopBackendManager.BACKEND_QUIT_STOP_TIMEOUT }),
-      { concurrency: "unbounded" },
-    );
+    const timeout = DesktopBackendManager.backendQuitStopTimeout(yield* HostProcess.Platform);
+    yield* Effect.forEach(instances, (instance) => instance.stop({ timeout }), {
+      concurrency: "unbounded",
+    });
   },
 );
 

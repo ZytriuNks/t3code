@@ -429,7 +429,7 @@ describe("DesktopBackendManager", () => {
     }),
   );
 
-  it.effect.each(["responsive", "unresponsive"] as const)(
+  it.effect.each(["responsive", "slow", "unresponsive"] as const)(
     "requests a clean Windows backend exit and bounds the wait: %s",
     (backend) =>
       Effect.gen(function* () {
@@ -478,9 +478,14 @@ describe("DesktopBackendManager", () => {
         yield* Deferred.await(ready);
         const stopping = yield* instance.stop().pipe(Effect.forkChild);
         yield* Deferred.await(stopRequested);
-        if (backend === "unresponsive") yield* TestClock.adjust(Duration.seconds(5));
+        if (backend === "slow") {
+          // The server can spend 30 seconds closing provider scopes before it records the exits.
+          yield* TestClock.adjust(Duration.seconds(31));
+          yield* Deferred.succeed(exit, ChildProcessSpawner.ExitCode(0));
+        }
+        if (backend === "unresponsive") yield* TestClock.adjust(Duration.seconds(35));
         yield* Fiber.join(stopping);
-        assert.equal(exitedBeforeTeardown, backend === "responsive");
+        assert.equal(exitedBeforeTeardown, backend !== "unresponsive");
       }),
   );
 
@@ -1053,6 +1058,8 @@ describe("DesktopBackendManager", () => {
   it.effect("the quit stop keeps waiting for a backend that outlasts its deadline", () =>
     Effect.gen(function* () {
       const spawned = yield* Deferred.make<void>();
+      const timeout = DesktopBackendManager.backendQuitStopTimeout("win32");
+      const pastQuitDeadline = Duration.sum(timeout, Duration.seconds(2));
       const teardownStarted = yield* Deferred.make<void>();
       const teardownFinished = yield* Deferred.make<void>();
       const instance = yield* makeTestInstance({
@@ -1065,7 +1072,7 @@ describe("DesktopBackendManager", () => {
               yield* Scope.addFinalizer(
                 scope,
                 Deferred.succeed(teardownStarted, undefined).pipe(
-                  Effect.andThen(Effect.sleep(Duration.seconds(10))),
+                  Effect.andThen(Effect.sleep(Duration.sum(pastQuitDeadline, Duration.seconds(1)))),
                   Effect.andThen(Deferred.succeed(teardownFinished, undefined)),
                   Effect.asVoid,
                 ),
@@ -1086,12 +1093,12 @@ describe("DesktopBackendManager", () => {
       // App quit and the updater stop every backend with this deadline.
       const quitDone = yield* Deferred.make<void>();
       const quitFiber = yield* instance
-        .stop({ timeout: DesktopBackendManager.BACKEND_QUIT_STOP_TIMEOUT })
+        .stop({ timeout })
         .pipe(Effect.andThen(Deferred.succeed(quitDone, undefined)), Effect.forkChild);
 
       yield* Deferred.await(teardownStarted);
       // Past the quit deadline, quit must still wait for the backend to exit.
-      yield* TestClock.adjust(Duration.seconds(9));
+      yield* TestClock.adjust(pastQuitDeadline);
       assert.isFalse(yield* Deferred.isDone(quitDone));
 
       yield* TestClock.adjust(Duration.seconds(1));
