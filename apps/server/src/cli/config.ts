@@ -531,6 +531,9 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     ...(shellEnvironmentPrepared === undefined ? {} : { shellEnvironmentPrepared }),
     desktopTelemetryFd,
     desktopTelemetryControlFd,
+    ...(bootstrapFd !== 0 && bootstrap?.shutdownOnStdinEnd === true
+      ? { shutdownOnStdinEnd: true }
+      : {}),
     ...(desktopAppUpdate === undefined ? {} : { desktopAppUpdate }),
     desktopBrowserFd,
     desktopBrowserControlFd,

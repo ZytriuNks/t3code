@@ -429,6 +429,61 @@ describe("DesktopBackendManager", () => {
     }),
   );
 
+  it.effect.each(["responsive", "unresponsive"] as const)(
+    "requests a clean Windows backend exit and bounds the wait: %s",
+    (backend) =>
+      Effect.gen(function* () {
+        const ready = yield* Deferred.make<void>();
+        const stopRequested = yield* Deferred.make<void>();
+        const exit = yield* Deferred.make<ChildProcessSpawner.ExitCode>();
+        let exitedBeforeTeardown = false;
+        const instance = yield* makeTestInstance({
+          config: {
+            ...baseConfig,
+            bootstrap: { ...baseConfig.bootstrap, shutdownOnStdinEnd: true },
+          },
+          onReady: Deferred.succeed(ready, undefined).pipe(Effect.asVoid),
+          spawnerLayer: Layer.succeed(
+            ChildProcessSpawner.ChildProcessSpawner,
+            ChildProcessSpawner.make(
+              Effect.fnUntraced(function* (command) {
+                yield* Effect.addFinalizer(() =>
+                  Effect.gen(function* () {
+                    exitedBeforeTeardown = yield* Deferred.isDone(exit);
+                    yield* Deferred.succeed(exit, ChildProcessSpawner.ExitCode(1));
+                  }),
+                );
+                return ChildProcessSpawner.makeHandle({
+                  ...makeProcess({ exitCode: Deferred.await(exit) }),
+                  isRunning: Deferred.isDone(exit).pipe(Effect.map((done) => !done)),
+                  stdin:
+                    ChildProcess.isStandardCommand(command) && command.options.stdin === "pipe"
+                      ? Sink.fromEffect(
+                          Deferred.succeed(stopRequested, undefined).pipe(
+                            Effect.andThen(
+                              backend === "responsive"
+                                ? Deferred.succeed(exit, ChildProcessSpawner.ExitCode(0))
+                                : Effect.void,
+                            ),
+                            Effect.asVoid,
+                          ),
+                        )
+                      : Sink.drain,
+                });
+              }),
+            ),
+          ),
+        });
+        yield* instance.start;
+        yield* Deferred.await(ready);
+        const stopping = yield* instance.stop().pipe(Effect.forkChild);
+        yield* Deferred.await(stopRequested);
+        if (backend === "unresponsive") yield* TestClock.adjust(Duration.seconds(5));
+        yield* Fiber.join(stopping);
+        assert.equal(exitedBeforeTeardown, backend === "responsive");
+      }),
+  );
+
   it.effect("delivers fd3 bootstrap while ownership recording is pending", () =>
     Effect.gen(function* () {
       const recording = yield* Deferred.make<void>();

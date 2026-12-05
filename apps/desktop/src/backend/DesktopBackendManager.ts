@@ -505,11 +505,19 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
       additionalFds[`fd${options.bootstrap.desktopBrowserControlFd}`] = { type: "output" };
     }
   }
+  // Windows cannot deliver a catchable SIGTERM. EOF gives this backend time to release Pi.
+  const shutdownOnStdinEnd =
+    options.bootstrapDelivery === "fd3" && options.bootstrap.shutdownOnStdinEnd === true;
   const command = ChildProcess.make(options.executablePath, options.args, {
     cwd: options.cwd,
     env: options.env,
     extendEnv: options.extendEnv,
-    stdin: options.bootstrapDelivery === "stdin" ? bootstrapStream : "ignore",
+    stdin:
+      options.bootstrapDelivery === "stdin"
+        ? bootstrapStream
+        : shutdownOnStdinEnd
+          ? "pipe"
+          : "ignore",
     stdout: options.captureOutput ? "pipe" : "inherit",
     stderr: options.captureOutput ? "pipe" : "inherit",
     killSignal: "SIGTERM",
@@ -530,6 +538,18 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
         }),
     ),
   );
+  if (shutdownOnStdinEnd) {
+    yield* Effect.addFinalizer(() =>
+      Stream.empty.pipe(
+        Stream.run(handle.stdin),
+        Effect.andThen(handle.exitCode),
+        Effect.when(handle.isRunning),
+        Effect.interruptible,
+        Effect.timeoutOption(DEFAULT_BACKEND_TERMINATE_GRACE),
+        Effect.ignore,
+      ),
+    );
+  }
   // The child has a deadline for reading fd 3. Keep recovery bookkeeping off its startup path.
   const tracking = options.trackProcess
     ? yield* options.trackProcess(handle.pid).pipe(Effect.forkScoped)

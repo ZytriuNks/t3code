@@ -3,6 +3,8 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Stdio from "effect/Stdio";
+import * as Stream from "effect/Stream";
 import { Command, GlobalFlag } from "effect/cli";
 import * as CliError from "effect/cli/CliError";
 
@@ -42,6 +44,13 @@ const runServerCommand = Effect.fnUntraced(function* (
     ),
   );
   if (config.mode !== "desktop" || config.desktopBootstrapToken === undefined) return yield* run;
+  if (config.shutdownOnStdinEnd) {
+    const stdio = yield* Stdio.Stdio;
+    return yield* Effect.raceFirst(
+      run,
+      stdio.stdin.pipe(Stream.runDrain, Effect.andThen(Effect.interrupt)),
+    );
+  }
   return yield* stopOnLauncherLoss(run);
 });
 

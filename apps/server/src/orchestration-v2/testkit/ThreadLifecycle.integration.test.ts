@@ -652,7 +652,14 @@ it.effect.each([
     lazy: true,
     detach: false,
     resume: false,
-    restart: true,
+    restart: "idle" as const,
+  },
+  {
+    name: "parent after desktop backend shutdown and restart",
+    lazy: true,
+    detach: false,
+    resume: false,
+    restart: "shutdown" as const,
   },
   {
     name: "lazy concurrent client close",
@@ -678,7 +685,8 @@ it.effect.each([
       assert.equal(yield* fs.exists(sessionFile), !scenario.lazy);
       const threadId = ThreadId.make(`fix06:${scenario.name}`);
       const restartedScenario = "restart" in scenario;
-      const deleteRoot = restartedScenario ? ThreadId.make(`${threadId}:parent`) : threadId;
+      const delegatedChild = restartedScenario && scenario.restart === "idle";
+      const deleteRoot = delegatedChild ? ThreadId.make(`${threadId}:parent`) : threadId;
       const database = restartedScenario
         ? SqlitePersistence.layerFromPath(path.join(root, "statev2.sqlite"))
         : SqlitePersistence.layerMemory;
@@ -738,7 +746,7 @@ it.effect.each([
           },
         });
         yield* create(threadId, selection);
-        if (restartedScenario) {
+        if (delegatedChild) {
           yield* create(deleteRoot);
           const sink = yield* EventSink.EventSinkV2;
           yield* sink.write({
@@ -909,7 +917,8 @@ it.effect.each([
           ),
         );
         if (restartedScenario) {
-          yield* sessions.release({ providerSessionId, reason: "idle_timeout" });
+          if (scenario.restart === "shutdown") yield* sessions.shutdown;
+          else yield* sessions.release({ providerSessionId, reason: "idle_timeout" });
           assert.isTrue(yield* pi.childExited);
           assert.isTrue(yield* fs.exists(sessionFile));
         }
