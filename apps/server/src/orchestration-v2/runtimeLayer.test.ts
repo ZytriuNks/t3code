@@ -1397,7 +1397,8 @@ it.layer(layerProjectDeletionTest)("project deletion during thread commands", (i
         const projects = yield* ProjectService.ProjectService;
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const eventSink = yield* EventSink.EventSinkV2;
-        const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+        const executor = yield* ThreadCommandExecutor.ThreadRootCommandExecutor;
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
         const resources = yield* ThreadLifecycleResources.ThreadLifecycleResources;
@@ -1453,15 +1454,13 @@ it.layer(layerProjectDeletionTest)("project deletion during thread commands", (i
                 )
               : commitCommand(input),
           );
-        const observeLock: ThreadCommandExecutor.ThreadCommandExecutor["Service"]["withLock"] = (
-          key,
-          effect,
-        ) => {
-          if (key !== sideChatId || ++sideChatLockRequests !== 2) return withLock(key, effect);
-          return Deferred.succeed(deletionQueued, undefined).pipe(
-            Effect.andThen(withLock(key, effect)),
-          );
-        };
+        const observeLock: ThreadCommandExecutor.ThreadRootCommandExecutor["Service"]["withLock"] =
+          (key, effect) => {
+            if (key !== sideChatId || ++sideChatLockRequests !== 2) return withLock(key, effect);
+            return Deferred.succeed(deletionQueued, undefined).pipe(
+              Effect.andThen(withLock(key, effect)),
+            );
+          };
         const lockSpy = vi.spyOn(executor, "withLock").mockImplementation(observeLock);
         yield* Effect.gen(function* () {
           const updateFiber = yield* orchestrator
@@ -1495,7 +1494,13 @@ it.layer(layerProjectDeletionTest)("project deletion during thread commands", (i
           );
           yield* Deferred.succeed(releaseUpdate, undefined);
           yield* Fiber.join(updateFiber);
-          yield* Fiber.join(deleteFiber);
+          const deletion = yield* Fiber.join(deleteFiber);
+          const cleanup = yield* outbox.listLifecycleCleanup([parentId, sideChatId]);
+          assert.isTrue(cleanup.some((effect) => effect.threadId === sideChatId));
+          assert.deepEqual(deletion.lifecycle?.cleanup, {
+            pendingCount: cleanup.length,
+            failedCount: 0,
+          });
           const sideChat = yield* orchestrator.getThreadProjection(sideChatId);
           assert.isNotNull(sideChat.thread.deletedAt);
           assert.equal(sideChat.thread.title, "Updated before deletion");

@@ -10268,9 +10268,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         },
       });
     }
+    const newPiSideChatFork =
+      adapter.driver === "pi" &&
+      projection.thread.lineage.relationshipToParent === "fork" &&
+      projection.thread.lineage.sideChat === true &&
+      targetProviderThread === undefined &&
+      canResolveForkNatively &&
+      sourceProviderThread !== undefined;
     yield* emitEvent({
       type: "provider-thread.updated",
-      ...preNativeBindingSource(providerThread),
+      ...(newPiSideChatFork
+        ? {
+            nativeBindingSource: {
+              version: 1 as const,
+              kind: "pre_native_pending" as const,
+              sideChatFork: true as const,
+            },
+          }
+        : preNativeBindingSource(providerThread)),
       threadId: command.threadId,
       providerInstanceId: modelSelection.instanceId,
       occurredAt: now,
@@ -17246,14 +17261,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           }
         }
         // The dispatch wrapper holds each cascaded thread's lock, so none can commit after this plan.
+        // Each cascade keeps its own lifecycle root and shares the accepted deletion receipt.
         const plans = [
           yield* planDeletion(command),
           ...(yield* Effect.forEach(cascadeIds, (threadId) =>
-            planDeletion({
-              ...command,
-              commandId: CommandId.make(`${command.commandId}:cascade:${threadId}`),
-              threadId,
-            }),
+            planDeletion({ ...command, threadId }),
           )),
         ];
         return {

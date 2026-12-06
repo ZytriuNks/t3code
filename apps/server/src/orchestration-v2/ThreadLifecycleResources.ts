@@ -188,9 +188,51 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  const listCleanup = Effect.fn("ThreadLifecycleResources.listCleanup")(function* (
+    commandId: CommandId,
+  ) {
+    const effects = yield* outbox.listByCommandId(commandId);
+    // Older deletions used separate cascade command IDs. The parent command's committed
+    // events identify the exact cascade and its members even when the command is replayed.
+    const cascades = yield* sql<{ readonly id: string; readonly status: string }>`
+      WITH deleted(thread_id, operation_root_id, cleanup_command_id, project_id, lineage) AS (
+        SELECT stream_id,
+          json_extract(metadata_json, '$.deletionRecord.operationRootThreadId'),
+          json_extract(metadata_json, '$.deletionRecord.commandId'),
+          json_extract(payload_json, '$.projectId'),
+          json_extract(payload_json, '$.lineage')
+        FROM orchestration_events
+        WHERE command_id = ${commandId} AND event_type = 'thread.deleted'
+          AND aggregate_kind = 'thread' AND application_event_version = 2
+          AND json_extract(metadata_json, '$.deletionRecord.threadId') = stream_id
+      )
+      SELECT DISTINCT cleanup.effect_id AS id, cleanup.status
+      FROM deleted parent
+      JOIN deleted side ON side.operation_root_id = parent.thread_id
+        AND side.project_id = parent.project_id
+        AND json_extract(side.lineage, '$.parentThreadId') = parent.thread_id
+        AND json_extract(side.lineage, '$.relationshipToParent') = 'fork'
+        AND json_extract(side.lineage, '$.sideChat') = 1
+        AND side.cleanup_command_id = (${commandId} || ':cascade:' || side.thread_id)
+      JOIN deleted member ON member.operation_root_id = side.operation_root_id
+        AND member.cleanup_command_id = side.cleanup_command_id
+        AND member.project_id = side.project_id
+      JOIN orchestration_v2_effect_outbox cleanup ON cleanup.command_id = side.cleanup_command_id
+        AND cleanup.thread_id = member.thread_id
+      WHERE parent.thread_id = parent.operation_root_id AND parent.cleanup_command_id = ${commandId}
+        AND (
+          (json_extract(cleanup.payload_json, '$.lifecycle.rootThreadId') = side.thread_id
+            AND json_extract(cleanup.payload_json, '$.lifecycle.commandId') = side.cleanup_command_id)
+          OR (cleanup.effect_type = 'thread-content.purge' AND cleanup.effect_id =
+            ('effect:' || side.cleanup_command_id || ':' || member.thread_id || ':thread-content.purge'))
+        )
+    `;
+    return [...effects, ...cascades];
+  });
+
   const getCleanupStatus = Effect.fn("ThreadLifecycleResources.getCleanupStatus")(
     function* (commandId: CommandId) {
-      const effects = yield* outbox.listByCommandId(commandId);
+      const effects = yield* listCleanup(commandId);
       return {
         pendingCount: effects.filter(
           (effect) => effect.status === "pending" || effect.status === "running",
@@ -206,7 +248,7 @@ const make = Effect.gen(function* () {
   );
   const awaitCleanup = Effect.fn("ThreadLifecycleResources.awaitCleanup")(
     function* (commandId: CommandId) {
-      const effects = yield* outbox.listByCommandId(commandId);
+      const effects = yield* listCleanup(commandId);
       yield* Effect.forEach(effects, (effect) => outbox.awaitSettled(effect.id), { discard: true });
       return yield* getCleanupStatus(commandId);
     },

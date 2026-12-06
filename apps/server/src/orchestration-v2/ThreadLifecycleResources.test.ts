@@ -37,6 +37,7 @@ import * as ResourceCleanupService from "./ResourceCleanupService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EffectWorker from "./EffectWorker.ts";
+import * as EventStore from "./EventStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as Resources from "./ThreadLifecycleResources.ts";
 
@@ -46,9 +47,12 @@ const commandId = CommandId.make("task6:archive");
 const now = DateTime.makeUnsafe("2026-10-26T00:00:00Z");
 const provider = ProviderInstanceId.make("codex");
 const database = Layer.merge(SqlitePersistence.layerMemory, NodeCrypto.layerDigest);
-const layerTest = Layer.mergeAll(Resources.layer, ProjectionStore.layer, EffectOutbox.layer).pipe(
-  Layer.provide(database),
-);
+const layerTest = Layer.mergeAll(
+  Resources.layer,
+  ProjectionStore.layer,
+  EffectOutbox.layer,
+  EventStore.layer,
+).pipe(Layer.provide(database));
 
 const seed = Effect.fn("test.seedResourceThread")(function* (
   id: ThreadId,
@@ -87,6 +91,24 @@ const seed = Effect.fn("test.seedResourceThread")(function* (
     payload: thread,
   });
   return thread;
+});
+
+const deletionEvent = (thread: OrchestrationV2AppThread, root: ThreadId) => ({
+  id: EventId.make(`delete:${thread.id}`),
+  type: "thread.deleted" as const,
+  threadId: thread.id,
+  occurredAt: now,
+  payload: { ...thread, deletedAt: now },
+  deletionRecord: {
+    threadId: thread.id,
+    projectId: thread.projectId,
+    parentThreadId: thread.lineage.parentThreadId,
+    operationRootThreadId: root,
+    deletedAt: DateTime.formatIso(now),
+    commandId,
+    scope: "t3_only" as const,
+    sessions: [],
+  },
 });
 
 const enqueue = Effect.fn("test.enqueueLifecycleCleanup")(function* () {
@@ -154,6 +176,62 @@ it.effect("waits for deletion cleanup to settle before reporting its final failu
       error: "fixture cleanup failure",
     });
     assert.deepEqual(yield* Fiber.join(result), { pendingCount: 0, failedCount: 1 });
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("reports a persisted cascade's final failure only for its own parent command", () =>
+  Effect.gen(function* () {
+    const root = deletionEvent(yield* seed(R), R);
+    const side = deletionEvent(
+      yield* seed(F, {
+        lineage: {
+          parentThreadId: R,
+          relationshipToParent: "fork",
+          rootThreadId: R,
+          sideChat: true,
+        },
+      }),
+      R,
+    );
+    const cascadeId = CommandId.make(`${commandId}:cascade:${F}`);
+    const events = yield* EventStore.EventStoreV2;
+    yield* events.append({
+      commandId,
+      events: [root, { ...side, deletionRecord: { ...side.deletionRecord, commandId: cascadeId } }],
+    });
+    const outbox = yield* EffectOutbox.EffectOutboxV2;
+    const resources = yield* Resources.ThreadLifecycleResources;
+    yield* outbox.enqueue([
+      {
+        id: "task6:legacy-side",
+        threadId: F,
+        commandId: cascadeId,
+        request: {
+          type: "terminal.cleanup",
+          lifecycle: { commandId: cascadeId, rootThreadId: F, revision: 1 },
+        },
+      },
+      {
+        id: "task6:unrelated-command-collision",
+        threadId: R,
+        commandId: cascadeId,
+        request: {
+          type: "terminal.cleanup",
+          lifecycle: { commandId: cascadeId, rootThreadId: R, revision: 1 },
+        },
+      },
+    ]);
+    assert.deepEqual(yield* resources.getCleanupStatus(commandId), {
+      pendingCount: 1,
+      failedCount: 0,
+    });
+    const waiting = yield* resources.awaitCleanup(commandId).pipe(Effect.forkChild);
+    yield* outbox.cancelUnsettled({
+      threadId: F,
+      effectTypes: ["terminal.cleanup"],
+      reason: "fixture terminal failure",
+    });
+    assert.deepEqual(yield* Fiber.join(waiting), { pendingCount: 0, failedCount: 1 });
   }).pipe(Effect.provide(layerTest)),
 );
 

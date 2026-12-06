@@ -382,6 +382,7 @@ const makePiProviderInstance = (input: {
 const makeRealPiProviderInstance = Effect.fn("test.makeRealPiProviderInstance")(function* (input: {
   readonly base: ProviderInstance;
   readonly sessionFile: string;
+  readonly forkSessionFile?: string;
   readonly pauseClose: Ref.Ref<boolean>;
   readonly closeEntered: Deferred.Deferred<void>;
   readonly closeRelease: Deferred.Deferred<void>;
@@ -390,6 +391,7 @@ const makeRealPiProviderInstance = Effect.fn("test.makeRealPiProviderInstance")(
 }) {
   const requests: Array<Record<string, unknown>> = [];
   const deleteCalls: Array<ProviderAdapter.ProviderAdapterV2DeleteNativeThreadInput> = [];
+  const children: Array<Deferred.Deferred<ChildProcessSpawner.ExitCode>> = [];
   let piExit: Deferred.Deferred<ChildProcessSpawner.ExitCode> | null = null;
   const spawner = ChildProcessSpawner.make((command) =>
     Effect.gen(function* () {
@@ -399,7 +401,9 @@ const makeRealPiProviderInstance = Effect.fn("test.makeRealPiProviderInstance")(
           yield* Deferred.succeed(input.closeEntered, undefined);
           yield* Deferred.await(input.closeRelease);
         }
-        if (piExit !== null) yield* Deferred.succeed(piExit, ChildProcessSpawner.ExitCode(0));
+        // A short-lived fork process exits before its owning session is retired.
+        const child = children.pop();
+        if (child !== undefined) yield* Deferred.succeed(child, ChildProcessSpawner.ExitCode(0));
         return ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(999_999_998),
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
@@ -417,7 +421,19 @@ const makeRealPiProviderInstance = Effect.fn("test.makeRealPiProviderInstance")(
       }
       const stdout = yield* Queue.unbounded<Uint8Array, Cause.Done>();
       const exited = yield* Deferred.make<ChildProcessSpawner.ExitCode>();
+      children.push(exited);
       piExit = exited;
+      let sessionFile = input.sessionFile;
+      if (ChildProcess.isStandardCommand(command)) {
+        const fork = command.args.indexOf("--fork");
+        if (fork !== -1) {
+          if (input.forkSessionFile === undefined) return yield* Effect.die("Unexpected Pi fork");
+          sessionFile = input.forkSessionFile;
+        }
+        const session = command.args.indexOf("--session");
+        const existingFile = session === -1 ? undefined : command.args[session + 1];
+        if (typeof existingFile === "string") sessionFile = existingFile;
+      }
       let buffer = "";
       return ChildProcessSpawner.makeHandle({
         // The transport probes the pid before issuing the Windows tree
@@ -451,10 +467,13 @@ const makeRealPiProviderInstance = Effect.fn("test.makeRealPiProviderInstance")(
                 ].includes(String(type))
               )
                 return yield* Effect.die(`Unexpected Pi RPC command: ${String(type)}`);
+              if (type === "switch_session" && typeof record["sessionPath"] === "string") {
+                sessionFile = record["sessionPath"];
+              }
               const data =
                 type === "get_state"
                   ? {
-                      sessionFile: input.sessionFile,
+                      sessionFile,
                       isStreaming: false,
                       model: { provider: "test", id: "model" },
                       thinkingLevel: "off",
@@ -511,7 +530,12 @@ const makeRealPiProviderInstance = Effect.fn("test.makeRealPiProviderInstance")(
     enabled: true,
     displayName: undefined,
     environment: [],
-    config: { enabled: true, binaryPath: "pi", launchArgs: "", customModels: [] },
+    config: {
+      enabled: true,
+      binaryPath: "pi-lifecycle-fixture.exe",
+      launchArgs: "",
+      customModels: [],
+    },
   }).pipe(
     Effect.provide(
       Layer.mergeAll(
@@ -1109,6 +1133,214 @@ it.effect.each([
       ),
     ),
   ),
+);
+
+it.effect.each(["unique", "legacy unknown"] as const)(
+  "cleans up a Pi side chat after parent deletion with %s native history",
+  (history) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(DateTime.toEpochMillis(now));
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-pi-side-chat-" });
+        const parentFile = path.join(root, "parent.jsonl");
+        const sideFile = path.join(root, "side.jsonl");
+        const siblingFile = path.join(root, "sibling.jsonl");
+        for (const file of [parentFile, sideFile, siblingFile]) {
+          yield* fs.writeFileString(file, `${JSON.stringify({ type: "session", cwd: root })}\n`);
+        }
+        const parentId = ThreadId.make("task8:pi-side-parent");
+        const sideId = ThreadId.make("task8:pi-side-child");
+        const independentId = ThreadId.make("task8:pi-independent-fork");
+        const deleteId = CommandId.make("task8:pi-side-parent-delete");
+        const pi = yield* makeRealPiProviderInstance({
+          base: makeProvider().instance,
+          sessionFile: parentFile,
+          forkSessionFile: sideFile,
+          pauseClose: yield* Ref.make(false),
+          closeEntered: yield* Deferred.make<void>(),
+          closeRelease: yield* Deferred.make<void>(),
+          closeCompleted: yield* Deferred.make<void>(),
+        });
+        const database = SqlitePersistence.layerFromPath(path.join(root, "statev2.sqlite"));
+        const runtime = makeRuntime(database, makeProvider([pi.instance]));
+        yield* Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+          const store = yield* ProjectionStore.ProjectionStoreV2;
+          const projects = yield* ProjectStore.ProjectStoreV2;
+          yield* projects.apply({
+            sequence: 0,
+            eventId: EventId.make("task8:pi-side-project"),
+            aggregateKind: "project",
+            aggregateId: projectId,
+            occurredAt: DateTime.formatIso(now),
+            commandId: null,
+            causationEventId: null,
+            correlationId: null,
+            metadata: {},
+            type: "project.created",
+            payload: {
+              projectId,
+              title: "Pi side chat fixture",
+              workspaceRoot: root,
+              defaultModelSelection: null,
+              scripts: [],
+              createdAt: DateTime.formatIso(now),
+              updatedAt: DateTime.formatIso(now),
+            },
+          });
+          const prompt = Effect.fnUntraced(function* (
+            threadId: ThreadId,
+            selectedModel?: typeof modelSelection,
+          ) {
+            const run = yield* orchestrator
+              .streamStoredEventsFrom({ threadId, eventType: "run.updated" })
+              .pipe(
+                Stream.filter(
+                  (stored) =>
+                    stored.event.type === "run.updated" &&
+                    ["completed", "failed", "waiting"].includes(stored.event.payload.status),
+                ),
+                Stream.take(1),
+                Stream.runCollect,
+                Effect.forkScoped,
+              );
+            yield* orchestrator.dispatch({
+              type: "message.dispatch",
+              commandId: CommandId.make(`${threadId}:first-message`),
+              threadId,
+              messageId: MessageId.make(`${threadId}:first-message`),
+              text: "First message",
+              attachments: [],
+              ...(selectedModel === undefined ? {} : { modelSelection: selectedModel }),
+              dispatchMode: { type: "start_immediately" },
+              createdBy: "user",
+              creationSource: "web",
+            });
+            yield* worker.drain();
+            const [terminal] = yield* Fiber.join(run);
+            assert.nestedPropertyVal(terminal, "event.payload.status", "completed");
+            yield* worker.drain();
+            return (yield* store.getThreadRecords(threadId, ["providerThreads"]))
+              .providerThreads[0]!;
+          });
+          yield* create(parentId, { instanceId: pi.instance.instanceId, model: "default" });
+          const parent = yield* prompt(parentId);
+          assert.equal(parent.nativeThreadRef?.nativeId, parentFile);
+          const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
+          yield* sessions.release({
+            providerSessionId: parent.providerSessionId!,
+            reason: "idle_timeout",
+          });
+          for (const [threadId, sideChat] of [
+            [sideId, true],
+            [independentId, false],
+          ] as const) {
+            yield* orchestrator.dispatch({
+              type: "thread.fork",
+              commandId: CommandId.make(`${threadId}:fork`),
+              sourceThreadId: parentId,
+              targetThreadId: threadId,
+              sourcePoint: { type: "latest_stable" },
+              sideChat,
+              createdBy: "user",
+              creationSource: "web",
+            });
+          }
+          yield* prompt(independentId, modelSelection);
+          const side = yield* prompt(sideId);
+          assert.equal(side.forkedFrom?.providerThreadId, parent.id);
+          assert.equal(side.nativeThreadRef?.nativeId, sideFile);
+          if (history === "legacy unknown") {
+            const sink = yield* EventSink.EventSinkV2;
+            yield* sink.write({
+              events: [
+                {
+                  id: EventId.make("task8:pi-side-legacy-unknown"),
+                  type: "provider-thread.updated",
+                  threadId: sideId,
+                  occurredAt: now,
+                  payload: {
+                    ...side,
+                    nativeThreadRef: null,
+                    nativeConversationHeadRef: null,
+                    nativeStorage: { type: "unresolved", reason: "legacy_missing_locator" },
+                  },
+                },
+                {
+                  id: EventId.make("task8:pi-side-legacy-resolved"),
+                  type: "provider-thread.updated",
+                  threadId: sideId,
+                  occurredAt: now,
+                  payload: side,
+                },
+              ],
+            });
+          }
+          yield* sessions.release({
+            providerSessionId: side.providerSessionId!,
+            reason: "idle_timeout",
+          });
+          assert.isTrue(yield* pi.childExited);
+        }).pipe(Effect.provide(Layer.fresh(runtime)));
+        yield* Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+          const store = yield* ProjectionStore.ProjectionStoreV2;
+          const resources = yield* ThreadLifecycleResources.ThreadLifecycleResources;
+          const replay = yield* ProjectionReplay.ProjectionReplay;
+          assert.isTrue((yield* replay.rebuild).valid);
+          const command = {
+            type: "thread.delete",
+            commandId: deleteId,
+            threadId: parentId,
+          } as const;
+          const deletion = yield* orchestrator.dispatch(command);
+          assert.sameMembers(
+            [...(deletion.lifecycle?.affectedThreadIds ?? [])],
+            [parentId, sideId],
+          );
+          assert.isNotNull((yield* store.getThread(sideId)).deletedAt);
+          assert.isNull((yield* store.getThread(independentId)).deletedAt);
+          yield* worker.drain();
+          if (history === "legacy unknown") {
+            for (let attempt = 0; attempt < 4; attempt += 1) {
+              yield* TestClock.adjust(Duration.seconds(60));
+              yield* worker.drain();
+            }
+          }
+          const outbox = yield* EffectOutbox.EffectOutboxV2;
+          const results = (yield* outbox.listByCommandId(deleteId)).filter(
+            (effect) => effect.request.type === "provider-thread.delete",
+          );
+          const sideDelete = results.find((effect) => effect.threadId === sideId);
+          assert.equal(
+            sideDelete?.status,
+            history === "legacy unknown" ? "failed" : "succeeded",
+            sideDelete?.lastError ?? undefined,
+          );
+          assert.equal(sideDelete?.attemptCount, history === "legacy unknown" ? 5 : 1);
+          assert.isFalse(yield* fs.exists(parentFile));
+          assert.isTrue(yield* fs.exists(siblingFile));
+          assert.equal(yield* fs.exists(sideFile), history === "legacy unknown");
+          const expected = { pendingCount: 0, failedCount: history === "legacy unknown" ? 1 : 0 };
+          assert.deepEqual(yield* resources.awaitCleanup(deleteId), expected);
+          const repeated = yield* orchestrator.dispatch(command);
+          assert.isTrue(repeated.replayed);
+          assert.deepEqual(repeated.lifecycle?.cleanup, expected);
+        }).pipe(
+          Effect.provide(ProjectionReplay.layer.pipe(Layer.provideMerge(Layer.fresh(runtime)))),
+        );
+      }).pipe(
+        Effect.provide(
+          ServerConfig.layerTest(process.cwd(), { prefix: "task8-pi-side-delete-" }).pipe(
+            Layer.provideMerge(NodeServices.layer),
+          ),
+        ),
+      ),
+    ),
 );
 
 it.effect(

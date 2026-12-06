@@ -1352,6 +1352,12 @@ const nativeSessionStorageHasFile = Schema.makeFilter(
     "Resolved Pi sessions require a canonical file.",
 );
 
+const NativeBindingSource = Schema.Struct({
+  version: Schema.Literal(1),
+  kind: Schema.Literal("pre_native_pending"),
+  sideChatFork: Schema.optionalKey(Schema.Literal(true)),
+});
+
 export const OrchestrationV2ProviderThread = Schema.Struct({
   // Creation provenance is not proof of native absence or permission to start a session.
   nativeBindingOrigin: Schema.optional(
@@ -2446,9 +2452,7 @@ export const OrchestrationV2DomainEvent = Schema.Union([
   Schema.Struct({
     ...OrchestrationV2EventBase.fields,
     type: Schema.Literal("provider-thread.updated"),
-    nativeBindingSource: Schema.optional(
-      Schema.Struct({ version: Schema.Literal(1), kind: Schema.Literal("pre_native_pending") }),
-    ),
+    nativeBindingSource: Schema.optional(NativeBindingSource),
     lifecycleSource: Schema.optional(
       Schema.Struct({
         lifecycleRevision: NonNegativeInt,
@@ -3442,9 +3446,7 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
   Schema.Struct({
     ...OrchestrationV2JsonEventBaseFields,
     type: Schema.Literal("provider-thread.updated"),
-    nativeBindingSource: Schema.optional(
-      Schema.Struct({ version: Schema.Literal(1), kind: Schema.Literal("pre_native_pending") }),
-    ),
+    nativeBindingSource: Schema.optional(NativeBindingSource),
     lifecycleSource: Schema.optional(
       Schema.Struct({
         lifecycleRevision: NonNegativeInt,

@@ -159,6 +159,7 @@ const make = Effect.gen(function* () {
       if (
         event.nativeBindingSource?.version === 1 &&
         event.nativeBindingSource.kind === "pre_native_pending" &&
+        (thread.forkedFrom !== null) === (event.nativeBindingSource.sideChatFork === true) &&
         thread.nativeBindingOrigin?.version === 1 &&
         thread.nativeBindingOrigin.kind === "server_placeholder" &&
         thread.driver === "pi" &&
@@ -167,7 +168,6 @@ const make = Effect.gen(function* () {
         (thread.nativeStorage === undefined ||
           (thread.nativeStorage.type === "unresolved" &&
             thread.nativeStorage.reason === "legacy_missing_locator")) &&
-        thread.forkedFrom === null &&
         (thread.status === "not_loaded" || thread.status === "active")
       ) {
         const existing = yield* sql<{ readonly trusted: number }>`

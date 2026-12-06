@@ -185,6 +185,39 @@ it.effect.each(["not_loaded", "active"] as const)(
     }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("does not record a first Pi side-chat fork plan as an unknown session", () =>
+  Effect.gen(function* () {
+    const bindings = yield* NativeSessionBindings.NativeSessionBindings;
+    const base = event("pi", null);
+    const planned = {
+      ...base,
+      nativeBindingSource: {
+        version: 1 as const,
+        kind: "pre_native_pending" as const,
+        sideChatFork: true as const,
+      },
+      payload: {
+        ...base.payload,
+        nativeBindingOrigin: { version: 1 as const, kind: "server_placeholder" as const },
+        nativeThreadRef: null,
+        providerSessionId: ProviderSessionId.make("side-chat-session"),
+        firstRunOrdinal: 1,
+        lastRunOrdinal: 1,
+        status: "active" as const,
+        forkedFrom: { providerThreadId: ProviderThreadId.make("source") },
+      },
+    };
+    yield* bindings.applyProviderThread(planned);
+    yield* bindings.applyProviderThread(planned);
+    expect(yield* bindings.listForThreads([R])).toEqual([]);
+    const { nativeBindingSource: _source, ...unmarked } = planned;
+    yield* bindings.applyProviderThread(unmarked);
+    expect(yield* bindings.listForThreads([R])).toMatchObject([
+      { nativeId: null, storage: { type: "unresolved", reason: "legacy_missing_locator" } },
+    ]);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect.each([
   "missing_origin",
   "native_result",
