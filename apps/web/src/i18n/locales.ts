@@ -10,9 +10,19 @@ export function canonicalizeWebLanguage(language: string): string {
   return language === "zh-CN" ? "zh" : language;
 }
 
-export function resolveWebLocaleSelection(language: string, browserLocales: ReadonlyArray<string>) {
+export function resolveWebLocaleSelection(
+  language: string,
+  browserLocales: ReadonlyArray<string>,
+  // Packaged desktop pins `navigator.languages` to en-US; the OS list matches the native menus.
+  systemLocales: ReadonlyArray<string> = [],
+) {
   const selected = canonicalizeWebLanguage(language);
-  const catalogLocale = resolveLocale(selected, browserLocales, SUPPORTED_LOCALES, DEFAULT_LOCALE);
+  const catalogLocale = resolveLocale(
+    selected,
+    systemLocales.length > 0 ? systemLocales : browserLocales,
+    SUPPORTED_LOCALES,
+    DEFAULT_LOCALE,
+  );
   // Undefined formats with the host locale: "system", and English over a regional English browser.
   const keepEnglishRegion =
     language === DEFAULT_LOCALE && /^en(?:-|$)/i.test(browserLocales[0] ?? "");

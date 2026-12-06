@@ -90,8 +90,9 @@ it("does not render markdown title attributes in user messages", async () => {
   expect(markup).toContain('href="https://example.com"');
   await markupScreen.getByRole("button", { name: "Preview image", exact: true }).click();
   await expect.element(page.getByRole("dialog")).toBeVisible();
-  expect(markup).not.toContain('title="link tip"');
-  expect(markup).not.toContain('title="image tip"');
+  expect(
+    markupScreen.container.querySelector('[title="link tip"], [title="image tip"]'),
+  ).toBeNull();
 });
 
 it("renders unsafe user HTML as inert source text", async () => {
@@ -153,7 +154,12 @@ it("sanitizes executable HTML while preserving supported assistant markup", asyn
   expect(markup).not.toContain("onclick=");
   expect(markup).not.toContain("onerror=");
   expect(markup).not.toContain("javascript:");
-  expect(markup).not.toContain("globalThis.__t3Xss");
+  // Words can display disallowed tags as literal text. Only the rendered DOM is interactive.
+  expect(markupScreen.container.querySelector("script, [onclick], [onerror]")).toBeNull();
+  for (const element of markupScreen.container.querySelectorAll("*")) {
+    for (const attribute of element.attributes)
+      expect(attribute.value).not.toContain("globalThis.__t3Xss");
+  }
 });
 
 it("renders progressive history controls ahead of the bounded timeline", async () => {

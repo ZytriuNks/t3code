@@ -10,6 +10,7 @@ import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { planScopedSettingsPatch, persistScopedSettingsPatch } from "./scopedSettings";
+import { SETTINGS_DEVICE_ONLY_PATHS } from "./SettingsScopeSentence";
 import { resolveSettingsScope, type ResolvedSettingsScope } from "./settingsScope";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -227,7 +228,9 @@ describe("restoring V2 settings", () => {
       let localLanguage = "zh-CN";
       state.update.mockImplementation((patch) => {
         persisted = persistScopedSettingsPatch(
-          planScopedSettingsPatch(scope, environments, patch),
+          planScopedSettingsPatch(scope, environments, patch, {
+            deviceOnly: SETTINGS_DEVICE_ONLY_PATHS.has("/settings/general"),
+          }),
           async ({ input }) => {
             saved = applyServerSettingsPatch(saved, input.patch);
             return { _tag: "Success", value: saved };

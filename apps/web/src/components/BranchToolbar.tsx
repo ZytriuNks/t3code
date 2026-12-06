@@ -14,6 +14,7 @@ import { ComposerContextLabel } from "./ComposerContextLabel";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { msg, T, useGT, useMessages } from "gt-react";
+import { useLocalizedCopy } from "../i18n/localizedCopy";
 import { m as resolveMessage } from "../i18n/messages";
 import { FolderGit2Icon, FolderGitIcon, FolderIcon, PlusIcon, ScaleIcon } from "lucide-react";
 import {
@@ -205,6 +206,7 @@ const RunContextSelector = memo(function RunContextSelector({
   const gt = useGT();
   const m = useMessages();
   const { t } = useI18n();
+  const copy = useLocalizedCopy();
   const currentWorkspaceLabel = activeWorktreePath
     ? t("toolbar.workspace.currentWorktree")
     : t("settings.general.workspace.mode.local");
@@ -246,7 +248,7 @@ const RunContextSelector = memo(function RunContextSelector({
       label={
         isPanel
           ? forceNewWorktree
-            ? gt("Each model starts in its own worktree.")
+            ? gt`Each model starts in its own worktree.`
             : (workspacePath ?? workspaceLabel)
           : workspaceLabel
       }
@@ -257,7 +259,11 @@ const RunContextSelector = memo(function RunContextSelector({
   const environmentIcon = (
     <SharedTooltipTrigger
       render={<span className="inline-flex shrink-0" />}
-      label={autoEnvironmentLabel ?? activeEnvironment?.label ?? t("toolbar.environment.runOn")}
+      label={
+        autoEnvironmentLabel ??
+        activeEnvironment?.label ??
+        copy("toolbar.environment.runOn", msg("Run on"))
+      }
     >
       {autoEnvironmentLabel ? (
         <ScaleIcon
@@ -282,7 +288,7 @@ const RunContextSelector = memo(function RunContextSelector({
       <ComposerContextLabel displayMode={displayMode}>
         {autoEnvironmentLabel ??
           (showEnvironmentIndicator
-            ? (activeEnvironment?.label ?? t("toolbar.environment.runOn"))
+            ? (activeEnvironment?.label ?? copy("toolbar.environment.runOn", msg("Run on")))
             : workspaceLabel)}
       </ComposerContextLabel>
       {/* Trailing in the panel, so every row label starts on the same edge. */}
@@ -301,11 +307,11 @@ const RunContextSelector = memo(function RunContextSelector({
         onContextMenu={handleContextMenu}
         aria-label={
           isPanel
-            ? gt("Run context: {context}", {
+            ? gt`Run context: ${{
                 context: [autoEnvironmentLabel ?? activeEnvironment?.label, workspaceLabel]
                   .filter(Boolean)
                   .join(", "),
-              })
+              }}`
             : undefined
         }
         data-composer-context-control
@@ -330,11 +336,11 @@ const RunContextSelector = memo(function RunContextSelector({
         }
         aria-label={
           isPanel
-            ? gt("Run context: {context}", {
+            ? gt`Run context: ${{
                 context: [autoEnvironmentLabel ?? activeEnvironment?.label, workspaceLabel]
                   .filter(Boolean)
                   .join(", "),
-              })
+              }}`
             : undefined
         }
         data-composer-context-control
@@ -361,7 +367,7 @@ const RunContextSelector = memo(function RunContextSelector({
         ((showEnvironmentPicker && onEnvironmentChange) || addTargets.length > 0) ? (
           <>
             <MenuGroup>
-              <MenuGroupLabel>{t("toolbar.environment.runOn")}</MenuGroupLabel>
+              <MenuGroupLabel>{copy("toolbar.environment.runOn", msg("Run on"))}</MenuGroupLabel>
               <MenuRadioGroup
                 value={autoEnvironmentLabel ? "auto" : environmentId}
                 onValueChange={(value) =>
@@ -434,7 +440,7 @@ const RunContextSelector = memo(function RunContextSelector({
         ) : null}
         {offersWorkspaceModes ? (
           <MenuGroup>
-            <MenuGroupLabel>{t("toolbar.workspace.title")}</MenuGroupLabel>
+            <MenuGroupLabel>{copy("toolbar.workspace.title", msg("Workspace"))}</MenuGroupLabel>
             <MenuRadioGroup
               value={effectiveEnvMode}
               onValueChange={(value) => {
@@ -667,8 +673,8 @@ export const BranchToolbar = memo(function BranchToolbar({
   onEnvironmentChange,
   trailing,
 }: BranchToolbarProps) {
-  const { t } = useI18n();
   const m = useMessages();
+  const copy = useLocalizedCopy();
   const branchSelectorRef = useRef<BranchToolbarBranchSelectorHandle>(null);
   const threadRef = scopeThreadRef(environmentId, threadId);
   const setDraftThreadContext = useComposerDraftStore((store) => store.setDraftThreadContext);
@@ -690,8 +696,12 @@ export const BranchToolbar = memo(function BranchToolbar({
     : null;
   const previousWorktreeLabel = previousWorktreeSeed
     ? previousWorktreeSeed.branch
-      ? t("toolbar.workspace.previousWorktreeWithBranch", { branch: previousWorktreeSeed.branch })
-      : t("toolbar.workspace.previousWorktree")
+      ? copy(
+          "toolbar.workspace.previousWorktreeWithBranch",
+          msg`Previous worktree (${{ branch: previousWorktreeSeed.branch }})`,
+          { branch: previousWorktreeSeed.branch },
+        )
+      : copy("toolbar.workspace.previousWorktree", msg("Previous worktree"))
     : null;
   const onUsePreviousWorktree = () => {
     if (!previousWorktreeSeed) return;
@@ -780,6 +790,7 @@ export const BranchToolbar = memo(function BranchToolbar({
         {panelSection !== "workspace" ? (
           <BranchToolbarBranchSelector
             displayMode="panel"
+            forceNewWorktree={forceNewWorktree}
             className="w-full"
             environmentId={environmentId}
             threadId={threadId}
@@ -888,9 +899,7 @@ export const BranchToolbar = memo(function BranchToolbar({
             {plainProjectBaseBranch === ""
               ? m(msg("Each repository starts from its own default branch"))
               : m(
-                  msg("Repositories start from {branch} where they have it", {
-                    branch: plainProjectBaseBranch,
-                  }),
+                  msg`Repositories start from ${{ branch: plainProjectBaseBranch }} where they have it`,
                 )}
           </span>
         ) : null

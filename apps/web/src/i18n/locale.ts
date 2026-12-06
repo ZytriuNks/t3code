@@ -23,6 +23,12 @@ export function resolveAppLanguage(
   return isSimplifiedChineseLocale(systemLocale) ? "zh-CN" : "en";
 }
 
+/** English and Simplified Chinese read the fork's legacy copy; other locales read GT. */
+export function isLegacyCopyLocale(locale: string | null | undefined): boolean {
+  const normalized = locale?.trim().replaceAll("_", "-").toLowerCase() ?? "";
+  return normalized === "en" || normalized.startsWith("en-") || isSimplifiedChineseLocale(locale);
+}
+
 export function resolveSystemLocale({
   desktopLocale,
   browserLanguages,

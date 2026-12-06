@@ -229,7 +229,7 @@ export function ThreadAgentsPanel({
           <Button
             variant="ghost"
             size="icon-xs"
-            aria-label={gt("Back to agents")}
+            aria-label={gt`Back to agents`}
             onClick={() => setSelection(null)}
           >
             <ArrowLeft className="size-3.5" aria-hidden />
@@ -246,7 +246,7 @@ export function ThreadAgentsPanel({
         <SubagentConversationPanel
           threadRef={currentThreadRef}
           mode="sidebar"
-          title={gt("Parent conversation")}
+          title={gt`Parent conversation`}
           onMaximize={() => onOpenThread(currentThreadRef)}
           onOpenThread={onOpenThread}
           onReadyChange={onConversationReadyChange}

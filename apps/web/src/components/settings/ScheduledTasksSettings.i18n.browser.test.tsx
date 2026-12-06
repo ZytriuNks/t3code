@@ -1,20 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
+import { startAppLanguage, switchAppLanguage } from "../../../test/appLocale";
 
-const state = vi.hoisted(() => ({ language: "zh-CN" as "zh-CN" | "en" }));
-vi.mock("../../i18n/I18nProvider", async (original) => {
-  const { translate } = await import("../../i18n/messages");
-  return {
-    ...(await original<typeof import("../../i18n/I18nProvider")>()),
-    useI18n: () => ({
-      language: state.language,
-      t: (
-        key: import("../../i18n/messages").MessageKey,
-        values?: import("../../i18n/messages").MessageValues,
-      ) => translate(state.language, key, values),
-    }),
-  };
-});
 vi.mock("./SettingsScopeContext", async (original) => ({
   ...(await original<typeof import("./SettingsScopeContext")>()),
   useSettingsScope: () => ({
@@ -27,31 +14,41 @@ vi.mock("./SettingsScopeContext", async (original) => ({
   }),
 }));
 
+import { I18nProvider } from "../../i18n/I18nProvider";
 import { ScheduledTasksSettings } from "./ScheduledTasksSettings";
 
 describe("Scheduled tasks panel localization", () => {
   it("renders the create action and unavailable selection in Simplified Chinese", async () => {
-    state.language = "zh-CN";
-    await using screen = await render(<ScheduledTasksSettings />);
+    await startAppLanguage("zh-CN");
+    await using screen = await render(
+      <I18nProvider>
+        <ScheduledTasksSettings />
+      </I18nProvider>,
+      { locale: false },
+    );
     await expect
-      .element(screen.getByRole("heading", { name: "计划任务", exact: true }))
+      .element(screen.getByRole("heading", { name: "定时任务", exact: true }))
       .toBeVisible();
     await expect
       .element(screen.getByRole("button", { name: "新建任务", exact: true }))
       .toBeDisabled();
     await expect
-      .element(screen.getByRole("heading", { name: "选择不可用", exact: true }))
+      .element(screen.getByRole("heading", { name: "所选内容不可用", exact: true }))
       .toBeVisible();
   });
 
   it("follows a language change without remounting", async () => {
-    state.language = "zh-CN";
-    await using screen = await render(<ScheduledTasksSettings />);
+    await startAppLanguage("zh-CN");
+    await using screen = await render(
+      <I18nProvider>
+        <ScheduledTasksSettings />
+      </I18nProvider>,
+      { locale: false },
+    );
     await expect
-      .element(screen.getByRole("heading", { name: "计划任务", exact: true }))
+      .element(screen.getByRole("heading", { name: "定时任务", exact: true }))
       .toBeVisible();
-    state.language = "en";
-    await screen.rerender(<ScheduledTasksSettings />);
+    await switchAppLanguage("en");
     await expect
       .element(screen.getByRole("heading", { name: "Scheduled tasks", exact: true }))
       .toBeVisible();

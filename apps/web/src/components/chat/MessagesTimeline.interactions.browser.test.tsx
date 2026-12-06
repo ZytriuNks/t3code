@@ -77,7 +77,7 @@ it("leads an unanswered question row with the question text", async () => {
   await vi.waitFor(() =>
     expect(
       screen.container
-        .querySelector('[aria-label="Which repository?"]')
+        .querySelector('[data-work-entry-id="question-work"]')
         ?.textContent?.match(/Which repository\?/g),
     ).toHaveLength(2),
   );
@@ -245,7 +245,7 @@ it.each(
     if (progress && progress !== preview)
       expect(screen.container.textContent).not.toContain(progress);
     await first.click();
-    expect(onOpenThread).toHaveBeenCalledWith("thread-subagent-1");
+    expect(onOpenThread).toHaveBeenCalledWith("thread-subagent-1", undefined, "primary");
     if (count > 1) {
       await group.click();
       await expect.element(children).not.toBeInTheDocument();

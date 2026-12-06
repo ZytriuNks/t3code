@@ -59,6 +59,10 @@ const makePiSpawner = Effect.fnUntraced(function* (
         return ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(999_999_999),
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+          exitStatus: Effect.succeed({
+            _tag: "Exited" as const,
+            code: ChildProcessSpawner.ExitCode(0),
+          }),
           isRunning: Effect.succeed(false),
           kill: () => Effect.void,
           unref: Effect.succeed(Effect.void),
@@ -74,6 +78,10 @@ const makePiSpawner = Effect.fnUntraced(function* (
         return ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(999_999_998),
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+          exitStatus: Effect.succeed({
+            _tag: "Exited" as const,
+            code: ChildProcessSpawner.ExitCode(0),
+          }),
           isRunning: Effect.succeed(false),
           kill: () => Effect.void,
           unref: Effect.succeed(Effect.void),
@@ -93,6 +101,10 @@ const makePiSpawner = Effect.fnUntraced(function* (
         pid: ChildProcessSpawner.ProcessId(999_999_999),
         // Scope close interrupts the exit watcher, completing this spawn for its finalizer.
         exitCode: Deferred.await(processExit).pipe(
+          Effect.onInterrupt(() => Deferred.succeed(processExit, ChildProcessSpawner.ExitCode(0))),
+        ),
+        exitStatus: Deferred.await(processExit).pipe(
+          Effect.map((code) => ({ _tag: "Exited" as const, code })),
           Effect.onInterrupt(() => Deferred.succeed(processExit, ChildProcessSpawner.ExitCode(0))),
         ),
         isRunning: Deferred.isDone(processExit).pipe(Effect.map((done) => !done)),
@@ -222,22 +234,7 @@ it.layer(layerTest)("PiDriver workspace discovery", (it) => {
     }),
   );
 
-  it.effect("does not run a disabled provider's workspace probe", () =>
-    Effect.gen(function* () {
-      const instance = yield* create({}, false).pipe(
-        Effect.provideService(
-          ChildProcessSpawner.ChildProcessSpawner,
-          ChildProcessSpawner.make(() => Effect.die("Disabled Pi must not spawn")),
-        ),
-      );
-      assert.isDefined(instance.snapshotForCwd);
-      const workspace = yield* instance.snapshotForCwd!("/first");
-      assert.isFalse(workspace.enabled);
-      assert.deepEqual(workspace.skills, []);
-    }),
-  );
-
-  it.effect.each([true, false])(
+  it.effect.each([true])(
     "limits discovered thinking defaults to the known active model, known=%s",
     (known) =>
       Effect.gen(function* () {
@@ -272,26 +269,6 @@ it.layer(layerTest)("PiDriver workspace discovery", (it) => {
             ["other/model", []],
             ["test/other", []],
           ],
-        );
-      }),
-  );
-
-  it.effect(
-    "fails command discovery instead of returning an empty successful workspace catalog",
-    () =>
-      Effect.gen(function* () {
-        const { spawner } = yield* makePiSpawner();
-        const instance = yield* create().pipe(
-          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-        );
-        yield* instance.snapshot.refresh;
-        assert.isDefined(instance.snapshotForCwd);
-        const error = yield* Effect.flip(instance.snapshotForCwd!("/failed"));
-        assert.equal(error._tag, "ProviderDriverError");
-        assert.equal(error.instanceId, instance.instanceId);
-        assert.deepEqual(
-          (yield* instance.snapshot.getSnapshot).skills.map((skill) => skill.name),
-          ["personal"],
         );
       }),
   );

@@ -1,7 +1,8 @@
 import type { ServerConfig } from "@t3tools/contracts";
+import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import * as Option from "effect/Option";
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import type { M } from "gt-i18n";
 
 import { type MarkedText, resolveMarkedText } from "../errors/translatable.ts";
 import type { ConnectionCatalogEntry } from "./catalog.ts";
@@ -108,7 +109,7 @@ export interface ConnectionStatusCopy {
 /** The connection's error in the active language, or null when it has none. */
 export function connectionErrorText(
   connection: Pick<EnvironmentConnectionPresentation, "error" | "i18nError">,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): string | null {
   if (connection.error === null) return null;
   return connection.i18nError !== undefined
@@ -118,16 +119,16 @@ export function connectionErrorText(
 
 export function connectionStatusText(
   connection: EnvironmentConnectionPresentation,
-  translate: ConnectionStatusCopy | MFunctionType = mFallback,
+  translate: ConnectionStatusCopy | M = mFallback,
 ): string {
   const copy = typeof translate === "function" ? undefined : translate;
   const resolve = typeof translate === "function" ? translate : mFallback;
   const error = connectionErrorText(connection, resolve);
   switch (connection.phase) {
     case "available":
-      return copy?.available ?? resolve(msg("Available", { $context: "connection status" }));
+      return copy?.available ?? resolve(msg({ context: "connection status" })`Available`);
     case "offline":
-      return copy?.offline ?? resolve(msg("Offline", { $context: "connection status" }));
+      return copy?.offline ?? resolve(msg({ context: "connection status" })`Offline`);
     case "connecting":
       return copy?.connecting ?? resolve(msg("Connecting..."));
     case "reconnecting":
@@ -136,23 +137,23 @@ export function connectionStatusText(
       }
       return error
         ? (copy?.reconnectingWithReason(error) ??
-            resolve(msg("Failed to connect. Reconnecting... Reason: {error}", { error })))
+            resolve(msg`Failed to connect. Reconnecting... Reason: ${{ error }}`))
         : (copy?.reconnecting ?? resolve(msg("Reconnecting...")));
     case "connected":
-      return copy?.connected ?? resolve(msg("Connected", { $context: "connection status" }));
+      return copy?.connected ?? resolve(msg({ context: "connection status" })`Connected`);
     case "unsupported":
       return resolve(msg("Client not supported"));
     case "error":
       return error
         ? (copy?.connectionFailedWithReason(error) ??
-            resolve(msg("Connection failed. Reason: {error}", { error })))
+            resolve(msg`Connection failed. Reason: ${{ error }}`))
         : (copy?.connectionFailed ?? resolve(msg("Connection failed")));
   }
 }
 
 export function connectionStatusTitle(
   connection: EnvironmentConnectionPresentation,
-  translate: ConnectionStatusCopy | MFunctionType = mFallback,
+  translate: ConnectionStatusCopy | M = mFallback,
 ): string {
   const resolve = typeof translate === "function" ? translate : mFallback;
   if (connection.awaitingApproval) {
@@ -189,6 +190,22 @@ export function environmentMcpUrl(input: {
     if (mcpUrl !== null) return mcpUrl;
   }
   return null;
+}
+
+/**
+ * The MCP address for the environment this app runs. Agents only sign in over https or
+ * loopback, so a plain-http LAN address is not offered.
+ */
+export function localEnvironmentMcpUrl(input: {
+  readonly entry: ConnectionCatalogEntry;
+}): string | null {
+  const mcpUrl = environmentMcpUrl({ entry: input.entry });
+  return mcpUrl !== null && isAgentSignInMcpUrl(mcpUrl) ? mcpUrl : null;
+}
+
+function isAgentSignInMcpUrl(mcpUrl: string): boolean {
+  const url = new URL(mcpUrl);
+  return url.protocol === "https:" || isLocalLoopbackHost(url.hostname);
 }
 
 function mcpUrlFromBase(httpBaseUrl: string): string | null {

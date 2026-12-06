@@ -2,7 +2,7 @@ import { EnvironmentId, type DeviceServiceState } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
-const localeState = vi.hoisted(() => ({ language: "zh-CN" as "zh-CN" | "en", command: vi.fn() }));
+const localeState = vi.hoisted(() => ({ language: "zh-CN" as string, command: vi.fn() }));
 vi.mock("~/hooks/useSettings", async (original) => {
   const actual = await original<typeof import("../../hooks/useSettings")>();
   type Settings = ReturnType<typeof actual.getClientSettings>;
@@ -22,6 +22,8 @@ vi.mock("~/state/session", async (original) => ({
   readEnvironmentScope: () => true,
 }));
 vi.mock("./DeviceHostUpdates", () => ({ DeviceHostUpdates: () => null }));
+vi.mock("../../i18n/runtime", { spy: true });
+import * as i18nRuntime from "../../i18n/runtime";
 import { I18nProvider } from "../../i18n/I18nProvider";
 import { Dialog } from "../ui/dialog";
 import { WizardPopup } from "../ui/wizard";
@@ -41,7 +43,7 @@ const state = {
 function view() {
   return (
     <I18nProvider>
-      <Dialog open>
+      <Dialog open modal={false}>
         <WizardPopup>
           <DeviceSetup environmentId={EnvironmentId.make("environment-local")} state={state} />
         </WizardPopup>
@@ -52,11 +54,24 @@ function view() {
 function setup() {
   localeState.language = "zh-CN";
   localeState.command.mockReset().mockResolvedValue({ _tag: "Success", value: undefined });
+  const snapshots = new Map<string, { locale: string; formattingLocale: undefined }>();
+  vi.mocked(i18nRuntime.getI18nSnapshot).mockImplementation(() => {
+    const language = localeState.language;
+    let snapshot = snapshots.get(language);
+    if (snapshot === undefined) {
+      snapshot = {
+        locale: language === "zh-CN" ? "zh" : language,
+        formattingLocale: undefined,
+      };
+      snapshots.set(language, snapshot);
+    }
+    return snapshot;
+  });
 }
 describe("device setup localization", () => {
   it("renders the setup wizard copy and advances in Simplified Chinese", async () => {
     setup();
-    await using _screen = await render(view());
+    await using _screen = await render(view(), { locale: false });
     await expect.element(page.getByRole("heading", { name: "设置设备" })).toBeVisible();
     await expect
       .element(page.getByText("使用模拟器和仿真器前，先查看此环境中运行的内容。", { exact: true }))
@@ -69,12 +84,32 @@ describe("device setup localization", () => {
   });
   it("follows a language change without remounting the wizard", async () => {
     setup();
-    await using screen = await render(view());
+    await using screen = await render(view(), { locale: false });
     localeState.language = "en";
     await screen.rerender(view());
     await expect.element(page.getByRole("heading", { name: "Set up devices" })).toBeVisible();
     await expect.element(page.getByText("Device hub", { exact: true })).toBeVisible();
     await expect.element(page.getByText("Enable the device hub", { exact: true })).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Continue" })).toBeVisible();
+  });
+  it("renders the setup copy from the GT catalog in German", async () => {
+    setup();
+    localeState.language = "de";
+    await using _screen = await render(view(), { locale: false });
+    await expect.element(page.getByRole("heading", { name: "Geräte einrichten" })).toBeVisible();
+    await expect.element(page.getByText("Simulatoren", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("Geräte-Hub aktivieren", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await expect.element(page.getByText("Simulator-Unterstützung prüfen")).toBeVisible();
+  });
+  it("renders the setup copy from the GT catalog in Polish", async () => {
+    setup();
+    localeState.language = "pl";
+    await using _screen = await render(view(), { locale: false });
+    await expect
+      .element(page.getByRole("heading", { name: "Skonfiguruj urządzenia" }))
+      .toBeVisible();
+    await expect.element(page.getByText("Symulatory", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("Włącz centrum urządzeń", { exact: true })).toBeVisible();
   });
 });

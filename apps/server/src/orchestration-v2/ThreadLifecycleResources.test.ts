@@ -45,7 +45,7 @@ const F = ThreadId.make("task6:F");
 const commandId = CommandId.make("task6:archive");
 const now = DateTime.makeUnsafe("2026-10-26T00:00:00Z");
 const provider = ProviderInstanceId.make("codex");
-const database = SqlitePersistence.layerMemory;
+const database = Layer.merge(SqlitePersistence.layerMemory, NodeCrypto.layerDigest);
 const layerTest = Layer.mergeAll(Resources.layer, ProjectionStore.layer, EffectOutbox.layer).pipe(
   Layer.provide(database),
 );

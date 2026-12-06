@@ -264,6 +264,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  dismissContextMenu();
   setHideUnavailableContextMenuItems(false);
   vi.unstubAllGlobals();
 });

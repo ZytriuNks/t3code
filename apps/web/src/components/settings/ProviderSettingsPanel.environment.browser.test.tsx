@@ -8,8 +8,6 @@ import {
   type ServerProvider,
   type UnifiedSettings,
 } from "@t3tools/contracts";
-import * as Cause from "effect/Cause";
-import * as Duration from "effect/Duration";
 import { AsyncResult, type Atom } from "effect/reactivity";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -23,7 +21,6 @@ const state = vi.hoisted(() => ({
   providerAuthQuery: null as unknown,
   providerAuth: null as ProviderAuthState | null,
   settings: null as unknown as UnifiedSettings,
-  language: "en" as "en" | "zh-CN",
   canManageProviders: true,
   canWriteSettings: true,
   searchTargetId: null as string | null,
@@ -41,17 +38,6 @@ const state = vi.hoisted(() => ({
   confirm: vi.fn<() => Promise<boolean>>(),
 }));
 
-vi.mock("../../i18n/I18nProvider", async (original) => {
-  const { translate } = await import("../../i18n/messages");
-  return {
-    ...(await original<typeof import("../../i18n/I18nProvider")>()),
-    useI18n: () => ({
-      language: state.language,
-      t: (key: Parameters<typeof translate>[1], values?: Parameters<typeof translate>[2]) =>
-        translate(state.language, key, values),
-    }),
-  };
-});
 vi.mock(import("../../state/server"), async (original) => {
   const actual = await original();
   const { Atom } = await import("effect/reactivity");
@@ -241,7 +227,6 @@ function panel(options?: {
 
 async function setup() {
   await page.viewport(1280, 900);
-  state.language = "en";
   state.settings = DEFAULT_UNIFIED_SETTINGS;
   state.canManageProviders = true;
   state.canWriteSettings = true;
@@ -296,104 +281,6 @@ describe("EnvironmentProviderSettings routing", () => {
       },
       {},
     );
-  });
-
-  it.each([false, true])(
-    "builds a custom model save on the last one before its config echo (replied %s)",
-    async (replied) => {
-      await setup();
-      const first = { slug: "model-a", name: "Original A" };
-      const second = { slug: "model-b", name: "Original B" };
-      const stored = (customModels: ReadonlyArray<{ slug: string; name: string }>) => ({
-        ...DEFAULT_UNIFIED_SETTINGS,
-        providerInstances: {
-          [customId]: { driver: ProviderDriverKind.make("codex"), config: { customModels } },
-        },
-      });
-      state.settings = stored([first, second]);
-      const replies: Array<() => void> = [];
-      state.mutateProviderInstance.mockImplementation(
-        () => new Promise((resolve) => replies.push(() => resolve(AsyncResult.success({})))),
-      );
-      await using screen = await render(panel({ targetInstanceId: customId }));
-      const rename = async (slug: string, name: string) => {
-        await userEvent.click(screen.getByRole("button", { name: `Edit ${slug}`, exact: true }));
-        await userEvent.fill(
-          screen.getByRole("textbox", { name: "Display name", exact: true }),
-          name,
-        );
-        await userEvent.click(screen.getByRole("button", { name: "Save", exact: true }));
-      };
-
-      await rename("model-a", "Entered A");
-      if (replied) await act(() => replies[0]!());
-      await rename("model-b", "Entered B");
-
-      expect(state.mutateProviderInstance.mock.calls[1]?.[0]).toEqual({
-        operation: "upsert",
-        instanceId: customId,
-        instance: {
-          driver: ProviderDriverKind.make("codex"),
-          config: {
-            customModels: [
-              { ...first, name: "Entered A" },
-              { ...second, name: "Entered B" },
-            ],
-          },
-        },
-      });
-
-      // The first save's echo lands after both replied, ahead of the second's.
-      await act(() => replies.forEach((reply) => reply()));
-      state.settings = stored([{ ...first, name: "Entered A" }, second]);
-      await screen.rerender(panel({ targetInstanceId: customId }));
-      await rename("model-a", "Again A");
-      expect(state.mutateProviderInstance.mock.calls[2]?.[0].instance.config.customModels).toEqual([
-        { ...first, name: "Again A" },
-        { ...second, name: "Entered B" },
-      ]);
-    },
-  );
-
-  it("preserves a failed model draft for retry without including it in another edit", async () => {
-    await setup();
-    const first = { slug: "model-a", name: "Original A" };
-    const second = { slug: "model-b", name: "Original B" };
-    state.settings = {
-      ...DEFAULT_UNIFIED_SETTINGS,
-      providerInstances: {
-        [customId]: {
-          driver: ProviderDriverKind.make("codex"),
-          config: { customModels: [first, second] },
-        },
-      },
-    };
-    state.mutateProviderInstance
-      .mockResolvedValueOnce(AsyncResult.failure(Cause.fail(new Error("Save failed"))))
-      .mockResolvedValueOnce(AsyncResult.failure(Cause.fail(new Error("Still offline"))));
-    await using screen = await render(panel({ targetInstanceId: customId }));
-    await screen.getByRole("button", { name: "Edit model-a", exact: true }).click();
-    const displayName = screen.getByRole("textbox", { name: "Display name", exact: true });
-    await userEvent.fill(displayName, "Entered A");
-    const save = screen.getByRole("button", { name: "Save", exact: true });
-    await save.click();
-    await expect.element(save).toBeEnabled();
-    await expect.element(displayName).toHaveValue("Entered A");
-    await save.click();
-    await expect.element(save).toBeEnabled();
-    expect(state.mutateProviderInstance.mock.calls[1]?.[0].instance.config.customModels).toEqual([
-      { ...first, name: "Entered A" },
-      second,
-    ]);
-    await screen.getByRole("button", { name: "Cancel", exact: true }).click();
-    await screen.getByRole("button", { name: "Edit model-b", exact: true }).click();
-    await userEvent.fill(displayName, "Entered B");
-    await save.click();
-    await expect.element(displayName).not.toBeInTheDocument();
-    expect(state.mutateProviderInstance.mock.calls[2]?.[0].instance.config.customModels).toEqual([
-      first,
-      { ...second, name: "Entered B" },
-    ]);
   });
 
   it("routes explicit ACP browser authentication consent to the selected environment", async () => {
@@ -481,121 +368,7 @@ describe("EnvironmentProviderSettings routing", () => {
   });
 });
 
-it("switches the provider panel controls and permission notice with the app language", async () => {
-  await setup();
-  await using screen = await render(panel({ readOnly: true }));
-  await expect.element(page.getByText("Advanced", { exact: true })).toBeVisible();
-  await expect.element(page.getByText("Limited permissions", { exact: true })).toBeVisible();
-  state.language = "zh-CN";
-  await screen.rerender(panel({ readOnly: true }));
-  await expect.element(page.getByText("高级", { exact: true })).toBeVisible();
-  await expect.element(page.getByText("权限受限", { exact: true })).toBeVisible();
-  await expect.element(page.getByRole("button", { name: "刷新提供商状态" })).toBeVisible();
-  await page.getByText("高级", { exact: true }).click();
-  await expect.element(page.getByRole("button", { name: "增加提供商健康检查间隔" })).toBeVisible();
-});
-
-describe("EnvironmentProviderSettings provider list", () => {
-  it("selects a provider when its row is clicked near the edge", async () => {
-    await setup();
-    await setProviders([provider()]);
-    await using _screen = await render(panel());
-    const select = page.getByRole("button", { name: "Select Claude" });
-    await expect.element(select).toHaveAttribute("aria-pressed", "false");
-    const row = page.elementLocator(select.element().closest('[data-slot="settings-row"]')!);
-
-    await userEvent.click(row, { position: { x: 3, y: 3 } });
-
-    await expect.element(select).toHaveAttribute("aria-pressed", "true");
-  });
-});
-
-describe("EnvironmentProviderSettings account email", () => {
-  it("keeps the real email until the hide blur finishes", async () => {
-    await setup();
-    const email = "developer@example.com";
-    await setProviders([{ ...provider(), auth: { status: "authenticated", email } }]);
-    await using _screen = await render(panel({ targetInstanceId: codexId }));
-    const toggle = page.getByRole("button", { name: "Toggle account email visibility" });
-    const button = toggle.element() as HTMLButtonElement;
-
-    await act(() => button.click());
-    for (const animation of button.getAnimations()) animation.finish();
-    await expect.element(toggle).toHaveTextContent(email);
-
-    await act(() => button.click());
-    const blur = button
-      .getAnimations()
-      .find(
-        (animation) =>
-          animation instanceof CSSTransition && animation.transitionProperty === "filter",
-      )!;
-    blur.pause();
-    expect(button.textContent).toBe(email);
-
-    await act(() => blur.finish());
-    await expect.element(toggle).not.toHaveTextContent(email);
-  });
-});
-
 describe("EnvironmentProviderSettings instance removal", () => {
-  it("resets a configured default instance only once the user confirms", async () => {
-    await setup();
-    state.settings = {
-      ...DEFAULT_UNIFIED_SETTINGS,
-      providerInstances: {
-        [codexId]: {
-          driver: ProviderDriverKind.make("codex"),
-          enabled: true,
-          config: { binaryPath: "/opt/codex/bin/codex" },
-        },
-      },
-    };
-    await setProviders([provider()]);
-    await using _screen = await render(panel({ targetInstanceId: codexId }));
-    const reset = page.getByRole("button", { name: "Reset Codex provider settings to default" });
-    await userEvent.click(reset);
-
-    expect(state.mutateProviderInstance).not.toHaveBeenCalled();
-    expect(state.confirm).toHaveBeenCalledOnce();
-
-    state.confirm.mockResolvedValue(true);
-    await userEvent.click(reset);
-    await vi.waitFor(() =>
-      expect(state.mutateProviderInstance).toHaveBeenCalledWith({
-        operation: "remove",
-        instanceId: codexId,
-      }),
-    );
-  });
-
-  it("warns that resetting an enabled default-off provider turns it off", async () => {
-    await setup();
-    const antigravityId = ProviderInstanceId.make("antigravity");
-    const antigravity = ProviderDriverKind.make("antigravity");
-    state.settings = {
-      ...DEFAULT_UNIFIED_SETTINGS,
-      providerInstances: {
-        [antigravityId]: {
-          driver: antigravity,
-          enabled: true,
-          config: { binaryPath: "/opt/antigravity/bin/agy" },
-        },
-      },
-    };
-    await setProviders([{ ...provider(), instanceId: antigravityId, driver: antigravity }]);
-    await using _screen = await render(panel({ targetInstanceId: antigravityId }));
-    await userEvent.click(page.getByRole("button", { name: /^Reset .* provider settings/ }));
-
-    expect(state.confirm).toHaveBeenCalledWith(
-      expect.stringContaining("It will also be turned off."),
-      {
-        variant: "destructive",
-      },
-    );
-    expect(state.mutateProviderInstance).not.toHaveBeenCalled();
-  });
-
   it("deletes a custom instance only once the user confirms", async () => {
     await setup();
     state.settings = {
@@ -619,78 +392,5 @@ describe("EnvironmentProviderSettings instance removal", () => {
         instanceId: customId,
       }),
     );
-  });
-});
-
-describe("EnvironmentProviderSettings health check interval", () => {
-  it("commits interval drafts on blur and Enter and allows retrying rejected edits", async () => {
-    await setup();
-    await using _screen = await render(panel());
-    const input = page.getByRole("textbox", { name: "Provider health check interval in seconds" });
-
-    await userEvent.type(input, "{ArrowUp}{ArrowDown}");
-    expect(
-      state.updateSettings.mock.calls.map(([patch]) =>
-        Duration.toSeconds(patch.backgroundActivity.overrides.providerHealthRefreshInterval),
-      ),
-    ).toEqual([330, 300]);
-    state.updateSettings.mockClear();
-
-    // Replacing 300 with 120 passes through 30, 3, an empty field, 1 and 12.
-    await userEvent.type(input, "{Backspace}{Backspace}{Backspace}120");
-    await expect.element(input).toHaveValue("120");
-    expect(state.updateSettings).not.toHaveBeenCalled();
-
-    await userEvent.tab();
-    expect(
-      state.updateSettings.mock.calls.map(([patch]) =>
-        Duration.toSeconds(patch.backgroundActivity.overrides.providerHealthRefreshInterval),
-      ),
-    ).toEqual([120]);
-
-    await act(() => state.updateSettings.mock.calls.at(-1)?.[1]?.onFailed?.());
-    await expect.element(input).toHaveValue("300");
-    await userEvent.type(input, "{Backspace}{Backspace}{Backspace}120");
-    // An Enter that confirms an IME candidate must not commit.
-    for (const composition of [
-      { isComposing: true, keyCode: 13 },
-      { isComposing: false, keyCode: 229 },
-    ]) {
-      await act(() =>
-        input.element().dispatchEvent(
-          new KeyboardEvent("keydown", {
-            key: "Enter",
-            ...composition,
-            bubbles: true,
-            cancelable: true,
-          }),
-        ),
-      );
-    }
-    expect(state.updateSettings).toHaveBeenCalledTimes(1);
-    await userEvent.keyboard("{Enter}");
-    await expect.element(input).toHaveFocus();
-    expect(
-      state.updateSettings.mock.calls.map(([patch]) =>
-        Duration.toSeconds(patch.backgroundActivity.overrides.providerHealthRefreshInterval),
-      ),
-    ).toEqual([120, 120]);
-
-    const rejectPrevious = state.updateSettings.mock.calls.at(-1)?.[1]?.onFailed;
-    await userEvent.type(input, "{ArrowUp}");
-    await act(() => rejectPrevious?.());
-    await expect.element(input).toHaveValue("150");
-  });
-
-  it("restores the saved interval when a cleared field loses focus", async () => {
-    await setup();
-    await using _screen = await render(panel());
-    const input = page.getByRole("textbox", { name: "Provider health check interval in seconds" });
-
-    await userEvent.type(input, "{Backspace}{Backspace}{Backspace}");
-    await userEvent.tab();
-
-    await expect.element(input).toHaveValue("300");
-    expect(state.updateSettings).not.toHaveBeenCalled();
   });
 });

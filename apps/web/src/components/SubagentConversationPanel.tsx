@@ -83,12 +83,12 @@ function ThreadPanelHeader({
   return (
     <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border/70 px-2">
       {onBack ? (
-        <Button variant="ghost" size="icon-xs" aria-label={gt("Back to agents")} onClick={onBack}>
+        <Button variant="ghost" size="icon-xs" aria-label={gt`Back to agents`} onClick={onBack}>
           <ArrowLeft className="size-3.5" aria-hidden />
         </Button>
       ) : null}
       <h2 className="min-w-0 flex-1 truncate px-1 text-xs font-semibold text-foreground">
-        {title ?? gt("Subagent")}
+        {title ?? gt`Subagent`}
       </h2>
       <SubagentModelInfo
         info={modelInfo}
@@ -98,7 +98,7 @@ function ThreadPanelHeader({
         <Button
           variant="ghost"
           size="icon-xs"
-          aria-label={gt("Open subagent conversation")}
+          aria-label={gt`Open subagent conversation`}
           onClick={onMaximize}
         >
           <Maximize2 className="size-3.5" aria-hidden />
@@ -108,7 +108,7 @@ function ThreadPanelHeader({
         <Button
           variant="ghost"
           size="icon-xs"
-          aria-label={gt("Close subagent conversation")}
+          aria-label={gt`Close subagent conversation`}
           onClick={onClose}
         >
           <X className="size-3.5" aria-hidden />
@@ -326,7 +326,7 @@ export function SubagentConversationPanel({
       ? null
       : {
           threadId: parentThreadRef.threadId,
-          title: parentShell?.title ?? gt("Parent conversation"),
+          title: parentShell?.title ?? gt`Parent conversation`,
         };
   const onOpenNestedThread = (childThreadId: ThreadId) => {
     onOpenThread?.(scopeThreadRef(threadRef.environmentId, childThreadId));

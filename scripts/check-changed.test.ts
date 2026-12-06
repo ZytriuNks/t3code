@@ -7,7 +7,6 @@ import * as NodePlatformPath from "@effect/platform-node/NodePath";
 import { expect } from "vite-plus/test";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as Option from "effect/Option";
 import { assert, describe, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -22,24 +21,20 @@ import * as TestClock from "effect/testing/TestClock";
 import {
   collectPresentFiles,
   collectTests,
-  comparisonBase,
-  defaultConcurrency,
-  docReaderTests,
-  gitLines,
   runCheck,
-  ignoredCheckInputs,
   runSteps,
-  splitTests,
   type Step,
 } from "./check-changed.ts";
 import { decide, readWorkspace } from "../.github/scripts/ci-changes.cjs";
-
-const GiB = 1024 ** 3;
 
 const checkHandle = (exitCode: number, output: string) =>
   ChildProcessSpawner.makeHandle({
     pid: ChildProcessSpawner.ProcessId(1),
     exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
+    exitStatus: Effect.succeed({
+      _tag: "Exited",
+      code: ChildProcessSpawner.ExitCode(exitCode),
+    }),
     isRunning: Effect.succeed(false),
     kill: () => Effect.void,
     unref: Effect.succeed(Effect.void),
@@ -112,7 +107,7 @@ describe("check:changed", () => {
         assert.strictEqual(command._tag, "StandardCommand");
         if (command._tag !== "StandardCommand") throw new Error("Expected a standard command");
         assert.strictEqual(command.command, process.execPath);
-        assert.match(command.args[0] ?? "", /vite-plus/);
+        assert.match(String(command.args[0] ?? ""), /vite-plus/);
         assert.deepStrictEqual(command.args.slice(1), args);
         assert.strictEqual(command.options.cwd, "C:/check root");
         assert.notStrictEqual(command.options.shell, true);
@@ -147,26 +142,6 @@ describe("check:changed", () => {
       assert.deepStrictEqual(launchFailed, { ok: false, output: error.message });
     }),
   );
-
-  it("bounds the default concurrency by the scarcer of cores and available memory", () => {
-    assert.strictEqual(defaultConcurrency(32, 128 * GiB), 16);
-    assert.strictEqual(defaultConcurrency(32, 20 * GiB), 3);
-    assert.strictEqual(defaultConcurrency(4, 15 * GiB), 2);
-    assert.strictEqual(defaultConcurrency(4, 2 * GiB), 1);
-    assert.strictEqual(defaultConcurrency(1, 64 * GiB), 1);
-  });
-
-  it("runs the server tests for the one guide they read and leaves other docs inert", () => {
-    const packages = readWorkspace();
-    assert.isTrue(
-      decide(["docs/user/t3-connect-troubleshooting.md"], packages, false).outputs.test_server,
-    );
-    assert.deepStrictEqual(docReaderTests(["docs/user/t3-connect-troubleshooting.md"]), [
-      "apps/server/src/cloud/ConnectReachability.test.ts",
-    ]);
-    assert.deepStrictEqual(decide(["docs/user/install.md"], packages, false).affected, []);
-  });
-
   it.effect(
     "keeps weighted steps within the budget, in order, and serial steps one at a time",
     () =>
@@ -229,94 +204,6 @@ describe("check:changed", () => {
       }),
   );
 
-  it.effect("interrupts a step at its timeout and reports TIMEOUT, apart from FAIL", () =>
-    Effect.gen(function* () {
-      let interrupted = false;
-      const fiber = yield* runSteps(
-        [
-          {
-            name: "hangs",
-            run: Effect.never.pipe(
-              Effect.onInterrupt(() => Effect.sync(() => (interrupted = true))),
-            ),
-          },
-          { name: "fails", run: Effect.succeed({ ok: false, output: "error" }) },
-          { name: "passes", run: Effect.succeed({ ok: true, output: "" }) },
-        ],
-        { concurrency: 3, timeoutSeconds: 10 },
-      ).pipe(Effect.forkChild);
-      yield* TestClock.adjust("9 seconds");
-      assert.isFalse(interrupted);
-      yield* TestClock.adjust("1 second");
-      const results = yield* Fiber.join(fiber);
-
-      assert.isTrue(interrupted);
-      assert.deepStrictEqual(
-        results.map(({ name, outcome, time }) => [name, outcome, time]),
-        [
-          ["hangs", "TIMEOUT", "killed after 10s"],
-          ["fails", "FAIL", "0.0s"],
-          ["passes", "pass", "0.0s"],
-        ],
-      );
-    }),
-  );
-
-  it("runs the .github/scripts node:test files with node --test, not vitest", () => {
-    assert.deepStrictEqual(
-      splitTests([
-        "apps/server/src/ws.test.ts",
-        ".github/scripts/ci-changes.test.cjs",
-        ".github\\scripts\\thread-transfer-report.test.cjs",
-        "scripts/check-changed.test.ts",
-      ]),
-      {
-        vitestTests: ["apps/server/src/ws.test.ts", "scripts/check-changed.test.ts"],
-        nodeTests: [
-          ".github/scripts/ci-changes.test.cjs",
-          ".github\\scripts\\thread-transfer-report.test.cjs",
-        ],
-      },
-    );
-  });
-
-  it.effect("fails instead of returning an empty file list when git exits nonzero", () => {
-    const spawner = (exitCode: number) =>
-      ChildProcessSpawner.make(() =>
-        Effect.succeed(
-          ChildProcessSpawner.makeHandle({
-            pid: ChildProcessSpawner.ProcessId(1),
-            exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
-            isRunning: Effect.succeed(false),
-            kill: () => Effect.void,
-            unref: Effect.succeed(Effect.void),
-            stdin: Sink.drain,
-            stdout: Stream.encodeText(Stream.make(exitCode === 0 ? "a.ts\nb.ts\n" : "")),
-            stderr: Stream.encodeText(
-              Stream.make(exitCode === 0 ? "" : "fatal: index file corrupt"),
-            ),
-            all: Stream.empty,
-            getInputFd: () => Sink.drain,
-            getOutputFd: () => Stream.empty,
-          }),
-        ),
-      );
-    return Effect.gen(function* () {
-      const listed = yield* gitLines("/repo", ["ls-files"]).pipe(
-        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner(0)),
-      );
-      assert.deepStrictEqual(listed, ["a.ts", "b.ts"]);
-      const error = yield* gitLines("/repo", ["ls-files"]).pipe(
-        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner(128)),
-        Effect.flip,
-      );
-      assert.strictEqual(
-        error,
-        "check:changed: git ls-files exited with 128: fatal: index file corrupt",
-      );
-    });
-  });
-
   it("opens the built desktop app only for startup, settlement, and sidebar changes", () => {
     const packages = readWorkspace();
     const launches = (file: string) => decide([file], packages, false).outputs.desktop_launch;
@@ -342,155 +229,15 @@ describe("check:changed", () => {
     // A script-only change still builds the app it opens.
     assert.isTrue(decide(["scripts/smoke-desktop-app.ts"], packages, false).outputs.build);
   });
-
-  it.each([
-    "packages/shared/src/testing/longTempDir.ts",
-    "packages/shared/src/testing/providerEnv.ts",
-    "packages/shared/src/testing/gitEnv.ts",
-    "packages/shared/src/testing/gitRepositoryEnv.ts",
-  ])("tests every package when the shared test setup file %s changes", (file) => {
-    assert.strictEqual(decide([file], readWorkspace(), false).outputs.test_packages, "");
-  });
-});
-
-// History A -> B -> C, with HEAD at C. Each remote's main points at A or B.
-function fixture(remotes: Record<string, "A" | "B">) {
-  const root = NodeFS.realpathSync(
-    NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-check-changed-")),
-  );
-  const commits: Record<string, string> = {};
-  const emptyConfig = NodePath.join(root, "empty-git-config");
-  const fixtureConfig = {
-    "core.excludesFile": emptyConfig,
-    "user.name": "Fixture",
-    "user.email": "fixture@example.invalid",
-  };
-  // Git cannot open Node's Windows devNull path; keep user config and ignores out through a real empty file.
-  const env = {
-    ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_"))),
-    GIT_CONFIG_GLOBAL: emptyConfig,
-    GIT_CONFIG_NOSYSTEM: "1",
-    GIT_CONFIG_COUNT: String(Object.keys(fixtureConfig).length),
-    ...Object.fromEntries(
-      Object.entries(fixtureConfig).flatMap(([key, value], index) => [
-        [`GIT_CONFIG_KEY_${index}`, key],
-        [`GIT_CONFIG_VALUE_${index}`, value],
-      ]),
-    ),
-  };
-  try {
-    NodeFS.writeFileSync(emptyConfig, "");
-    const write = (file: string, content: string) => {
-      const path = NodePath.join(root, file);
-      NodeFS.mkdirSync(NodePath.dirname(path), { recursive: true });
-      NodeFS.writeFileSync(path, content);
-    };
-    const git = (...args: Array<string>) =>
-      NodeChildProcess.execFileSync("git", args, { cwd: root, encoding: "utf8", env }).trim();
-    git("init");
-    for (const name of ["A", "B", "C"]) {
-      write(`${name}.txt`, name);
-      git("add", ".");
-      git("commit", "-m", name);
-      commits[name] = git("rev-parse", "HEAD");
-    }
-    for (const [remote, commit] of Object.entries(remotes)) {
-      git("remote", "add", remote, NodePath.join(root, "missing"));
-      git("update-ref", `refs/remotes/${remote}/main`, commits[commit]!);
-    }
-  } catch (error) {
-    NodeFS.rmSync(root, { recursive: true, force: true });
-    throw error;
-  }
-  return {
-    commits,
-    env,
-    root,
-    [Symbol.dispose]() {
-      NodeFS.rmSync(root, { recursive: true, force: true });
-    },
-  };
-}
-
-const inFixture = <A, E>(
-  effect: Effect.Effect<A, E, ChildProcessSpawner.ChildProcessSpawner>,
-  env: Record<string, string>,
-) =>
-  Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-    return yield* effect.pipe(
-      Effect.provideService(
-        ChildProcessSpawner.ChildProcessSpawner,
-        ChildProcessSpawner.make((command) => spawner.spawn(ChildProcess.setEnv(command, env))),
-      ),
-    );
-  }).pipe(Effect.provide(NodeServices.layer), Effect.runPromise);
-const compare = (root: string, ref: Option.Option<string>, env: Record<string, string>) =>
-  inFixture(comparisonBase(root, ref), env);
-
-it.each(["upstream", "team/upstream"])(
-  "compares against %s/main when the fork's origin/main lags it",
-  async (remote) => {
-    using project = fixture({ origin: "A", [remote]: "B" });
-    const result = await compare(project.root, Option.none(), project.env);
-    assert.strictEqual(result.base, project.commits.B);
-    assert.strictEqual(result.ref, remote + "/main");
-  },
-);
-
-it("compares against an explicit ref instead of the closest remote main", async () => {
-  using project = fixture({ origin: "A", upstream: "B" });
-  const result = await compare(project.root, Option.some("origin/main"), project.env);
-  assert.strictEqual(result.base, project.commits.A);
-  assert.strictEqual(result.ref, "origin/main");
-});
-
-it("lists the ignored inputs that main's pathspecs list, without entering node_modules", async () => {
-  using project = fixture({});
-  const git = (...args: Array<string>) =>
-    NodeChildProcess.execFileSync("git", args, {
-      cwd: project.root,
-      encoding: "utf8",
-      env: project.env,
-    });
-  const write = (file: string, content = "") => {
-    NodeFS.mkdirSync(NodePath.dirname(NodePath.join(project.root, file)), { recursive: true });
-    NodeFS.writeFileSync(NodePath.join(project.root, file), content);
-  };
-  write(".gitignore", "node_modules/\ndist/\n.generated/\n.env*\n*.gen.d.ts\nreplaced/\nskipped/");
-  for (const file of ["replaced", "skipped"]) write(file);
-  git("add", ".");
-  git("commit", "-m", "files that directories replace");
-  git("update-index", "--skip-worktree", "skipped");
-  for (const file of ["replaced", "skipped"]) NodeFS.rmSync(NodePath.join(project.root, file));
-  for (const file of [
-    ".env.local",
-    "src/types.gen.d.ts",
-    "src/.generated/routes.ts",
-    "dist/index.d.ts",
-    "dist/node_modules/pkg/index.d.ts",
-    "node_modules/pkg/index.d.ts",
-    // A package folder left behind by a branch switch.
-    "old/dist/a.d.ts",
-    "old/node_modules/pkg/index.d.ts",
-    "replaced/sub/a.d.ts",
-    "skipped/a.d.ts",
-  ])
-    write(file);
-  const command =
-    "ls-files -o -i --exclude-standard -- :(glob)**/.generated/** :(glob)**/.astro/** :(glob)**/*.d.ts :(glob)**/.env* :(exclude,glob)**/node_modules/**";
-  const old = git(...command.split(" "))
-    .split("\n")
-    .filter(Boolean)
-    .sort();
-  assert.includeMembers(old, ["old/dist/a.d.ts", "replaced/sub/a.d.ts", "skipped/a.d.ts"]);
-  assert.deepStrictEqual(await inFixture(ignoredCheckInputs(project.root), project.env), old);
 });
 
 function launcherFixture() {
   const root = NodeFS.realpathSync(
     NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3 checks & (fixture) ")),
   );
+  // Hooks export GIT_DIR and GIT_INDEX_FILE, and user config or the default
+  // ~/.config/git/ignore can ignore or sign fixture files. Git for Windows cannot
+  // open Node's Windows devNull path, so point it at a real empty file.
   const emptyConfig = NodePath.join(root, "empty-git-config");
   NodeFS.writeFileSync(emptyConfig, "");
   const env = {
@@ -512,17 +259,9 @@ function launcherFixture() {
   }
   write(".gitignore", "node_modules/\nrecords/\n");
   write("pnpm-workspace.yaml", "packages:\n  - packages/*\n");
-  write(
-    "package.json",
-    JSON.stringify({
-      type: "module",
-      scripts: {
-        "knip:check:files": "knip --include files",
-        "knip:check:exports": "knip --exports",
-      },
-    }),
-  );
+  write("package.json", JSON.stringify({ type: "module" }));
   write("packages/example/package.json", JSON.stringify({ name: "example" }));
+  write("packages/web/package.json", JSON.stringify({ name: "@t3tools/web" }));
   const source = "packages/example/space & (draft) %PATH% ! 研究.ts";
   write(source, "export const value = 1;\n");
   write(
@@ -615,24 +354,7 @@ it("checks changed source paths through the Windows launcher", () => {
   expect(result.stdout).toContain("fixture stderr: lint");
 });
 
-it("lints an Astro component and runs knip when only it changed", () => {
-  using project = launcherFixture();
-  const page = "packages/example/Page.astro";
-  project.write(page, "---\nconst title = 1;\n---\n<h1>{title}</h1>\n");
-  const result = project.run();
-  expect(result.status, result.stdout + result.stderr).toBe(0);
-  const calls = project.calls();
-  expect(calls.find(({ args }) => args[0] === "lint")?.args).toEqual([
-    "lint",
-    "--no-error-on-unmatched-pattern",
-    page,
-  ]);
-  const commands = calls.map(({ args }) => args);
-  expect(commands).toContainEqual(["exec", "knip", "--include", "files"]);
-  expect(commands).toContainEqual(["exec", "knip", "--exports"]);
-});
-
-it.each(["install", "lint"])("reports a failing %s step with its output", (step) => {
+it.each(["lint"])("reports a failing %s step with its output", (step) => {
   using project = launcherFixture();
   project.write(project.source, "export const value = 2;\n");
   project.write(

@@ -4,6 +4,7 @@ import { serverEnvironment } from "../../state/server";
 import * as Cause from "effect/Cause";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
+import "~/index.css";
 import { render } from "../../../test/render";
 
 const state = vi.hoisted(() => ({
@@ -84,7 +85,10 @@ it("creates managed accounts atomically on the selected environment without repl
   const { view, onClose, onAccountCreated } = fixture;
   await using _screen = await render(view());
   await page.getByRole("button", { name: "Continue", exact: true }).click();
-  await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(onAccountCreated).toHaveBeenCalledOnce());
+  // The fork signs the new account in from this dialog, so creating it does not close the dialog;
+  // the owner closes it once the account connects.
+  expect(onClose).not.toHaveBeenCalled();
   expect(new Set(state.mutationEnvironmentIds)).toEqual(new Set([environmentId]));
   expect(state.mutate).toHaveBeenCalledExactlyOnceWith({
     operation: "create",

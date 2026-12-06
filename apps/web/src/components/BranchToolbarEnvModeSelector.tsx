@@ -1,9 +1,10 @@
 import { useI18n } from "../i18n/I18nProvider";
+import { useLocalizedCopy } from "../i18n/localizedCopy";
 import { ComposerSelectControl } from "./chat/ComposerControl";
 import { ComposerContextLabel } from "./ComposerContextLabel";
 import { FolderGit2Icon, FolderGitIcon, FolderIcon } from "lucide-react";
 import { memo, type MouseEvent as ReactMouseEvent } from "react";
-import { useGT, useMessages } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
 
 import { resolveLockedWorkspaceLabel, type EnvMode } from "./BranchToolbar.logic";
 import { useComposerMenuProps } from "./chat/composerEventScope";
@@ -47,6 +48,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
   const gt = useGT();
   const m = useMessages();
   const { t } = useI18n();
+  const copy = useLocalizedCopy();
   const currentWorkspaceLabel = activeWorktreePath
     ? t("toolbar.workspace.currentWorktree")
     : t("settings.general.workspace.mode.local");
@@ -100,7 +102,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
         render={lockedRow}
         label={
           forceNewWorktree
-            ? gt("Each model starts in its own worktree.")
+            ? gt`Each model starts in its own worktree.`
             : (activeWorktreePath ??
               resolveLockedWorkspaceLabel(activeWorktreePath, effectiveEnvMode, m))
         }
@@ -126,7 +128,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
           <ComposerSelectControl
             size="xs"
             className="min-w-0 shrink"
-            aria-label={t("toolbar.workspace.title")}
+            aria-label={copy("toolbar.workspace.title", msg("Workspace"))}
             data-composer-shortcut="composer.workspace"
             data-composer-context-control
             onMouseDownCapture={stopContextMenuMouseDown}
@@ -156,7 +158,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
         className={showPreviousWorktree ? "w-[min(21rem,calc(100vw-2rem))]" : undefined}
       >
         <SelectGroup>
-          <SelectGroupLabel>{t("toolbar.workspace.title")}</SelectGroupLabel>
+          <SelectGroupLabel>{copy("toolbar.workspace.title", msg("Workspace"))}</SelectGroupLabel>
           <SelectItem value="local">
             <span className="inline-flex items-center gap-1.5">
               {activeWorktreePath ? (

@@ -1033,6 +1033,7 @@ async function renderOverlayEntry(onNavigate = vi.fn()) {
           onUpdateProjectScript={vi.fn() as ThreadDetailsPanelProps["onUpdateProjectScript"]}
           onDeleteProjectScript={vi.fn() as ThreadDetailsPanelProps["onDeleteProjectScript"]}
           onOpenThread={conversation.openRelatedThread}
+          taskList={null}
           usage={{
             providerInstanceId: null,
             model: null,
@@ -1256,6 +1257,7 @@ describe("subagent entry integration with the real conversation panel", () => {
           terminalLabelsById={new Map()}
           onActivate={(surface) => useRightPanelStore.getState().activateSurface(ref, surface.id)}
           onCloseSurface={(surface) => useRightPanelStore.getState().closeSurface(ref, surface.id)}
+          onCloseSelectedSurfaces={noop}
           onCloseOtherSurfaces={noop}
           onCloseSurfacesToRight={noop}
           onCloseAllSurfaces={noop}

@@ -26,12 +26,14 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { makeStaleWhileRevalidate } from "../environment/staleWhileRevalidate.ts";
+import { toHostDrivePath } from "../workspace/hostDrivePath.ts";
 import { WindowsVerbatimSpawn } from "./windowsVerbatimSpawn.ts";
 export {
   ExternalLauncherError,
@@ -490,7 +492,7 @@ const resolveBrowserLaunch = Effect.fn("externalLauncher.resolveBrowserLaunch")(
 ) {
   const platform = yield* HostProcess.Platform;
   const env = yield* readBrowserLaunchEnv;
-  return buildBrowserLaunch(target, platform, env);
+  return { launch: buildBrowserLaunch(target, platform, env), env };
 });
 
 // Editors and the file manager open on the desktop session, so a boot-started
@@ -522,6 +524,11 @@ export class ExternalLauncher extends Context.Service<
     readonly resolveAvailableEditors: () => Effect.Effect<ReadonlyArray<EditorId>>;
     /** Requires file-manager in resolveAvailableEditors; Linux relies on its directory-handler probe. */
     readonly resolveFileManagerRevealKind: () => Effect.Effect<FileManagerRevealKind | undefined>;
+    /** Settled variants wait for an expired value's refresh instead of answering stale. */
+    readonly resolveSettledAvailableEditors: () => Effect.Effect<ReadonlyArray<EditorId>>;
+    readonly resolveSettledFileManagerRevealKind: () => Effect.Effect<
+      FileManagerRevealKind | undefined
+    >;
     readonly launchBrowser: (target: string) => Effect.Effect<void, ExternalLauncherError>;
     readonly launchEditor: (input: LaunchEditorInput) => Effect.Effect<void, ExternalLauncherError>;
   }
@@ -632,6 +639,10 @@ const resolveEditorLaunch = Effect.fn("resolveEditorLaunch")(function* (
         : [target],
   };
 });
+
+function windowsFolderClass(parent: string): "Directory" | "Drive" {
+  return /^[a-z]:\\$/i.test(parent) ? "Drive" : "Directory";
+}
 
 /** Use the default folder handler and the system association for a file. */
 export function buildFileManagerOpenPowerShellSource(target: string): string {
@@ -937,35 +948,42 @@ const tryRevealLinuxItem = Effect.fn("externalLauncher.tryRevealLinuxItem")(
   }),
 );
 
-// A registered default in any of these classes can redirect the shell away from Explorer.
-const hasStockWindowsFolderVerb = Effect.fn("externalLauncher.hasStockWindowsFolderVerb")(
+const hasStockWindowsShellVerb = Effect.fn("externalLauncher.hasStockWindowsShellVerb")(function* (
+  systemRoot: string,
+  folderClass: string,
+) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const handle = yield* spawner.spawn(
+    ChildProcess.make(
+      `${systemRoot}\\System32\\reg.exe`,
+      ["query", `HKCR\\${folderClass}\\shell`, "/ve"],
+      { stdin: "ignore", stderr: "ignore" },
+    ),
+  );
+  const [stdout, exitCode] = yield* Effect.all(
+    [handle.stdout.pipe(Stream.decodeText(), Stream.mkString), handle.exitCode],
+    { concurrency: "unbounded" },
+  );
+  // Folder\shell has no default on stock Windows, which reg.exe prints as a localized
+  // "(value not set)"; the PowerShell reveal treats that and an empty verb as stock too.
+  return exitCode === 0 && /REG_SZ[ \t]*(?:none|\(.*\))?[ \t]*$/im.test(stdout);
+}, Effect.scoped);
+
+// Stock Windows answers "none"; any other verb may be a replacement file manager, which only
+// the PowerShell reveal honors. Reading stdout is about 600 ms faster than spawner.string here.
+const stockWindowsFolderClasses = Effect.fn("externalLauncher.stockWindowsFolderClasses")(
   function* () {
-    const env = yield* readBrowserLaunchEnv;
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-    const command = `${resolveWindowsRoot(env)}\\System32\\reg.exe`;
-    const defaults = yield* Effect.forEach(
-      ["Directory", "Drive", "Folder"],
-      (folderClass) =>
-        Effect.gen(function* () {
-          const handle = yield* spawner.spawn(
-            ChildProcess.make(command, ["query", `HKCR\\${folderClass}\\shell`, "/ve"], {
-              stdin: "ignore",
-              stderr: "ignore",
-            }),
-          );
-          const [stdout, exitCode] = yield* Effect.all(
-            [handle.stdout.pipe(Stream.decodeText(), Stream.mkString), handle.exitCode],
-            { concurrency: "unbounded" },
-          );
-          return exitCode === 0 && /REG_SZ\s+none\s*$/im.test(stdout);
-        }),
+    const systemRoot = resolveWindowsRoot(yield* readBrowserLaunchEnv);
+    const classes = ["Directory", "Drive", "Folder"];
+    const stock = yield* Effect.forEach(
+      classes,
+      (folderClass) => hasStockWindowsShellVerb(systemRoot, folderClass),
       { concurrency: "unbounded" },
     );
-    return defaults.every(Boolean);
+    return new Set(classes.filter((_, index) => stock[index]));
   },
-  Effect.scoped,
   Effect.timeout("2 seconds"),
-  Effect.orElseSucceed(() => false),
+  Effect.orElseSucceed((): ReadonlySet<string> => new Set()),
 );
 
 // Explorer parses /select itself, so it needs the argument verbatim rather than Node's quoting.
@@ -990,7 +1008,7 @@ const revealWindowsItem = Effect.fn("externalLauncher.revealWindowsItem")(functi
 
 const launchEditor = Effect.fn("externalLauncher.launchEditor")(function* (
   input: LaunchEditorInput,
-  hasStockFolderVerb: Effect.Effect<boolean>,
+  stockFolderClasses: Effect.Effect<ReadonlySet<string>>,
 ) {
   // Clients send `~/` host paths as written, and launches run without a shell to expand them.
   const home = yield* HostProcess.HomeDirectory;
@@ -1007,14 +1025,17 @@ const launchEditor = Effect.fn("externalLauncher.launchEditor")(function* (
     ) {
       return;
     }
-    // Explorer can report a successful launch without selecting the item.
-    // Use its unverified CLI only when PowerShell cannot run the Shell API.
     if (
       platform === "win32" &&
-      !(yield* isCommandAvailable(launch.command, { env: yield* readCommandLookupEnv })) &&
-      (yield* hasStockFolderVerb)
+      !(yield* isCommandAvailable(launch.command, { env: yield* readCommandLookupEnv }))
     ) {
-      return yield* revealWindowsItem(launch.target);
+      // Use the unverified Explorer CLI only when the Shell API is unavailable.
+      const stock = yield* stockFolderClasses;
+      const path = yield* Path.Path.pipe(Effect.provide(NodePath.layerWin32));
+      const parent = path.dirname(normalizeWindowsFileManagerPath(launch.target));
+      if (stock.has("Folder") && stock.has(windowsFolderClass(parent))) {
+        return yield* revealWindowsItem(launch.target);
+      }
     }
   }
   yield* launchEditorProcess(launch);
@@ -1104,23 +1125,41 @@ const launchProcess = Effect.fn("externalLauncher.launchProcess")(function* (
     Effect.asVoid,
     Effect.scoped,
     Effect.mapError(onError),
+    // Node throws a missing command's ENOTDIR (PATH ending in a file) synchronously, as a defect.
+    Effect.catchDefect((cause) => Effect.fail(onError(cause))),
   );
 });
+
+const isSpawnNotFound = (error: ExternalLauncherError) =>
+  error._tag === "ExternalLauncherBrowserSpawnError" &&
+  PlatformError.isPlatformError(error.cause) &&
+  error.cause.reason._tag === "NotFound" &&
+  error.cause.reason.method === "spawn";
 
 const launchBrowser = Effect.fn("externalLauncher.launchBrowser")(function* (
   target: string,
 ): Effect.fn.Return<void, ExternalLauncherError, ChildProcessSpawner.ChildProcessSpawner> {
-  const launch = yield* resolveBrowserLaunch(target);
-  return yield* launchProcess(
-    launch,
-    (cause) =>
-      new ExternalLauncherBrowserSpawnError({
-        target,
-        command: launch.command,
-        args: launch.args,
-        cause,
-      }),
-  );
+  const { launch, env } = yield* resolveBrowserLaunch(target);
+  const spawnBrowser = (command: string) =>
+    launchProcess(
+      { ...launch, command },
+      (cause) =>
+        new ExternalLauncherBrowserSpawnError({ target, command, args: launch.args, cause }),
+    );
+  const wslDefault = launch.command === resolveWslPowerShellPath();
+  const firstAttempt = yield* spawnBrowser(launch.command).pipe(Effect.result);
+  if (firstAttempt._tag === "Success") return;
+  if (!wslDefault || !isSpawnNotFound(firstAttempt.failure)) {
+    return yield* firstAttempt.failure;
+  }
+  // Custom automount roots: only wslpath knows where the Windows root is; PATH interop is last.
+  const mounted = yield* toHostDrivePath(resolvePowerShellPath(env));
+  if (mounted.startsWith("/") && mounted !== launch.command) {
+    const mountedAttempt = yield* spawnBrowser(mounted).pipe(Effect.result);
+    if (mountedAttempt._tag === "Success") return;
+    if (!isSpawnNotFound(mountedAttempt.failure)) return yield* mountedAttempt.failure;
+  }
+  return yield* spawnBrowser(WSL_POWERSHELL_COMMAND);
 });
 
 const launchEditorProcess = Effect.fn("externalLauncher.launchEditorProcess")(function* (
@@ -1194,8 +1233,8 @@ export const make = Effect.gen(function* () {
     ),
     EDITOR_DISCOVERY_CACHE_TTL,
   );
-  const cachedStockWindowsFolderVerb = yield* makeStaleWhileRevalidate(
-    hasStockWindowsFolderVerb().pipe(
+  const { read: cachedStockWindowsFolderClasses } = yield* makeStaleWhileRevalidate(
+    stockWindowsFolderClasses().pipe(
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
     ),
     EDITOR_DISCOVERY_CACHE_TTL,
@@ -1204,10 +1243,16 @@ export const make = Effect.gen(function* () {
   // Forwarders retain the underlying launcher and discovery spans.
   return ExternalLauncher.of({
     resolveAvailableEditors: Effect.fnUntraced(function* () {
-      return yield* cachedAvailableEditors;
+      return yield* cachedAvailableEditors.read;
+    }),
+    resolveSettledAvailableEditors: Effect.fnUntraced(function* () {
+      return yield* cachedAvailableEditors.settled;
     }),
     resolveFileManagerRevealKind: Effect.fnUntraced(function* () {
-      return yield* cachedFileManagerRevealKind;
+      return yield* cachedFileManagerRevealKind.read;
+    }),
+    resolveSettledFileManagerRevealKind: Effect.fnUntraced(function* () {
+      return yield* cachedFileManagerRevealKind.settled;
     }),
     launchBrowser: Effect.fnUntraced(
       function* (target) {
@@ -1218,7 +1263,7 @@ export const make = Effect.gen(function* () {
     launchEditor: Effect.fnUntraced(
       function* (input) {
         return yield* provideCommandResolutionServices(
-          launchEditor(input, cachedStockWindowsFolderVerb),
+          launchEditor(input, cachedStockWindowsFolderClasses),
         );
       },
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),

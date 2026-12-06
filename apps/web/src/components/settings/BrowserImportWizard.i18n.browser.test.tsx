@@ -1,15 +1,10 @@
 import type { BrowserImportSource } from "@t3tools/contracts";
 import type { ReactNode } from "react";
 import { render } from "../../../test/render";
+import { startAppLanguage } from "../../../test/appLocale";
 import { page } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-const languageState = vi.hoisted(() => ({ current: "zh-CN" as const }));
-
-vi.mock("../../hooks/useSettings", () => ({
-  useClientSettings: <T,>(selector?: (settings: { language: "zh-CN" }) => T) =>
-    selector ? selector({ language: languageState.current }) : { language: languageState.current },
-}));
 vi.mock("../permissions/PermissionChecklist", () => ({
   PermissionChecklist: () => null,
   PermissionContinueButton: ({ children }: { readonly children?: ReactNode }) => (
@@ -27,7 +22,7 @@ const source: BrowserImportSource = {
 
 describe("BrowserImportWizard localization", () => {
   it("renders translated shell copy while preserving browser and profile names", async () => {
-    languageState.current = "zh-CN";
+    await startAppLanguage("zh-CN");
     await using screen = await render(
       <I18nProvider>
         <BrowserImportWizard
@@ -47,6 +42,7 @@ describe("BrowserImportWizard localization", () => {
           onClose={vi.fn()}
         />
       </I18nProvider>,
+      { locale: false },
     );
 
     await expect.element(screen.container).toBeInTheDocument();

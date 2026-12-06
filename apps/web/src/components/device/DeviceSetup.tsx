@@ -1,4 +1,5 @@
 import { useI18n } from "~/i18n/I18nProvider";
+import { useLocalizedCopy } from "~/i18n/localizedCopy";
 import { DeviceHostUpdates } from "./DeviceHostUpdates";
 import type { DevicePlatform, DeviceServiceState, EnvironmentId } from "@t3tools/contracts";
 import { Check, CircleAlert } from "lucide-react";
@@ -112,7 +113,7 @@ export function platformSetupStatus(
       ready: false,
       message:
         availabilities[0]?.reason ??
-        resolve(msg("{platform} support was not detected.", { platform: platformName(platform) })),
+        resolve(msg`${{ platform: platformName(platform) }} support was not detected.`),
     };
   }
   const readyHosts = supportingHosts.filter(
@@ -129,9 +130,7 @@ export function platformSetupStatus(
       return {
         ready: false,
         message: resolve(
-          msg("No {platform} devices were listed because device discovery reported a problem.", {
-            platform: platformName(platform),
-          }),
+          msg`No ${{ platform: platformName(platform) }} devices were listed because device discovery reported a problem.`,
         ),
       };
     }
@@ -160,18 +159,14 @@ export function platformSetupStatus(
     message:
       remoteHost?.kind === "eas"
         ? platform === "ios"
-          ? resolve(
-              msg("{host} starts iOS Simulators in the cloud with Expo Simulators.", { host }),
-            )
-          : resolve(
-              msg("{host} starts Android emulators in the cloud with Expo Simulators.", { host }),
-            )
+          ? resolve(msg`${{ host }} starts iOS Simulators in the cloud with Expo Simulators.`)
+          : resolve(msg`${{ host }} starts Android emulators in the cloud with Expo Simulators.`)
         : platform === "ios"
           ? host
-            ? resolve(msg("Xcode and iOS Simulator are available on {host}.", { host }))
+            ? resolve(msg`Xcode and iOS Simulator are available on ${{ host }}.`)
             : resolve(msg("Xcode and iOS Simulator are available."))
           : host
-            ? resolve(msg("The Android SDK and Emulator are available on {host}.", { host }))
+            ? resolve(msg`The Android SDK and Emulator are available on ${{ host }}.`)
             : resolve(msg("The Android SDK is available.")),
   };
 }
@@ -183,6 +178,7 @@ export function DeviceSetup(props: {
 }) {
   const canConfigure = useEnvironmentScope(props.environmentId, AuthSettingsWriteScope);
   const { t } = useI18n();
+  const copy = useLocalizedCopy();
   const configure = useAtomCommand(deviceEnvironment.configure);
   const list = useAtomCommand(deviceEnvironment.list, { reportFailure: false });
   const [pending, setPending] = useState<"hub" | "check" | "agent" | "complete" | null>(null);
@@ -209,13 +205,16 @@ export function DeviceSetup(props: {
   return (
     <>
       <WizardHeader
-        title={t("settings.devices.setup.title")}
-        description={t("settings.devices.setup.description")}
+        title={copy("settings.devices.setup.title", msg("Set up devices"))}
+        description={copy(
+          "settings.devices.setup.description",
+          msg("Review what runs on this environment before using simulators and emulators."),
+        )}
       >
         <WizardSteps
           steps={[
             t("settings.devices.setup.step.deviceHub"),
-            t("settings.devices.setup.step.simulators"),
+            copy("settings.devices.setup.step.simulators", msg("Simulators")),
             t("settings.devices.setup.step.agentAccess"),
           ]}
           currentStep={step}
@@ -228,13 +227,22 @@ export function DeviceSetup(props: {
         <DeviceHostUpdates state={props.state} environmentId={props.environmentId} />
         {step === 0 ? (
           <section className="space-y-3 text-sm">
-            <h3 className="font-medium">{t("settings.devices.setup.enableHub")}</h3>
+            <h3 className="font-medium">
+              {copy("settings.devices.setup.enableHub", msg("Enable device hub"))}
+            </h3>
             <div className="flex items-start justify-between gap-4">
-              <p className="text-muted-foreground">{t("settings.devices.hub.description")}</p>
+              <p className="text-muted-foreground">
+                {copy(
+                  "settings.devices.hub.description",
+                  msg(
+                    "Enable this environment to open simulators and emulators, whether they run here or on a remote device host.",
+                  ),
+                )}
+              </p>
               <Switch
                 checked={enabled}
                 disabled={!canConfigure || busy || pending !== null}
-                aria-label={t("settings.devices.setup.enableHub")}
+                aria-label={copy("settings.devices.setup.enableHub", msg("Enable device hub"))}
                 onCheckedChange={(checked) =>
                   void update("hub", {
                     enabled: Boolean(checked),
@@ -252,7 +260,9 @@ export function DeviceSetup(props: {
 
         {step === 1 || (step === 0 && enabled && localPlatformsUnavailable) ? (
           <section className={cn("space-y-3 text-sm", step === 0 && "mt-4")}>
-            <h3 className="font-medium">{t("settings.devices.setup.checkSupport")}</h3>
+            <h3 className="font-medium">
+              {copy("settings.devices.setup.checkSupport", msg("Check simulator support"))}
+            </h3>
             <DevicePlatformSetup
               state={props.state}
               checking={pending === "check"}
@@ -269,13 +279,28 @@ export function DeviceSetup(props: {
 
         {step === 2 ? (
           <section className="space-y-3 text-sm">
-            <h3 className="font-medium">{t("settings.devices.setup.allowAgentControl")}</h3>
+            <h3 className="font-medium">
+              {copy(
+                "settings.devices.setup.allowAgentControl",
+                msg("Allow agents to control devices"),
+              )}
+            </h3>
             <div className="flex items-start justify-between gap-4">
-              <p className="text-muted-foreground">{t("settings.devices.agent.description")}</p>
+              <p className="text-muted-foreground">
+                {copy(
+                  "settings.devices.agent.description",
+                  msg(
+                    "Allow new agent sessions in this environment to start and control local and remote devices, with required tools set up automatically.",
+                  ),
+                )}
+              </p>
               <Switch
                 checked={props.state.agentAccessEnabled}
                 disabled={!canConfigure || !enabled || busy || pending !== null}
-                aria-label={t("settings.devices.setup.allowAgentControl")}
+                aria-label={copy(
+                  "settings.devices.setup.allowAgentControl",
+                  msg("Allow agents to control devices"),
+                )}
                 onCheckedChange={(checked) =>
                   void update("agent", { agentAccessEnabled: Boolean(checked) })
                 }
@@ -283,7 +308,10 @@ export function DeviceSetup(props: {
             </div>
             <AgentDeviceSetupStatus state={props.state} pending={pending === "agent"} />
             <p className="text-xs text-muted-foreground">
-              {t("settings.devices.setup.manualControls")}
+              {copy(
+                "settings.devices.setup.manualControls",
+                msg("Leave this off to keep manual device controls without giving agents access."),
+              )}
             </p>
           </section>
         ) : null}
@@ -337,6 +365,7 @@ export function DeviceHubSetupStatus({
   readonly compact?: boolean;
 }) {
   const { t } = useI18n();
+  const copy = useLocalizedCopy();
   if (!pending && !deviceHubReadiness(state).ready) return null;
   return (
     <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -345,15 +374,15 @@ export function DeviceHubSetupStatus({
         ? state.hostStatus === "installing"
           ? compact
             ? t("settings.devices.setup.installing")
-            : t("settings.devices.setup.installingHub")
+            : copy("settings.devices.setup.installingHub", msg("Installing device hub…"))
           : state.hostStatus === "starting"
             ? compact
               ? t("settings.devices.setup.starting")
-              : t("settings.devices.setup.startingHub")
+              : copy("settings.devices.setup.startingHub", msg("Starting device hub…"))
             : compact
               ? t("settings.devices.setup.updating")
-              : t("settings.devices.setup.updatingHub")
-        : t("settings.devices.setup.hubReady")}
+              : copy("settings.devices.setup.updatingHub", msg("Updating device hub…"))
+        : copy("settings.devices.setup.hubReady", msg("Device hub is ready."))}
     </p>
   );
 }
@@ -365,13 +394,21 @@ function DevicePlatformSetup(props: {
   readonly onCheck: () => void;
 }) {
   const { t } = useI18n();
+  const copy = useLocalizedCopy();
   const m = useMessages();
   return (
     <div className="space-y-3">
       <PlatformStatus platform="iOS" status={platformSetupStatus(props.state, "ios", m)} />
       <PlatformStatus platform="Android" status={platformSetupStatus(props.state, "android", m)} />
       <DeviceHostDiagnostics hosts={props.state.hosts} hostStatuses={props.state.hostStatuses} />
-      <p className="text-xs text-muted-foreground">{t("settings.devices.setup.platformHint")}</p>
+      <p className="text-xs text-muted-foreground">
+        {copy(
+          "settings.devices.setup.platformHint",
+          msg(
+            "You can use either platform. Fixing a missing platform does not block the other one.",
+          ),
+        )}
+      </p>
       <Button size="compact" variant="outline" disabled={props.disabled} onClick={props.onCheck}>
         {props.checking ? <Spinner size="xs" /> : null}
         {props.checking
@@ -388,19 +425,20 @@ export function AgentDeviceSetupStatus(props: {
   readonly compact?: boolean;
 }) {
   const { t } = useI18n();
+  const copy = useLocalizedCopy();
   if (props.pending) {
     const label =
       props.state.hostStatus === "installing"
         ? props.compact
           ? t("settings.devices.setup.installing")
-          : t("settings.devices.setup.installingAgentTools")
+          : copy("settings.devices.setup.installingAgentTools", msg("Installing agent tools…"))
         : props.state.hostStatus === "starting"
           ? props.compact
             ? t("settings.devices.setup.starting")
-            : t("settings.devices.setup.startingAgentTools")
+            : copy("settings.devices.setup.startingAgentTools", msg("Starting agent tools…"))
           : props.compact
             ? t("settings.devices.setup.updating")
-            : t("settings.devices.setup.updatingAgentAccess");
+            : copy("settings.devices.setup.updatingAgentAccess", msg("Updating agent access…"));
     return (
       <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
         <Spinner size="xs" />
@@ -416,7 +454,7 @@ export function AgentDeviceSetupStatus(props: {
     return (
       <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
         <Check className="size-3 text-success" />
-        {t("settings.devices.setup.agentReady")}
+        {copy("settings.devices.setup.agentReady", msg("Agent tools are ready."))}
       </p>
     );
   }
@@ -428,7 +466,7 @@ function PlatformStatus(props: {
   readonly status: { readonly ready: boolean; readonly message: string };
   readonly compact?: boolean;
 }) {
-  const { t } = useI18n();
+  const copy = useLocalizedCopy();
   return (
     <div
       className={cn("flex gap-2", !props.compact && "rounded-md border border-border/60 px-3 py-2")}
@@ -442,7 +480,7 @@ function PlatformStatus(props: {
         <p className="font-medium">{props.platform}</p>
         <p className="text-xs text-muted-foreground">
           {props.compact && props.status.ready
-            ? t("settings.devices.setup.ready")
+            ? copy("settings.devices.setup.ready", msg("Ready"))
             : props.status.message}
         </p>
       </div>

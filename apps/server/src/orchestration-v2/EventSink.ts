@@ -105,7 +105,7 @@ export interface EventSinkV2Shape {
     source: Stream.Stream<A, E, R>,
     process: (event: A) => Effect.Effect<void, E2, R2>,
     after: Effect.Effect<boolean, E2, R2>,
-    canBatch: Effect.Effect<boolean, never, R2>,
+    canBatch: Effect.Effect<boolean, never, R2> | ((event: A) => Effect.Effect<boolean, never, R2>),
     priority?: ProviderCommitBatch.StreamPriority,
   ) => Effect.Effect<
     void,
@@ -122,7 +122,10 @@ export interface EventSinkV2Shape {
     input: LifecycleWriteOptions & {
       /** Only a durable restart may acknowledge its superseded consumer's exact terminal turn. */
       readonly restartTerminalSessionId?: ProviderSessionId;
+      readonly restoreLegacyImportThreadId?: ThreadId;
+      readonly moveTurnItemToEnd?: OrchestrationV2TurnItem["id"];
       /** Return no events if another thread owns this native session at commit time. */
+      readonly onlyIf?: Effect.Effect<boolean>;
       readonly unlessNativeThreadOwned?: Pick<
         OrchestrationV2ProviderThread,
         "driver" | "providerInstanceId" | "appThreadId" | "nativeThreadRef" | "nativeStorage"
@@ -139,6 +142,7 @@ export interface EventSinkV2Shape {
        * The batch must not also change that run's lifecycle.
        */
       readonly updateDelegatedCompletionOnly?: boolean;
+      readonly onlyIf?: Effect.Effect<boolean>;
       readonly unlessNativeThreadOwned?: Pick<
         OrchestrationV2ProviderThread,
         "driver" | "providerInstanceId" | "appThreadId" | "nativeThreadRef" | "nativeStorage"
@@ -296,6 +300,8 @@ export interface EventSinkV2Shape {
     readonly threadId?: ThreadId;
     readonly afterSequence?: number;
     readonly eventType?: OrchestrationV2DomainEvent["type"];
+    /** Ends at this sequence instead of following live events. */
+    readonly throughSequence?: number;
     /** Bound RPC subscribers; internal workers must not drop their subscription under load. */
     readonly bounded?: boolean;
   }) => Stream.Stream<OrchestrationV2StoredEvent, EventSinkV2Error>;
@@ -448,7 +454,8 @@ const layerBase: Layer.Layer<
 
     const normalizeEvents = Effect.fn("EventSink.normalizeEvents")(function* (
       offered: ReadonlyArray<OrchestrationV2DomainEvent>,
-      options: LifecycleWriteOptions = {},
+      options: LifecycleWriteOptions &
+        Pick<Parameters<EventSinkV2Shape["write"]>[0], "moveTurnItemToEnd"> = {},
     ) {
       const prepared = yield* Effect.forEach(offered, (event, index) =>
         Effect.gen(function* () {
@@ -600,6 +607,7 @@ const layerBase: Layer.Layer<
                 .normalize(
                   event.payload,
                   event.payload.runId === null ? undefined : runOrdinals.get(event.payload.runId),
+                  event.payload.id === options.moveTurnItemToEnd,
                 )
                 .pipe(Effect.map((payload) => ({ ...event, payload })))
             : Effect.succeed(event),
@@ -949,7 +957,10 @@ const layerBase: Layer.Layer<
 
     const writeEffect = Effect.fn("orchestrationV2.EventSink.write")(function* (
       input: Parameters<EventSinkV2Shape["writeWithEffects"]>[0] &
-        Pick<Parameters<EventSinkV2Shape["write"]>[0], "restartTerminalSessionId">,
+        Pick<
+          Parameters<EventSinkV2Shape["write"]>[0],
+          "restartTerminalSessionId" | "moveTurnItemToEnd" | "restoreLegacyImportThreadId"
+        >,
     ) {
       yield* Effect.annotateCurrentSpan({
         "orchestration_v2.command_id": input.commandId ?? null,
@@ -962,6 +973,9 @@ const layerBase: Layer.Layer<
       const { committed } = yield* commitThenPublish(
         projectedThreadIds(input.events),
         Effect.gen(function* () {
+          if (input.onlyIf !== undefined && !(yield* input.onlyIf)) {
+            return { committed: [], outcomes: [] };
+          }
           const lifecycleAccepted = yield* acceptLifecycle(input);
           const acceptedEvents = lifecycleAccepted
             ? input.events
@@ -977,6 +991,9 @@ const layerBase: Layer.Layer<
               driver: imported.driver,
               providerInstanceId: imported.providerInstanceId,
               nativeId: imported.nativeThreadRef.nativeId,
+              ...(input.restoreLegacyImportThreadId === imported.appThreadId
+                ? { restoreLegacyImportThreadId: imported.appThreadId }
+                : {}),
               storage: imported.nativeStorage ?? {
                 type: "unresolved",
                 reason: "legacy_missing_locator",
@@ -1559,6 +1576,12 @@ const layerBase: Layer.Layer<
           ...(input?.threadId === undefined ? {} : { threadId: input.threadId }),
           ...(input?.eventType === undefined ? {} : { eventType: input.eventType }),
         }).pipe(Stream.filter(matches));
+      if (input?.throughSequence !== undefined) {
+        const replayed = replay(input.throughSequence);
+        return input.bounded === true
+          ? replayed.pipe(Stream.map(projectStoredEventForWire))
+          : replayed;
+      }
       return Stream.unwrap(
         Effect.gen(function* () {
           let pubsub = liveEvents;

@@ -4,14 +4,18 @@ import { TimelineTailAnchor } from "./TimelineTailAnchor";
 import { T, useGT, useMessages, Var } from "gt-react";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/models";
-import { threadErrorText } from "@t3tools/client-runtime/state/threads";
+import {
+  historyGapSeamsByRow,
+  threadErrorText,
+  type ThreadHistoryGapSeam,
+} from "@t3tools/client-runtime/state/threads";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
 import { AudioPreviewUnmountContext } from "../files/AudioPreview";
 import { ThreadFindTimelineContext } from "./ThreadFindProvider";
 import { MarkdownFindContext } from "./markdownFindContext";
-import { useChatCanvas } from "./ChatCanvasContext";
+import { ChatCanvasTimelineContext } from "./ChatCanvasContext";
 import { WorkLogBlock } from "./WorkLog";
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import type { WorktreeSetupSnapshot } from "@t3tools/contracts";
@@ -108,13 +112,14 @@ import {
   resolveTimelineMinimapHitStrip,
   TIMELINE_MINIMAP_TARGET_OFFSET,
   timelineTurnFoldRunIdsByEntryId,
+  timelineRowHistoryEndOrdinal,
   liveAnswerPreview,
   type MessagesTimelineRow,
   type TimelineLatestRun,
 } from "./MessagesTimeline.logic";
 import { type ThreadFindMatch } from "./threadFind";
 import { useThreadFindNavigation } from "./useThreadFindNavigation";
-import { TooltipScrollDismissArea } from "../ui/tooltip";
+import { TooltipProvider, TooltipScrollDismissArea } from "../ui/tooltip";
 import { WorktreeSetupCard } from "./WorktreeSetupCard";
 import { useOpenPrLink } from "~/lib/openPullRequestLink";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
@@ -152,6 +157,7 @@ import {
   type WorkGroupViewState,
   type TimelineRow,
 } from "./timelineRowContext";
+import { McpServerIconsProvider } from "./McpServerIconsContext";
 import { TimelineRowTimestamp, ActivityShimmerOverlay } from "./TimelineRowParts";
 import {
   WorkGroupSection,
@@ -205,15 +211,6 @@ const TIMELINE_LIST_HEADER = <div className="h-3 sm:h-4" />;
 const TIMELINE_LIST_FADE_HEADER = (
   <div className="h-[var(--workspace-titlebar-scroll-fade-height)]" />
 );
-// A floating preview over the lower half of a narrow chat covers the timeline's last rows,
-// so the end must scroll them above it as it does for the composer.
-function resolveTimelineEndInset(composerInset: number, canvas: ReturnType<typeof useChatCanvas>) {
-  const frame = canvas?.layout.overlapsChat ? canvas.layout.frame : null;
-  const height = canvas?.container.height ?? 0;
-  if (!frame || frame.y + frame.height / 2 < height / 2) return composerInset;
-  return Math.max(composerInset, Math.ceil(height - frame.y));
-}
-
 /** The footer keeps the live label and composer gap in the same scroll flow. */
 const TimelineListFooter = memo(
   function TimelineListFooter({
@@ -221,6 +218,7 @@ const TimelineListFooter = memo(
     liveActivityRows,
     footerRef,
     onGrow,
+    status,
     children,
   }: {
     readonly children?: ReactNode;
@@ -228,6 +226,7 @@ const TimelineListFooter = memo(
     readonly liveActivityRows: ReadonlyArray<TimelineLiveActivityRow>;
     readonly footerRef: React.RefObject<HTMLDivElement | null>;
     readonly onGrow: (() => void) | undefined;
+    readonly status: ReactNode;
   }) {
     const contentRef = useRef<HTMLDivElement>(null);
     // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reports growth of the footer's content, which the list does not follow
@@ -271,8 +270,13 @@ const TimelineListFooter = memo(
           </div>
         ) : null}
         <div ref={contentRef}>{children}</div>
-        <div aria-hidden style={{ height: composerInset }} />
-        <div aria-hidden className="h-3 sm:h-4" />
+        <div className="relative min-h-4 overflow-clip">
+          {status === null ? null : (
+            <div className="pointer-events-none absolute inset-x-0 top-0">{status}</div>
+          )}
+          <div aria-hidden style={{ height: composerInset }} />
+          <div aria-hidden className="h-3 sm:h-4" />
+        </div>
       </div>
     );
   },
@@ -283,6 +287,7 @@ const TimelineListFooter = memo(
     previous.composerInset === next.composerInset &&
     previous.footerRef === next.footerRef &&
     previous.onGrow === next.onGrow &&
+    previous.status === next.status &&
     previous.liveActivityRows.length === next.liveActivityRows.length &&
     previous.liveActivityRows.every((row, index) => row === next.liveActivityRows[index]),
 );
@@ -331,6 +336,8 @@ export interface MessagesTimelineHistoryControls {
   readonly loading: boolean;
   readonly error: string | null;
   readonly onLoadEarlier: (throughEntryId?: string) => void;
+  readonly gaps?: ReadonlyArray<ThreadHistoryGapSeam>;
+  readonly onLoadGap?: (seamItemId: string) => Promise<unknown>;
 }
 
 interface MessagesTimelineProps {
@@ -393,6 +400,8 @@ interface MessagesTimelineProps {
   /** Which request is waiting, so a second one of the same kind is announced too. */
   awaitingRequestId?: string | null;
   footer?: ReactNode;
+  /** A transient line in the timeline's existing end padding. */
+  footerStatus?: ReactNode;
 
   listRef: React.RefObject<LegendListRef | null>;
   timelineEntries: ReadonlyArray<TimelineEntry>;
@@ -492,11 +501,13 @@ export function MessagesTimeline(props: MessagesTimelineProps) {
   const find = useContext(ThreadFindTimelineContext);
   const findOpen = find?.findOpen ?? props.findOpen;
   return (
-    <ConversationTimeline
-      {...props}
-      {...find}
-      liveFollowEnabled={!findOpen && props.liveFollowEnabled}
-    />
+    <McpServerIconsProvider environmentId={props.activeThreadEnvironmentId}>
+      <ConversationTimeline
+        {...props}
+        {...find}
+        liveFollowEnabled={!findOpen && props.liveFollowEnabled}
+      />
+    </McpServerIconsProvider>
   );
 }
 
@@ -536,6 +547,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   providerStarting = null,
   worktreeSetup = null,
   footer = null,
+  footerStatus = null,
   onCancelWorktreeSetup,
   retryableWorkspacePreparationRunIds = EMPTY_RUN_IDS,
   onRetryWorkspacePreparation,
@@ -604,8 +616,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
 }: MessagesTimelineProps) {
   const { language } = useI18n();
   const gt = useGT();
-  const canvas = useChatCanvas();
-  const contentInsetEndAdjustment = resolveTimelineEndInset(composerInsetEnd, canvas);
+  const canvas = use(ChatCanvasTimelineContext);
+  const previewEndInset = canvas?.previewEndInset;
+  const contentInsetEndAdjustment =
+    previewEndInset == null ? composerInsetEnd : Math.max(composerInsetEnd, previewEndInset);
   const listIdentityKey = displayThreadKey ?? routeThreadKey;
   const navigationThreadKey = textPlaybackNavigation?.threadKey ?? listIdentityKey;
   const createPlaybackSnapshot = (threadKey: string, entries: ReadonlyArray<TimelineEntry>) => ({
@@ -845,8 +859,12 @@ const ConversationTimeline = memo(function ConversationTimeline({
 
   const preserveDisclosurePosition = (
     anchorKey: string,
-    reveal?: { readonly entryId?: string | undefined; readonly contentKey?: string | undefined },
+    options?:
+      | boolean
+      | { readonly entryId?: string | undefined; readonly contentKey?: string | undefined },
   ) => {
+    const pauseLiveFollow = options === true;
+    const reveal = typeof options === "object" ? options : undefined;
     const list = listRef.current;
     disclosureRevealRef.current = null;
     if (smoothStreaming) {
@@ -854,7 +872,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       return;
     }
     // An anchor ends end-follow until the reader scrolls, so a streaming turn keeps the live end.
-    if (!list || (isWorking && list.getState().isFollowingEnd)) return;
+    if (!list || (!pauseLiveFollow && isWorking && list.getState().isFollowingEnd)) return;
     if (reveal) {
       disclosureRevealRef.current = {
         key: anchorKey,
@@ -882,10 +900,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     });
   };
   const onToggleWorkGroup = (groupId: string, anchorKey: string) => {
-    preserveDisclosurePosition(
-      anchorKey,
-      expandedWorkGroupIds.has(groupId) ? undefined : { contentKey: `${groupId}:details` },
-    );
+    preserveDisclosurePosition(anchorKey, true);
     setExpandedWorkGroupIds((existing) => {
       const next = new Set(existing);
       if (next.has(groupId)) {
@@ -993,7 +1008,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
             (entry.kind === "message" &&
               entry.message.role === "assistant" &&
               entry.message.id === citationRequest.citation.messageId) ||
-            (entry.kind === "sent-message" && entry.id === citationRequest.citation.messageId),
+            ((entry.kind === "sent-message" || entry.kind === "proposed-plan") &&
+              entry.id === citationRequest.citation.messageId),
         )
       : undefined;
   if (citationRequest && citedEntry) {
@@ -1067,6 +1083,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     turnDiffSummaries,
     supportsConversationRollback,
     threadStartCheckpointAvailable,
+    historyGaps: historyControls?.gaps?.length ? historyControls.gaps : undefined,
     availableRevertTurnCounts,
     worktreeSetup,
     toolCallVisibility,
@@ -1596,17 +1613,23 @@ const ConversationTimeline = memo(function ConversationTimeline({
           firstBufferedRow.getBoundingClientRect().top
         : state.scroll;
     const visibleRange = resolveTimelineMinimapVisibleRange({ ...state, scroll });
+    // Long threads share a strip between items; it is in view if any of them is.
+    const stripsInView = new Map<HTMLSpanElement, boolean>();
     for (const [index, item] of minimapItems.entries()) {
       const strip = minimapStripMap.get(item.id);
+      if (!strip) continue;
       const inView = isTimelineMinimapTurnVisible(
         item.rowIndex,
         minimapItems[index + 1]?.rowIndex,
         visibleRange.start,
         visibleRange.end,
       );
+      stripsInView.set(strip, inView || stripsInView.get(strip) === true);
+    }
+    for (const [strip, inView] of stripsInView) {
       const next = inView ? "true" : "false";
       // Avoid dirtying style state on every scroll tick for unchanged strips.
-      if (strip && strip.dataset.inView !== next) {
+      if (strip.dataset.inView !== next) {
         strip.dataset.inView = next;
       }
     }
@@ -1714,6 +1737,18 @@ const ConversationTimeline = memo(function ConversationTimeline({
     }
     scheduleMinimapRefresh();
   };
+  const handleScrollStable = useStableCallback(handleScroll);
+  const citationPositioningIdentityRef = useRef<string | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- citation positioning suppresses onIsAtEndChange during scroll, and settling emits no further scroll event
+  useLayoutEffect(() => {
+    if (citationPositioning) {
+      citationPositioningIdentityRef.current = listIdentityKey;
+      return;
+    }
+    const settledSameThread = citationPositioningIdentityRef.current === listIdentityKey;
+    citationPositioningIdentityRef.current = null;
+    if (settledSameThread) handleScrollStable();
+  }, [citationPositioning, handleScrollStable, listIdentityKey]);
 
   const handleItemSizeChanged = (info: { itemKey: string; size: number }) => {
     listLayout.itemSizeChanged(layoutRef.current, info);
@@ -1854,26 +1889,23 @@ const ConversationTimeline = memo(function ConversationTimeline({
             label={
               parentThreadLink.relation?.label ??
               (parentThreadLink.sideChat
-                ? gt("Context from", {
-                    $context: "divider label; the parent thread title follows as a link",
-                  })
-                : gt("Subagent of", {
-                    $context: "divider label; the parent thread title follows as a link",
-                  }))
+                ? gt({
+                    context: "divider label; the parent thread title follows as a link",
+                  })`Context from`
+                : gt({
+                    context: "divider label; the parent thread title follows as a link",
+                  })`Subagent of`)
             }
             detail={
               parentThreadLink.environmentLabel === undefined
                 ? parentThreadLink.title
-                : gt("{title} on {environment}", {
-                    title: parentThreadLink.title,
-                    environment: parentThreadLink.environmentLabel,
-                  })
+                : gt`${{ title: parentThreadLink.title }} on ${{ environment: parentThreadLink.environmentLabel }}`
             }
             icon={parentThreadLink.sideChat ? MessagesSquareIcon : BotIcon}
             {...(parentThreadLink.open === undefined
               ? {}
               : {
-                  actionLabel: parentThreadLink.relation?.actionLabel ?? gt("Open parent thread"),
+                  actionLabel: parentThreadLink.relation?.actionLabel ?? gt`Open parent thread`,
                   onAction: parentThreadLink.open,
                 })}
           />
@@ -2062,6 +2094,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     smoothMarkdownPreload,
     smoothTextFadeDurationMs,
     smoothTextYieldDurationMs,
+    liveFollowEnabled,
     statusEntranceIdentity,
     statusEntranceEnabled,
     claimStatusEntrance,
@@ -2130,8 +2163,22 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onOpenWorktreeSetupTerminal: onOpenWorktreeSetupTerminal ?? null,
     workGroupViewState,
   };
+  const gapSeamsByRow = historyGapSeamsByRow(
+    historyControls?.gaps,
+    rows,
+    timelineRowHistoryEndOrdinal,
+  );
+  const gapRowsKey = gapSeamsByRow.size === 0 ? "" : JSON.stringify([...gapSeamsByRow]);
+  const onLoadGap = historyControls?.onLoadGap;
+  const gapControls = (rowId: string | null) =>
+    onLoadGap
+      ? gapSeamsByRow
+          .get(rowId)
+          ?.map((seam) => <TimelineHistoryGap key={seam} onLoad={() => onLoadGap(seam)} />)
+      : null;
   const renderItem = ({ item }: { item: MessagesTimelineRow }) => (
     <TimelineRowCtx value={sharedState}>
+      {gapControls(item.id)}
       <div
         className="messages-timeline-row-frame"
         onPlayCapture={(event) => onAudioPlaybackChange(item.id, event)}
@@ -2151,14 +2198,22 @@ const ConversationTimeline = memo(function ConversationTimeline({
       </div>
     </TimelineRowCtx>
   );
+  const listExtraData = {
+    identity: listIdentityKey,
+    rowCount: rows.length,
+    sharedState,
+    gapRowsKey,
+  };
   const timelineListFooter = (
     <TimelineListFooter
       composerInset={anchoredEndSpace ? 0 : contentInsetEndAdjustment}
       liveActivityRows={liveActivityRows}
       footerRef={timelineFooterRef}
       onGrow={onFooterGrow}
+      status={footerStatus}
     >
       {/* Plain `footer` children keep the memoized footer from rendering per streamed chunk. */}
+      {gapControls(null)}
       {unmatchedPendingApprovals.length > 0 ? (
         <>
           {footer}
@@ -2204,19 +2259,28 @@ const ConversationTimeline = memo(function ConversationTimeline({
       <>
         {activityAnnouncer}
         <div
-          className="flex h-full items-center justify-center ps-(--chat-lane-inset-start) pe-(--chat-lane-inset-end)"
-          style={{ paddingBottom: emptyPlaceholderInset }}
+          className="relative flex h-full min-h-0 items-center justify-center ps-(--chat-lane-inset-start) pe-(--chat-lane-inset-end)"
+          data-timeline-loading={hideEmptyPlaceholder ? "true" : undefined}
+          style={{ paddingBottom: hideEmptyPlaceholder ? undefined : emptyPlaceholderInset }}
         >
-          <p className="text-sm text-muted-foreground">
-            <T>Send a message to start the conversation.</T>
-          </p>
+          {footerStatus === null ? null : (
+            <div className="chat-composer-lane pointer-events-none absolute inset-x-0 top-0">
+              {listHeaderLeadingContent}
+              {footerStatus}
+            </div>
+          )}
+          {hideEmptyPlaceholder ? null : (
+            <p className="text-sm text-muted-foreground">
+              <T>Send a message to start the conversation.</T>
+            </p>
+          )}
         </div>
       </>
     );
   }
 
   return (
-    <>
+    <TooltipProvider>
       {activityAnnouncer}
       <MarkdownFindContext value={findActive}>
         <StreamingFootnoteProvider>
@@ -2241,7 +2305,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
                     <LegendList<MessagesTimelineRow>
                       ref={setTimelineList}
                       data={structuralRows}
-                      extraData={sharedState}
+                      extraData={listExtraData}
                       keyExtractor={keyExtractor}
                       getItemType={getItemType}
                       renderItem={renderItem}
@@ -2297,6 +2361,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
                       onScroll={handleScroll}
                       onItemSizeChanged={handleItemSizeChanged}
                       onMetricsChange={scheduleMinimapRefresh}
+                      showsHorizontalScrollIndicator={false}
                       tabIndex={-1}
                       data-workspace-focus-default
                       className={cn(
@@ -2333,7 +2398,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
           <TimelineLayoutCommit layoutRef={layoutRef} requestRef={layoutCommitRef} />
         </StreamingFootnoteProvider>
       </MarkdownFindContext>
-    </>
+    </TooltipProvider>
   );
 });
 
@@ -2347,27 +2412,70 @@ function TimelineHistoryControl(props: MessagesTimelineHistoryControls) {
     <div className="messages-timeline-row-frame">
       <div className="chat-content-lane flex flex-col gap-1.5 pb-2">
         {props.hasMoreHistory ? (
-          <button
-            type="button"
+          <TimelineHistoryDivider
             disabled={props.loading}
-            aria-label={gt("Load earlier turns")}
+            aria-label={gt`Load earlier turns`}
             onClick={() => props.onLoadEarlier()}
-            className="flex w-full cursor-pointer items-center gap-3 py-1.5 text-muted-foreground text-xs hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default"
           >
-            <span aria-hidden="true" className="h-px flex-1 bg-border/70" />
-            <span className="shrink-0">
-              {props.loading ? gt("Loading earlier turns…") : gt("Load earlier turns")}
-            </span>
-            <span aria-hidden="true" className="h-px flex-1 bg-border/70" />
-          </button>
+            {props.loading ? gt`Loading earlier turns…` : gt`Load earlier turns`}
+          </TimelineHistoryDivider>
         ) : null}
         {props.error !== null ? (
-          <p role="status" className="text-center text-muted-foreground text-xs">
+          <p role="status" className="wrap-anywhere text-center text-muted-foreground text-xs">
             {threadErrorText(props.error, messages)}
           </p>
         ) : null}
       </div>
     </div>
+  );
+}
+
+function TimelineHistoryGap({ onLoad }: { onLoad: () => Promise<unknown> }) {
+  const gt = useGT();
+  const [loading, setLoading] = useState(false);
+  return (
+    <div className="messages-timeline-row-frame">
+      <div className="chat-content-lane pb-4">
+        <TimelineHistoryDivider
+          dashed
+          disabled={loading}
+          onClick={() => {
+            setLoading(true);
+            void onLoad().finally(() => setLoading(false));
+          }}
+        >
+          {loading ? gt`Loading skipped turns…` : gt`Load skipped turns`}
+        </TimelineHistoryDivider>
+      </div>
+    </div>
+  );
+}
+
+function TimelineHistoryDivider({
+  dashed = false,
+  children,
+  ...props
+}: {
+  readonly dashed?: boolean;
+  readonly children: ReactNode;
+  readonly disabled: boolean;
+  readonly onClick: () => void;
+  readonly "aria-label"?: string;
+}) {
+  const rule = cn(
+    "h-px flex-1",
+    dashed ? "border-border/70 border-t border-dashed" : "bg-border/70",
+  );
+  return (
+    <button
+      type="button"
+      {...props}
+      className="flex w-full cursor-pointer items-center gap-3 py-1.5 text-muted-foreground text-xs hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default"
+    >
+      <span aria-hidden="true" className={rule} />
+      <span className="shrink-0">{children}</span>
+      <span aria-hidden="true" className={rule} />
+    </button>
   );
 }
 
@@ -2567,7 +2675,7 @@ function ContextCompactionTimelineRow({
   const label =
     row.title && row.compacted
       ? row.tokenCounts
-        ? gt("{title} {before} → {after} tokens", { title: row.title, ...row.tokenCounts })
+        ? gt`${{ title: row.title }} ${{ before: row.tokenCounts.before }} → ${{ after: row.tokenCounts.after }} tokens`
         : row.title
       : row.label;
   const content = (
@@ -2653,7 +2761,7 @@ function useDeferredWorkLoading(
   useEffect(() => {
     if (row.expanded && anchorsKey && environmentId && threadId) loadOnExpand();
   }, [row.expanded, anchorsKey, environmentId, threadId]);
-  const error = anchorsKey && failed ? gt("Couldn't load work. Click to retry.") : null;
+  const error = anchorsKey && failed ? gt`Couldn't load work. Click to retry.` : null;
   const loading = ref !== null && row.expanded && anchorsKey !== "" && !failed;
   const toggle = () => {
     setFailed(false);
@@ -2667,7 +2775,7 @@ function useDeferredWorkLoading(
 function WorkHistorySkeleton() {
   const gt = useGT();
   return (
-    <div role="status" aria-label={gt("Loading work history")} className="space-y-2 px-1 pb-1 pt-3">
+    <div role="status" aria-label={gt`Loading work history`} className="space-y-2 px-1 pb-1 pt-3">
       {[0, 1, 2].map((index) => (
         <div key={index} className="flex items-center gap-2" aria-hidden="true">
           <Skeleton className="size-3 shrink-0" />

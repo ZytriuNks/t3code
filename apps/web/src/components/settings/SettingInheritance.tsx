@@ -1,5 +1,8 @@
+import { idleCompactionModeLabel } from "@t3tools/client-runtime/contract-labels";
 import {
   DEFAULT_SERVER_SETTINGS,
+  globalIdleCompaction,
+  IdleCompactionMode,
   PROJECT_FILE_BACKED_SETTINGS,
   type ProjectFileBackedSettingKey,
   resolveEnvironmentMachineKind,
@@ -8,7 +11,7 @@ import {
 } from "@t3tools/contracts";
 import { CheckIcon, ChevronRightIcon, LayersIcon } from "lucide-react";
 import * as Equal from "effect/Equal";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT, useMessages, plural, part, type Msg } from "gt-react";
 
 import { m, type MessageResolver } from "../../i18n/messages";
 import { cn } from "../../lib/utils";
@@ -65,11 +68,11 @@ const WRITING_STYLE_LABELS: Record<string, string> = {
   custom: msg("Custom instructions"),
 };
 
-const BACKGROUND_ACTIVITY_PROFILE_LABELS: Record<string, string> = {
+const BACKGROUND_ACTIVITY_PROFILE_LABELS: Record<string, string | Msg> = {
   balanced: msg("Balanced"),
   performance: msg("Performance"),
   "battery-saver": msg("Battery saver"),
-  custom: msg("Advanced", { $context: "background activity power profile" }),
+  custom: msg({ context: "background activity power profile" })`Advanced`,
 };
 
 function formatValue(
@@ -113,7 +116,8 @@ function formatValue(
     if (Array.isArray(value)) return copy.itemCount(value.length);
     if (typeof value === "object") {
       if (key === "backgroundActivity" && "profile" in value && typeof value.profile === "string") {
-        return BACKGROUND_ACTIVITY_PROFILE_LABELS[value.profile] ?? value.profile;
+        const label = BACKGROUND_ACTIVITY_PROFILE_LABELS[value.profile];
+        return label ? resolve(label) : value.profile;
       }
       if ("model" in value && typeof value.model === "string") return value.model;
       if ("mode" in value && typeof value.mode === "string") {
@@ -142,12 +146,20 @@ function formatValue(
   }
   if (typeof value === "boolean") {
     return value
-      ? resolve(msg("On", { $context: "setting value" }))
-      : resolve(msg("Off", { $context: "setting value" }));
+      ? resolve(msg({ context: "setting value" })`On`)
+      : resolve(msg({ context: "setting value" })`Off`);
   }
   if (typeof value === "number") {
     return key === "sidebarAutoSettleAfterDays"
-      ? resolve(msg("{count, plural, one {{count} day} other {{count} days}}", { count: value }))
+      ? resolve(
+          msg`${plural(
+            { count: value },
+            {
+              one: part`${{ count: value }} day`,
+              other: part`${{ count: value }} days`,
+            },
+          )}`,
+        )
       : String(value);
   }
   if (typeof value === "string") {
@@ -162,11 +174,21 @@ function formatValue(
         PULL_REQUEST_MERGE_METHOD_LABELS[value as keyof typeof PULL_REQUEST_MERGE_METHOD_LABELS],
       );
     }
+    if (key === "idleCompaction" || key === "compactIdleThreads") {
+      const mode = IdleCompactionMode.literals.find((candidate) => candidate === value);
+      if (mode) return idleCompactionModeLabel(mode, resolve);
+    }
     return value === "" ? resolve(msg("Empty")) : value;
   }
   if (Array.isArray(value)) {
     return resolve(
-      msg("{count, plural, one {{count} item} other {{count} items}}", { count: value.length }),
+      msg`${plural(
+        { count: value.length },
+        {
+          one: part`${{ count: value.length }} item`,
+          other: part`${{ count: value.length }} items`,
+        },
+      )}`,
     );
   }
   if (typeof value === "object") {
@@ -178,8 +200,8 @@ function formatValue(
     if ("mode" in value && typeof value.mode === "string") {
       if (key === "worktreeCleanup") {
         return value.mode === "off"
-          ? resolve(msg("Off", { $context: "setting value" }))
-          : resolve(msg("Custom", { $context: "setting value" }));
+          ? resolve(msg({ context: "setting value" })`Off`)
+          : resolve(msg({ context: "setting value" })`Custom`);
       }
       return key === "sourceControlWritingStyle"
         ? (() => {
@@ -189,7 +211,23 @@ function formatValue(
         : value.mode;
     }
   }
-  return resolve(msg("Custom", { $context: "setting value" }));
+  return resolve(msg({ context: "setting value" })`Custom`);
+}
+
+function settingValueForLayer(settings: ServerSettings, key: keyof ServerSettings): unknown {
+  return key === "idleCompaction" || key === "compactIdleThreads"
+    ? globalIdleCompaction(settings)
+    : settings[key];
+}
+
+export function isEnvironmentSettingCustomized(
+  settings: ServerSettings,
+  key: keyof ServerSettings,
+): boolean {
+  return !Equal.equals(
+    settingValueForLayer(settings, key),
+    settingValueForLayer(DEFAULT_SERVER_SETTINGS, key),
+  );
 }
 
 /** Matches resolveProjectSettings order. */
@@ -201,9 +239,10 @@ export function settingInheritanceLayers(
 ): readonly InheritanceLayer[] {
   const copy = typeof translator === "function" ? undefined : translator;
   const resolve = typeof translator === "function" ? translator : m;
-  const environmentValue = environmentSettings[key];
+  const environmentValue = settingValueForLayer(environmentSettings, key);
+  const defaultValue = settingValueForLayer(DEFAULT_SERVER_SETTINGS, key);
   const source = isProjectScopedSettingKey(key) ? target.sources[key] : "environment";
-  const environmentSet = !Equal.equals(environmentValue, DEFAULT_SERVER_SETTINGS[key]);
+  const environmentSet = !Equal.equals(environmentValue, defaultValue);
   const fileBacked = isProjectFileBackedSettingKey(key);
   const layers: InheritanceLayer[] = [];
   if (target.projectId !== null && isProjectScopedSettingKey(key)) {
@@ -240,12 +279,10 @@ export function settingInheritanceLayers(
     });
   }
   // File-backed defaults come from the resolver, not the schema's decoded null.
-  const builtIn = fileBacked
-    ? PROJECT_FILE_BACKED_SETTINGS[key].builtIn
-    : DEFAULT_SERVER_SETTINGS[key];
+  const builtIn = fileBacked ? PROJECT_FILE_BACKED_SETTINGS[key].builtIn : defaultValue;
   layers.push({
     key: "built-in",
-    label: copy?.layerDefault ?? resolve(msg("Default", { $context: "built-in default value" })),
+    label: copy?.layerDefault ?? resolve(msg({ context: "built-in default value" })`Default`),
     value: formatValue(key, builtIn, resolve, copy),
     effective: source === "environment" && !environmentSet,
     set: true,
@@ -302,10 +339,13 @@ export function SettingInheritance({
   const overrideSummary =
     overridingProjects.length > 0
       ? (copy?.projectOverrideSummary(summary, overridingProjects.length) ??
-        gt("{summary} · {count, plural, one {# project override} other {# project overrides}}", {
-          summary,
-          count: overridingProjects.length,
-        }))
+        gt`${{ summary }} · ${plural(
+          { count: overridingProjects.length },
+          {
+            one: part`${{ count: overridingProjects.length }} project override`,
+            other: part`${{ count: overridingProjects.length }} project overrides`,
+          },
+        )}`)
       : summary;
   const chains = targets.flatMap((target) => {
     const environment = environments.find(
@@ -339,7 +379,7 @@ export function SettingInheritance({
         resolution: {
           winner: winningLayer?.key,
           layers: layers.map(({ key, value }) => [key, value]),
-          settings: keys.map((settingKey) => target.settings[settingKey]),
+          settings: keys.map((settingKey) => settingValueForLayer(target.settings, settingKey)),
         },
       },
     ];
@@ -373,9 +413,7 @@ export function SettingInheritance({
                 variant="ghost-muted"
                 aria-label={
                   copy?.showSourceLabel(overrideSummary) ??
-                  gt("{overrideSummary}. Show where this value comes from", {
-                    overrideSummary,
-                  })
+                  gt`${{ overrideSummary }}. Show where this value comes from`
                 }
               />
             }
@@ -414,7 +452,7 @@ export function SettingInheritance({
                       )}
                     >
                       {layer.key === "environment"
-                        ? (copy?.layerEnvironment ?? gt("Environment"))
+                        ? (copy?.layerEnvironment ?? gt`Environment`)
                         : layer.label}
                     </span>
                     <span
@@ -468,7 +506,7 @@ export function SettingInheritance({
                           </span>
                           <span className="text-xs text-muted-foreground">
                             {winningLayer?.key === "environment"
-                              ? (copy?.layerEnvironment ?? gt("Environment"))
+                              ? (copy?.layerEnvironment ?? gt`Environment`)
                               : winningLayer?.label}
                           </span>
                           <ChevronRightIcon
@@ -530,7 +568,7 @@ export function SettingInheritance({
                       )}
                       {onClearOverrides ? (
                         <InlineButton onClick={() => onClearOverrides(overriding)}>
-                          {overriding.length === 1 ? gt("Reset it") : gt("Reset all")}
+                          {overriding.length === 1 ? gt`Reset it` : gt`Reset all`}
                         </InlineButton>
                       ) : null}
                     </div>

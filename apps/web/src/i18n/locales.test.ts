@@ -4,7 +4,6 @@ import { resolveWebLocaleSelection } from "./locales";
 
 describe("resolveWebLocaleSelection", () => {
   it.each([
-    ["system", ["en-GB"], "en", undefined],
     ["system", ["zh-TW", "en-GB"], "en", undefined],
     ["zh-CN", ["en-GB"], "zh", "zh-CN"],
     ["zh", ["en-GB"], "zh", "zh"],
@@ -16,6 +15,22 @@ describe("resolveWebLocaleSelection", () => {
     expect(resolveWebLocaleSelection(language, browserLocales)).toEqual({
       catalogLocale: catalog,
       formattingLocale: formatting,
+    });
+  });
+
+  it("system follows the desktop OS languages over the pinned browser list", () => {
+    const pinned = ["en-US", "fr-FR", "fr"];
+    expect(resolveWebLocaleSelection("system", pinned, ["fr-FR", "fr"])).toEqual({
+      catalogLocale: "fr",
+      formattingLocale: undefined,
+    });
+    expect(resolveWebLocaleSelection("system", pinned, [])).toEqual({
+      catalogLocale: "en",
+      formattingLocale: undefined,
+    });
+    expect(resolveWebLocaleSelection("de", pinned, ["fr-FR"])).toEqual({
+      catalogLocale: "de",
+      formattingLocale: "de",
     });
   });
 });

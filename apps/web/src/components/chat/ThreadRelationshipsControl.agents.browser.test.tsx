@@ -9,6 +9,7 @@ import * as DateTime from "effect/DateTime";
 import { useNavigate } from "@tanstack/react-router";
 import { expect, it, vi } from "vite-plus/test";
 import { act, render } from "../../../test/render";
+import { useRightPanelStore } from "../../rightPanelStore";
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
 import { SubagentTooltipContent } from "./SubagentTooltipContent";
 import "~/index.css";
@@ -27,6 +28,13 @@ const state = vi.hoisted(() => ({
 vi.mock("@tanstack/react-router", { spy: true });
 vi.mock("../../state/entities", () => ({
   useQuietThreadShell: () => null,
+  useHiddenThreadKeys: () => new Set(),
+  useAnyEnvironmentHiding: () => false,
+  useReopenedRemoteTasks: () => new Set(),
+  useQuietThreadProjection: (ref: { threadId: string } | null) => {
+    const projection = state.projection as { thread: { id: string } } | null;
+    return ref && projection?.thread.id === ref.threadId ? { projection } : null;
+  },
   useThreadProjection: (ref: { threadId: string } | null) => {
     const projection = state.projection as { thread: { id: string } } | null;
     return { projection: ref && projection?.thread.id === ref.threadId ? projection : null };
@@ -67,7 +75,9 @@ vi.mock("../../state/orchestration", async () => {
   return {
     orchestrationEnvironment: {
       stopWorkflow: { label: "stop-workflow", permissionAtom: () => granted },
+      threadTitles: () => null,
     },
+    threadTitlesRead: {},
   };
 });
 vi.mock("../ui/toast", () => ({ toastManager: { add: state.toast } }));
@@ -79,6 +89,12 @@ function setup() {
   state.projects = [];
   state.configs.clear();
   state.navigate.mockReset();
+  useRightPanelStore.setState({
+    byThreadKey: {},
+    threadPanelVisibilityByThreadKey: {},
+    userActionRevisionByThreadKey: {},
+    closeRevisionByThreadKey: {},
+  });
   state.command.mockReset().mockResolvedValue({ _tag: "Success" });
   state.workflowCommand.mockReset().mockResolvedValue({ _tag: "Success" });
   state.toast.mockReset();
@@ -131,11 +147,13 @@ it("opens child previews while retaining the parent conversation route", async (
       },
     ],
   };
-  const open = vi.fn();
-
-  await using screen = await render(panel("parent", "remote", open));
+  await using screen = await render(panel("parent", "remote"));
   await screen.getByRole("button", { name: /Worker/ }).click();
-  expect(open).toHaveBeenCalledExactlyOnceWith(child.id);
+  expect(
+    Object.values(useRightPanelStore.getState().byThreadKey).flatMap(
+      (threadState) => threadState.surfaces,
+    ),
+  ).toContainEqual({ id: "thread:child", kind: "thread", threadId: "child" });
   expect(state.navigate).not.toHaveBeenCalled();
   state.projection = {
     thread: child,
@@ -189,10 +207,13 @@ it("opens an archived child and disables a deleted child despite a stale archive
       },
     ],
   };
-  const open = vi.fn();
-  await using screen = await render(panel("parent", "remote", open));
+  await using screen = await render(panel("parent", "remote"));
   await screen.getByRole("button", { name: /Archived worker \d+[hm]/ }).click();
-  expect(open).toHaveBeenCalledExactlyOnceWith("child", true);
+  expect(
+    Object.values(useRightPanelStore.getState().byThreadKey).flatMap(
+      (threadState) => threadState.surfaces,
+    ),
+  ).toContainEqual({ id: "thread:child", kind: "thread", threadId: "child" });
   state.shells = [
     { environmentId: "remote", source: { ...child, deletedAt: DateTime.makeUnsafe("2026-10-27") } },
   ];
@@ -203,7 +224,6 @@ it("opens an archived child and disables a deleted child despite a stale archive
   expect(
     screen.getByRole("button", { name: /Stop subagent|Stop workflow/ }).elements(),
   ).toHaveLength(0);
-  expect(open).toHaveBeenCalledTimes(1);
 });
 
 it("does not turn a fork's inherited subagent history into live child controls", async () => {
@@ -504,9 +524,14 @@ it("opens every workflow member in the correct environment and keeps manual phas
     const button = screen.getByRole("button", { name: `Open ${agent.label} chat`, exact: true });
     await expect.element(button).toBeEnabled();
     await button.click();
-    expect(state.navigate).toHaveBeenLastCalledWith({
-      to: "/$environmentId/$threadId",
-      params: { environmentId: "remote", threadId: agent.childThreadId },
+    expect(
+      Object.values(useRightPanelStore.getState().byThreadKey).flatMap(
+        (threadState) => threadState.surfaces,
+      ),
+    ).toContainEqual({
+      id: `thread:${agent.childThreadId}`,
+      kind: "thread",
+      threadId: agent.childThreadId,
     });
   }
   expect(screen.container.textContent).toContain("6s");
@@ -532,7 +557,7 @@ it("opens every workflow member in the correct environment and keeps manual phas
   expect(members.elements()).toHaveLength(5);
   await screen.getByRole("button", { name: "Collapse Checkout review", exact: true }).click();
   expect(members.elements()).toHaveLength(0);
-  expect(state.navigate).toHaveBeenCalledTimes(7);
+  expect(state.navigate).not.toHaveBeenCalled();
 });
 
 it("groups and counts workflows by the workflow status rather than coordinator activity", async () => {
@@ -959,7 +984,13 @@ it("shows model, effort, speed and workspace details without inventing missing n
   ] as const) {
     state.projection = {
       ...projection,
-      subagents: [{ ...projection.subagents[0], model }],
+      subagents: [
+        {
+          ...projection.subagents[0],
+          model,
+          ...(model?.trim() ? {} : { origin: "provider_native" as const }),
+        },
+      ],
     };
     await screen.rerender(tooltip());
     expect(text()).toContain(expected);
@@ -984,7 +1015,7 @@ it("shows model, effort, speed and workspace details without inventing missing n
   ]) {
     state.projection = {
       ...projection,
-      subagents: [{ ...projection.subagents[0], driver, model: null }],
+      subagents: [{ ...projection.subagents[0], driver, model: null, origin: "provider_native" }],
     };
     await screen.rerender(tooltip());
     expect(text()).toContain("Not reported");
@@ -1046,7 +1077,7 @@ it("shows model, effort, speed and workspace details without inventing missing n
     ["cursor", fastMode, false, ""],
     ["opencode", fastMode, true, "Fast mode on"],
     ["cursor", fastMode, "true", ""],
-    ["cursor", serviceTier, "priority", ""],
+    ["cursor", serviceTier, "priority", "Fast mode on"],
   ] as const) {
     state.configs.set("test", {
       providers: [
@@ -1162,7 +1193,13 @@ it("shows model, effort, speed and workspace details without inventing missing n
   for (const model of ["custom/model-v1", "custom/model-v2"]) {
     state.projection = {
       ...projection,
-      subagents: [{ ...projection.subagents[0], model }],
+      subagents: [
+        {
+          ...projection.subagents[0],
+          model,
+          ...(model?.trim() ? {} : { origin: "provider_native" as const }),
+        },
+      ],
     };
     await rerender({
       ...child,

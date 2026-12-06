@@ -1,4 +1,5 @@
 import { useI18n } from "../i18n/I18nProvider";
+import { useLocalizedCopy } from "../i18n/localizedCopy";
 import { ComposerSelectControl } from "./chat/ComposerControl";
 import { ComposerContextLabel } from "./ComposerContextLabel";
 import { useAtomValue } from "@effect/atom-react";
@@ -7,7 +8,7 @@ import { primaryServerKeybindingsAtom } from "../state/server";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { PlusIcon, ScaleIcon } from "lucide-react";
 import { memo } from "react";
-import { T, useGT } from "gt-react";
+import { msg, T, useGT } from "gt-react";
 
 import { ADD_TO_MACHINE_LABEL_CLASS, type EnvironmentOption } from "./BranchToolbar.logic";
 import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
@@ -48,6 +49,7 @@ export const BranchToolbarEnvironmentSelector = memo(function BranchToolbarEnvir
 }: BranchToolbarEnvironmentSelectorProps) {
   const { t } = useI18n();
   const gt = useGT();
+  const copy = useLocalizedCopy();
   const composerFloatingLayerProps = useComposerMenuProps();
   const shortcutLabel = shortcutLabelForCommand(
     useAtomValue(primaryServerKeybindingsAtom),
@@ -64,7 +66,7 @@ export const BranchToolbarEnvironmentSelector = memo(function BranchToolbarEnvir
       value: environmentValue(env.environmentId),
       label: env.label,
     })),
-    ...(onAddToMachine ? [{ value: ADD_MACHINE_VALUE, label: gt("Add to another machine") }] : []),
+    ...(onAddToMachine ? [{ value: ADD_MACHINE_VALUE, label: gt`Add to another machine` }] : []),
   ];
 
   // Match the xs control's height and padding: the composer strip has no min-height,
@@ -80,14 +82,14 @@ export const BranchToolbarEnvironmentSelector = memo(function BranchToolbarEnvir
           className="size-3 shrink-0"
         />
         <ComposerContextLabel>
-          {activeEnvironment?.label ?? t("toolbar.environment.runOn")}
+          {activeEnvironment?.label ?? copy("toolbar.environment.runOn", msg("Run on"))}
         </ComposerContextLabel>
       </span>
     );
     return (
       <SharedTooltipTrigger
         render={lockedRow}
-        label={activeEnvironment?.label ?? t("toolbar.environment.runOn")}
+        label={activeEnvironment?.label ?? copy("toolbar.environment.runOn", msg("Run on"))}
       />
     );
   }
@@ -112,14 +114,16 @@ export const BranchToolbarEnvironmentSelector = memo(function BranchToolbarEnvir
           <ComposerSelectControl
             size="xs"
             className="min-w-0 max-w-full"
-            aria-label={t("toolbar.environment.runOn")}
+            aria-label={copy("toolbar.environment.runOn", msg("Run on"))}
             data-composer-shortcut="composer.host"
             data-composer-context-control
           />
         }
         label={
           <>
-            {autoEnvironmentLabel ?? activeEnvironment?.label ?? t("toolbar.environment.runOn")}
+            {autoEnvironmentLabel ??
+              activeEnvironment?.label ??
+              copy("toolbar.environment.runOn", msg("Run on"))}
             {shortcutLabel ? ` · ${shortcutLabel}` : null}
           </>
         }
@@ -138,7 +142,7 @@ export const BranchToolbarEnvironmentSelector = memo(function BranchToolbarEnvir
       </SharedTooltipTrigger>
       <SelectPopup alignItemWithTrigger={false} {...composerFloatingLayerProps}>
         <SelectGroup>
-          <SelectGroupLabel>{t("toolbar.environment.runOn")}</SelectGroupLabel>
+          <SelectGroupLabel>{copy("toolbar.environment.runOn", msg("Run on"))}</SelectGroupLabel>
           {onAutoEnvironment && (
             <SelectItem
               value={AUTO_VALUE}

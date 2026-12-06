@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
 import {
   CommandId,
@@ -25,7 +26,7 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 const layerTest = Layer.mergeAll(
   ThreadDeletionRecords.layer,
   NativeSessionBindings.layer,
-  ProjectionStore.layer,
+  ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
 ).pipe(Layer.provideMerge(SqlitePersistence.layerMemory));
 const R = ThreadId.make("R");
 const record: ThreadDeletionRecord = {

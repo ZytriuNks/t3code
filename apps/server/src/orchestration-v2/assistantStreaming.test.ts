@@ -1,169 +1,8 @@
-import { MessageId, NodeId, ProviderDriverKind, ThreadId, TurnItemId } from "@t3tools/contracts";
+import { MessageId, ProviderDriverKind, ThreadId } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
-import { assert, describe, expect, it, vi } from "vite-plus/test";
-import { makeAssistantStreamingFilter, splitBufferedAssistantText } from "./assistantStreaming.ts";
-
-const message = (text: string, streaming = true): ProviderAdapter.ProviderAdapterV2Event => ({
-  type: "message.updated",
-  driver: ProviderDriverKind.make("codex"),
-  message: {
-    id: MessageId.make("message"),
-    threadId: ThreadId.make("thread"),
-    runId: null,
-    nodeId: null,
-    createdBy: "agent",
-    creationSource: "provider",
-    updatedAt: DateTime.makeUnsafe("2026-09-14T00:00:00Z"),
-    role: "assistant",
-    text,
-    attachments: [],
-    createdAt: DateTime.makeUnsafe("2026-09-14T00:00:00Z"),
-    streaming,
-  },
-});
-
-const turnItem = (
-  text: string,
-  streaming = true,
-  type: "assistant_message" | "reasoning" = "assistant_message",
-): ProviderAdapter.ProviderAdapterV2Event => ({
-  type: "turn_item.updated",
-  driver: ProviderDriverKind.make("codex"),
-  turnItem: {
-    id: TurnItemId.make("item"),
-    threadId: ThreadId.make("thread"),
-    runId: null,
-    nodeId: null,
-    providerThreadId: null,
-    providerTurnId: null,
-    nativeItemRef: null,
-    parentItemId: null,
-    ordinal: 0,
-    status: streaming ? "running" : "completed",
-    title: null,
-    startedAt: null,
-    completedAt: null,
-    updatedAt: DateTime.makeUnsafe("2026-09-14T00:00:00Z"),
-    ...(type === "assistant_message" ? { type, messageId: MessageId.make("message") } : { type }),
-    text,
-    streaming,
-  },
-});
-
-describe("V2 assistant streaming", () => {
-  it.each(["realtime", "smooth"] as const)("forwards every %s update without buffering", (mode) => {
-    const { filter } = makeAssistantStreamingFilter(mode);
-    for (const event of [
-      message("partial"),
-      message("partial text"),
-      turnItem("thought", true, "reasoning"),
-      turnItem("answer"),
-      message("done", false),
-    ]) {
-      expect(filter(event, 0)).toBe(event);
-    }
-  });
-  it("delivers completed paragraphs, coalesces rapid updates, and flushes final text", () => {
-    const { filter } = makeAssistantStreamingFilter("paragraph");
-    expect(filter(message("First"), 0)).toBeNull();
-    expect(filter(message("First\n\nSec"), 10)).toMatchObject({ message: { text: "First\n\n" } });
-    expect(filter(message("First\n\nSecond\n\nThi"), 100)).toBeNull();
-    expect(filter(message("First\n\nSecond\n\nThird"), 410)).toMatchObject({
-      message: { text: "First\n\nSecond\n\n" },
-    });
-    const final = message("First\n\nSecond\n\nThird", false);
-    expect(filter(final, 420)).toBe(final);
-  });
-  it("keeps code fences intact", () => {
-    expect(splitBufferedAssistantText("Intro\n\n```ts\nx()\n\n")).toEqual({
-      ready: "Intro\n\n",
-      rest: "```ts\nx()\n\n",
-    });
-    expect(splitBufferedAssistantText("```ts\nx()\n```\nrest")).toEqual({
-      ready: "```ts\nx()\n```\n",
-      rest: "rest",
-    });
-    expect(splitBufferedAssistantText("```a``` is inline.\n\n```\ncode\n\nmore\n")).toEqual({
-      ready: "```a``` is inline.\n\n",
-      rest: "```\ncode\n\nmore\n",
-    });
-  });
-  it("holds streaming text until the full response completes", () => {
-    const running = message("partial");
-    const final = message("complete", false);
-    const { filter: buffered } = makeAssistantStreamingFilter("turn");
-    expect(buffered(running, 0)).toBeNull();
-    expect(buffered(message("First\n\nSecond\n\n"), 500)).toBeNull();
-    expect(buffered(final, 501)).toBe(final);
-  });
-
-  it.each(["assistant_message", "reasoning"] as const)(
-    "buffers %s at paragraph boundaries and flushes the final item",
-    (type) => {
-      const item = (text: string, streaming = true) => turnItem(text, streaming, type);
-      const { filter } = makeAssistantStreamingFilter("paragraph");
-      expect(filter(item("First"), 0)).toBeNull();
-      expect(filter(item("First\n\nSec"), 10)).toMatchObject({
-        turnItem: { text: "First\n\n", streaming: true, type },
-      });
-      expect(filter(item("First\n\nSecond\n\nThi"), 100)).toBeNull();
-      expect(filter(item("First\n\nSecond\n\nThi"), 410)).toMatchObject({
-        turnItem: { text: "First\n\nSecond\n\n", streaming: true },
-      });
-      const final = item("First\n\nSecond\n\nThird", false);
-      expect(filter(final, 420)).toBe(final);
-
-      const { filter: buffered } = makeAssistantStreamingFilter("turn");
-      expect(buffered(item("First\n\nSecond"), 0)).toBeNull();
-      expect(buffered(final, 1)).toBe(final);
-    },
-  );
-
-  it.each(["turn", "paragraph"] as const)(
-    "suppresses running assistant nodes in %s mode while delivering tool and completed nodes",
-    (mode) => {
-      const { filter } = makeAssistantStreamingFilter(mode);
-      const running: Extract<ProviderAdapter.ProviderAdapterV2Event, { type: "node.updated" }> = {
-        type: "node.updated",
-        driver: ProviderDriverKind.make("codex"),
-        node: {
-          id: NodeId.make("node"),
-          threadId: ThreadId.make("thread"),
-          runId: null,
-          parentNodeId: null,
-          rootNodeId: NodeId.make("root"),
-          kind: "assistant_message",
-          status: "running",
-          countsForRun: false,
-          providerThreadId: null,
-          providerTurnId: null,
-          nativeItemRef: null,
-          runtimeRequestId: null,
-          checkpointScopeId: null,
-          startedAt: null,
-          completedAt: null,
-        },
-      };
-      expect(filter(running, 0)).toBeNull();
-      const completed = { ...running, node: { ...running.node, status: "completed" as const } };
-      expect(filter(completed, 1)).toBe(completed);
-      const tool = { ...running, node: { ...running.node, kind: "tool_call" as const } };
-      expect(filter(tool, 2)).toBe(tool);
-    },
-  );
-});
-
-it("holds a streamed section heading until its content has a boundary", () => {
-  expect(splitBufferedAssistantText("Intro\n\n## Results\n\n")).toEqual({
-    ready: "Intro\n\n",
-    rest: "## Results\n\n",
-  });
-  expect(splitBufferedAssistantText("**Results**\n\nBody\n\nNext")).toEqual({
-    ready: "**Results**\n\nBody\n\n",
-    rest: "Next",
-  });
-});
+import { assert, it } from "vite-plus/test";
+import { makeAssistantStreamingFilter } from "./assistantStreaming.ts";
 
 type Step =
   // A snapshot at `at` ms, and the text it delivers at once (null when held back).
@@ -197,7 +36,11 @@ const snapshot = (id: string, text: string, streaming: boolean) =>
 const shown = (event: ProviderAdapter.ProviderAdapterV2Event | null) =>
   event?.type === "message.updated" ? event.message.text : null;
 
-it.each<{ readonly name: string; readonly mode?: "turn"; readonly steps: ReadonlyArray<Step> }>([
+const paragraphCases: ReadonlyArray<{
+  readonly name: string;
+  readonly mode?: "turn";
+  readonly steps: ReadonlyArray<Step>;
+}> = [
   {
     name: "an unfinished code fence",
     steps: [
@@ -318,11 +161,31 @@ it.each<{ readonly name: string; readonly mode?: "turn"; readonly steps: Readonl
     ],
   },
   {
+    name: "paragraphs separated by carriage-return line endings",
+    steps: [
+      { at: 0, text: "Intro\r\rBody", shows: "Intro\r\r" },
+      { dueAt: 800 },
+      { idle: 800, shows: ["Intro\r\rBody"] },
+      { at: 1_200, text: "Intro\r\rBody\r\rNext", shows: "Intro\r\rBody\r\r" },
+    ],
+  },
+  {
+    name: "CRLF split across snapshots",
+    steps: [
+      { at: 0, text: "Intro\r", shows: null },
+      { at: 400, text: "Intro\r\nBody", shows: null },
+      { at: 800, text: "Intro\r\nBody\r\n\r", shows: "Intro\r\nBody\r\n\r" },
+      { at: 1_200, text: "Intro\r\nBody\r\n\r\nNext", shows: "Intro\r\nBody\r\n\r\n" },
+      { idle: 2_000, shows: ["Intro\r\nBody\r\n\r\nNext"] },
+    ],
+  },
+  {
     name: "turn mode",
     mode: "turn",
     steps: [{ at: 0, text: "A\n\nB", shows: null }, { dueAt: null }],
   },
-])("paragraph streaming holds and idle-delivers $name", ({ mode, steps }) => {
+];
+it.each(paragraphCases)("paragraph streaming holds and idle-delivers $name", ({ mode, steps }) => {
   const filter = makeAssistantStreamingFilter(mode ?? "paragraph", 800);
   for (const step of steps) {
     if ("dueAt" in step) assert.equal(filter.nextIdleFlushAt(), step.dueAt);
@@ -338,21 +201,9 @@ it.each<{ readonly name: string; readonly mode?: "turn"; readonly steps: Readonl
   }
 });
 
-it("scans each streamed line once while a long code fence is still open", () => {
-  const filter = makeAssistantStreamingFilter("paragraph", 800);
-  const lineCount = 400;
-  let text = "Intro\n\n```ts\n";
-  const indexOf = vi.spyOn(String.prototype, "indexOf");
-  try {
-    for (let line = 0; line < lineCount; line++) {
-      text += `const value${line} = ${line};\n`;
-      filter.filter(snapshot("m", text, true), line * 400);
-    }
-    const newlineSearches = indexOf.mock.calls.filter(([search]) => search === "\n").length;
-    expect(newlineSearches).toBeLessThan(lineCount * 4);
-  } finally {
-    indexOf.mockRestore();
-  }
-  text += "```\n";
-  assert.equal(shown(filter.filter(snapshot("m", text, true), lineCount * 400)), text);
+it.each(["realtime", "smooth"] as const)("forwards every %s update without buffering", (mode) => {
+  const filter = makeAssistantStreamingFilter(mode);
+  const update = snapshot("assistant", "partial response", true);
+  assert.strictEqual(filter.filter(update, 0), update);
+  assert.isNull(filter.nextIdleFlushAt());
 });

@@ -37,6 +37,10 @@ it.effect.each(["success", "error", "timeout", "info"] as const)(
             return ChildProcessSpawner.makeHandle({
               pid: ChildProcessSpawner.ProcessId(999_999_998),
               exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+              exitStatus: Effect.succeed({
+                _tag: "Exited" as const,
+                code: ChildProcessSpawner.ExitCode(0),
+              }),
               isRunning: Effect.succeed(false),
               kill: () => Effect.void,
               unref: Effect.succeed(Effect.void),
@@ -55,6 +59,9 @@ it.effect.each(["success", "error", "timeout", "info"] as const)(
             // termination command; use this test process as a live sentinel.
             pid: ChildProcessSpawner.ProcessId(process.pid),
             exitCode: Deferred.await(exited),
+            exitStatus: Deferred.await(exited).pipe(
+              Effect.map((code) => ({ _tag: "Exited" as const, code })),
+            ),
             isRunning: Deferred.isDone(exited).pipe(Effect.map((done) => !done)),
             kill: () =>
               Deferred.succeed(exited, ChildProcessSpawner.ExitCode(0)).pipe(Effect.asVoid),

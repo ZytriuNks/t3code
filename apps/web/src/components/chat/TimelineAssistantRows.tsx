@@ -58,7 +58,9 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
   );
   const text = liveText ?? row.message.text;
   const messageText =
-    text || (row.message.streaming || row.suppressEmptyResponse ? "" : gt("(empty response)"));
+    !row.message.streaming && !row.suppressEmptyResponse && text.trim().length === 0
+      ? gt`(empty response)`
+      : text;
   const playbackResume = useTextPlaybackResume(
     ctx,
     row.projectedItem?.item.id,
@@ -88,6 +90,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
               key={ctx.displayThreadKey ?? ctx.routeThreadKey}
               text={messageText}
               renderInsights
+              previewMarkdownFences
               cwd={ctx.markdownCwd}
               agentDirectories={() =>
                 ctx.threadRef && row.projectedItem
@@ -180,6 +183,7 @@ export function SentMessageTimelineRow({
       >
         <ChatMarkdown
           text={row.text}
+          previewMarkdownFences
           cwd={ctx.markdownCwd}
           threadRef={ctx.threadRef ?? undefined}
           lineBreaks={shouldPreserveAssistantLineBreaks(row.text)}
@@ -230,7 +234,7 @@ function AssistantForkButton({
               () => setBusy(false),
             );
           }}
-          aria-label={gt("Fork from this response")}
+          aria-label={gt`Fork from this response`}
         />
       }
       label={
@@ -239,7 +243,7 @@ function AssistantForkButton({
         </>
       }
     >
-      <GitForkIcon className={cn("size-3", busy && "animate-pulse")} />
+      <GitForkIcon className={cn("size-3", busy && "motion-safe:animate-pulse")} />
     </SharedTooltipTrigger>
   );
 }
@@ -299,9 +303,6 @@ function AssistantMessageMeta({
         className,
       )}
     >
-      {projectedItem?.item.type === "assistant_message" ? (
-        <AssistantForkButton projectedItem={projectedItem} />
-      ) : null}
       {projectedItem && projectedItem.item.status !== "completed" ? (
         <AssistantStatusBadge status={projectedItem.item.status} />
       ) : null}
@@ -363,7 +364,7 @@ function AssistantReplyButton({ message, itemId }: { message: ChatMessage; itemI
           size="xs"
           variant="ghost-muted"
           onClick={reply}
-          aria-label={gt("Reply to this response")}
+          aria-label={gt`Reply to this response`}
         />
       }
       label={
@@ -423,6 +424,13 @@ export function ProposedPlanTimelineRow({
         cwd={ctx.markdownCwd}
         workspaceRoot={ctx.workspaceRoot}
         findActive={ctx.findActive}
+        citationSource={{
+          messageId: MessageId.make(row.id),
+          ...(ctx.threadRef ? { threadRef: ctx.threadRef } : {}),
+          itemKey: row.id,
+          request: ctx.citationRequest,
+          listRef: ctx.listRef,
+        }}
       />
     </div>
   );
@@ -541,7 +549,7 @@ function AssistantChangedFilesSectionInner({
     (status) => AsyncResult.getOrElse(status, () => null)?.workingTree.rootPath,
   );
   const repositories = turnSummary.repositories;
-  const rootGroupName = activeProject?.title ?? gt("Project folder");
+  const rootGroupName = activeProject?.title ?? gt`Project folder`;
   const groups: ReadonlyArray<ChangedFilesGroup> | undefined =
     repositories === undefined
       ? undefined
@@ -564,7 +572,7 @@ function AssistantChangedFilesSectionInner({
             totals: changedFileTotals(repository),
             relativePath: repository.relativePath,
             ...(repository.baselineMissing
-              ? { note: gt("This turn's changes in this repository cannot be listed.") }
+              ? { note: gt`This turn's changes in this repository cannot be listed.` }
               : {}),
           })),
         ];

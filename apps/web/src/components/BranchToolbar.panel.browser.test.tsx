@@ -1,24 +1,14 @@
 import { ensureLocalApi } from "../localApi";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { act, render } from "../../test/render";
+import { startAppLanguage, switchAppLanguage } from "../../test/appLocale";
 import { expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => ({
-  language: "en",
   worktreePath: "/tmp/worktree" as string | null,
   showContextMenu: vi.fn().mockResolvedValue("copy-path"),
   writeTextToClipboard: vi.fn().mockResolvedValue(true),
 }));
-
-vi.mock("../hooks/useSettings", async (original) => {
-  const actual = await original<typeof import("../hooks/useSettings")>();
-  type Settings = ReturnType<typeof actual.getClientSettings>;
-  return {
-    ...actual,
-    useClientSettings: <T,>(select: (settings: Settings) => T) =>
-      select({ ...actual.getClientSettings(), language: state.language as Settings["language"] }),
-  };
-});
 
 vi.mock("../hooks/useCopyToClipboard", async (original) => ({
   ...(await original<typeof import("../hooks/useCopyToClipboard")>()),
@@ -49,8 +39,8 @@ it("switches the current combined workspace menu language and keeps workspace se
   using _menu = vi
     .spyOn(ensureLocalApi().contextMenu, "show")
     .mockImplementation(state.showContextMenu);
-  await using root = await render(null, { container });
-  state.language = "en";
+  await startAppLanguage("en");
+  await using root = await render(null, { container, locale: false });
   const onChange = vi.fn();
   const show = () =>
     act(() =>
@@ -78,8 +68,7 @@ it("switches the current combined workspace menu language and keeps workspace se
     await show();
     await act(() => container.querySelector("button")!.click());
     expect(document.querySelector('[role="menu"]')?.textContent).toContain("Workspace");
-    state.language = "zh-CN";
-    await show();
+    await act(() => switchAppLanguage("zh-CN"));
     expect(document.querySelector('[role="menu"]')?.textContent).toContain("工作区");
     const worktree = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(
       (item) => item.textContent === "新工作树",
@@ -90,7 +79,7 @@ it("switches the current combined workspace menu language and keeps workspace se
   } finally {
     await act(() => root.unmount());
     container.remove();
-    state.language = "en";
+    await switchAppLanguage("en");
     state.worktreePath = "/tmp/worktree";
   }
 });
@@ -102,7 +91,6 @@ it("keeps machine choices usable when the combined row's workspace is locked", a
     .spyOn(ensureLocalApi().contextMenu, "show")
     .mockImplementation(state.showContextMenu);
   await using root = await render(null, { container });
-  state.language = "en";
   const onEnvironmentChange = vi.fn();
   try {
     await act(async () => {
@@ -168,7 +156,6 @@ it.each([
       .spyOn(ensureLocalApi().contextMenu, "show")
       .mockImplementation(state.showContextMenu);
     await using root = await render(null, { container });
-    state.language = "en";
     try {
       await act(async () => {
         await root.rerender(
@@ -191,14 +178,20 @@ it.each([
       });
       const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
       await act(async () => {
-        container.querySelector('[aria-label="Run context"]')!.dispatchEvent(event);
+        root
+          .getByRole("button", { name: /^Run context:/ })
+          .element()
+          .dispatchEvent(event);
       });
       expect(event.defaultPrevented).toBe(copiedPath !== null);
       if (copiedPath === null) {
         expect(state.showContextMenu).not.toHaveBeenCalled();
         expect(state.writeTextToClipboard).not.toHaveBeenCalled();
       } else {
-        expect(state.writeTextToClipboard).toHaveBeenCalledWith(copiedPath, "workspace path");
+        expect(state.writeTextToClipboard).toHaveBeenCalledWith(
+          copiedPath,
+          expect.objectContaining({ target: "workspace path" }),
+        );
       }
     } finally {
       await act(async () => root.unmount());

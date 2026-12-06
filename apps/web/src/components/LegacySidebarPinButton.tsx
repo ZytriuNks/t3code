@@ -54,9 +54,7 @@ export function LegacySidebarPinButton(props: {
                   toastManager.add(
                     stackedThreadToast({
                       type: "error",
-                      title: props.pinned
-                        ? gt("Failed to unpin thread")
-                        : gt("Failed to pin thread"),
+                      title: props.pinned ? gt`Failed to unpin thread` : gt`Failed to pin thread`,
                       description: failureMessage,
                     }),
                   );

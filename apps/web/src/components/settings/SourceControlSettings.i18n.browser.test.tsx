@@ -1,17 +1,8 @@
-import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts";
 import type { ReactNode } from "react";
 import { render } from "../../../test/render";
+import { startAppLanguage, switchAppLanguage } from "../../../test/appLocale";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-const localeState = vi.hoisted(() => ({ language: "zh-CN" as "zh-CN" | "en" }));
-
-vi.mock("../../hooks/useSettings", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../hooks/useSettings")>()),
-  useClientSettings: (selector?: (settings: typeof DEFAULT_CLIENT_SETTINGS) => unknown) => {
-    const settings = { ...DEFAULT_CLIENT_SETTINGS, language: localeState.language };
-    return selector ? selector(settings) : settings;
-  },
-}));
 vi.mock("../../state/query", () => ({
   useEnvironmentQuery: () => ({
     data: null,
@@ -20,7 +11,10 @@ vi.mock("../../state/query", () => ({
     refresh: vi.fn(),
   }),
 }));
-vi.mock("../../state/sourceControl", () => ({ sourceControlEnvironment: {} }));
+vi.mock("../../state/sourceControl", async (original) => ({
+  ...(await original<typeof import("../../state/sourceControl")>()),
+  sourceControlEnvironment: {},
+}));
 vi.mock("./SettingsScopeContext", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./SettingsScopeContext")>()),
   useSettingsScope: () => ({
@@ -61,19 +55,18 @@ function panel() {
 
 describe("SourceControlSettings localization", () => {
   it("renders the server environment empty state in Simplified Chinese", async () => {
-    localeState.language = "zh-CN";
-    await using screen = await render(panel());
+    await startAppLanguage("zh-CN");
+    await using screen = await render(panel(), { locale: false });
     await expect.element(screen.getByText("服务器环境", { exact: true })).toBeVisible();
     await expect
-      .element(screen.getByText("连接一个环境以检查其版本控制工具和托管集成。"))
+      .element(screen.getByText("连接一个环境以查看其版本控制工具和托管集成。"))
       .toBeVisible();
   });
 
   it("follows language changes without remounting the settings page", async () => {
-    localeState.language = "zh-CN";
-    await using screen = await render(panel());
-    localeState.language = "en";
-    await screen.rerender(panel());
+    await startAppLanguage("zh-CN");
+    await using screen = await render(panel(), { locale: false });
+    await switchAppLanguage("en");
     await expect.element(screen.getByText("Server environment", { exact: true })).toBeVisible();
     await expect
       .element(
@@ -82,8 +75,7 @@ describe("SourceControlSettings localization", () => {
         ),
       )
       .toBeVisible();
-    localeState.language = "zh-CN";
-    await screen.rerender(panel());
+    await switchAppLanguage("zh-CN");
     await expect.element(screen.getByText("服务器环境", { exact: true })).toBeVisible();
   });
 });

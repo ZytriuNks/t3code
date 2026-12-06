@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, describe, it } from "@effect/vitest";
 import {
   EventId,
@@ -75,7 +76,9 @@ const seed = Effect.fn("test.seedOwnership")(function* (
   }
 });
 
-const layerSql = ProjectionStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory));
+const layerSql = ProjectionStore.layer.pipe(
+  Layer.provide(Layer.merge(SqlitePersistence.layerMemory, NodeCrypto.layerDigest)),
+);
 describe("ThreadOwnership SQLite", () => {
   const layerTest = ThreadOwnership.layer.pipe(Layer.provideMerge(layerSql));
   it.effect("resolves only direct subagent ownership, crossing deleted nodes for delete", () =>

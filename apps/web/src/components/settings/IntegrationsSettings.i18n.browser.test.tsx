@@ -1,19 +1,18 @@
 import {
-  DEFAULT_CLIENT_SETTINGS,
   DEFAULT_UNIFIED_SETTINGS,
   EnvironmentId,
   type BrowserImportSource,
   type DeviceServiceState,
 } from "@t3tools/contracts";
-import { getTranslationsSnapshot } from "gt-react";
+import { useMessages } from "gt-react";
 import { StrictMode, type ReactNode } from "react";
 import "~/index.css";
+import { startAppLanguage, switchAppLanguage } from "../../../test/appLocale";
 import { render } from "../../../test/render";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 const mocks = vi.hoisted(() => ({
-  language: { current: "zh-CN" as "en" | "zh-CN" },
   listBrowserImportSources: vi.fn(),
   clearCookies: vi.fn(),
   clearCache: vi.fn(),
@@ -72,25 +71,10 @@ vi.mock("../../state/device", async (importOriginal) => ({
 }));
 vi.mock("../device/DeviceHostUpdates", () => ({ DeviceHostUpdates: () => null }));
 vi.mock("./DeviceSourcesSettings", () => ({ DeviceSourcesSettings: () => null }));
+// Browser profiles and the viewport live in the real client settings, which the app's language
+// runtime also reads. Only the primary-settings write, which would reach a server, is stubbed.
 vi.mock("../../hooks/useSettings", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../hooks/useSettings")>()),
-  PRIMARY_SETTINGS_UNAVAILABLE_MESSAGE: "Connect to an environment",
-  useClientSettings: (selector?: (settings: typeof DEFAULT_CLIENT_SETTINGS) => unknown) => {
-    const settings = {
-      ...DEFAULT_CLIENT_SETTINGS,
-      language: mocks.language.current,
-      browserProfiles: [{ id: "profile-work", name: "Work", kind: "persistent" as const }],
-      browserDefaultViewport: { _tag: "freeform" as const, width: 390, height: 844 },
-    };
-    return selector ? selector(settings) : settings;
-  },
-  getClientSettings: () => ({
-    ...DEFAULT_CLIENT_SETTINGS,
-    browserProfiles: [{ id: "profile-work", name: "Work", kind: "persistent" as const }],
-  }),
-  useClientSettingsHydrated: () => true,
-  usePrimarySettingsAvailable: () => true,
-  usePrimarySettings: () => DEFAULT_UNIFIED_SETTINGS,
   useUpdatePrimarySettings: () => vi.fn(),
 }));
 vi.mock("./useScopedSettings", async (importOriginal) => ({
@@ -118,6 +102,8 @@ vi.mock("./SettingsScopeContext", () => ({
 }));
 
 import { I18nProvider } from "../../i18n/I18nProvider";
+import { updateClientSettings } from "../../hooks/useSettings";
+import { platformSetupStatus } from "../device/DeviceSetup";
 import { BrowserSettingsPanel, DevicesSettingsPanel } from "./IntegrationsSettings";
 
 vi.mock("../../state/session", async (original) => ({
@@ -134,7 +120,6 @@ vi.mock("../../state/entities", async (original) => ({
   useServerConfigs: () => new Map(),
 }));
 function setup() {
-  mocks.language.current = "zh-CN";
   mocks.listBrowserImportSources.mockReset().mockResolvedValue([{ id: "chrome", name: "Chrome" }]);
   mocks.clearCookies.mockReset().mockResolvedValue(undefined);
   mocks.clearCache.mockReset().mockResolvedValue(undefined);
@@ -149,11 +134,22 @@ const panel = () => (
   </StrictMode>
 );
 
+/** Starts the app runtime in `language` with the profile fixtures every test here shares. */
+async function openPanel(language: "en" | "zh-CN") {
+  await startAppLanguage(language);
+  await updateClientSettings({
+    browserProfiles: [{ id: "profile-work", name: "Work", kind: "persistent" }],
+    browserDefaultViewport: { _tag: "freeform", width: 390, height: 844 },
+  });
+  return render(panel(), { locale: false });
+}
+
 describe("Integrations settings localization", () => {
   it("renders browser sections in Chinese and places devices after the browser", async () => {
     setup();
-    await using screen = await render(panel());
-    for (const label of ["浏览器", "浏览器配置文件", "默认浏览器视口", "设备"]) {
+    await using screen = await openPanel("zh-CN");
+    await screen.getByRole("button", { name: "高级", exact: true }).click();
+    for (const label of ["浏览", "浏览器配置", "默认浏览器视口", "设备"]) {
       await expect.element(screen.getByText(label, { exact: true })).toBeVisible();
     }
     const sections = [...screen.container.querySelectorAll("section[id]")].map((node) => node.id);
@@ -161,10 +157,10 @@ describe("Integrations settings localization", () => {
   });
   it("does not scan browser files when entering or revisiting settings", async () => {
     setup();
-    await using screen = await render(panel());
+    await using screen = await openPanel("zh-CN");
     expect(mocks.listBrowserImportSources).not.toHaveBeenCalled();
     await screen.unmount();
-    await using _reopened = await render(panel());
+    await using _reopened = await openPanel("zh-CN");
     expect(mocks.listBrowserImportSources).not.toHaveBeenCalled();
   });
   it("loads import sources only when opening the translated profiles menu", async () => {
@@ -175,11 +171,11 @@ describe("Integrations settings localization", () => {
         resolveSources = resolve;
       }),
     );
-    await using screen = await render(panel());
+    await using screen = await openPanel("zh-CN");
     await expect.element(screen.getByText("默认", { exact: true })).toBeVisible();
-    await expect.element(screen.getByRole("textbox", { name: "重命名Work" })).toBeVisible();
-    await screen.getByRole("button", { name: "添加配置文件" }).click();
-    await expect.element(page.getByText("空白配置文件", { exact: true })).toBeVisible();
+    await expect.element(screen.getByRole("textbox", { name: "重命名 Work" })).toBeVisible();
+    await screen.getByRole("button", { name: "添加浏览器配置" }).click();
+    await expect.element(page.getByText("空白浏览器配置", { exact: true })).toBeVisible();
     await expect.element(page.getByText("导入来源", { exact: true })).toBeVisible();
     await expect.element(page.getByText("正在查找浏览器…", { exact: true })).toBeVisible();
     expect(mocks.listBrowserImportSources).toHaveBeenCalledOnce();
@@ -187,12 +183,13 @@ describe("Integrations settings localization", () => {
     await expect.element(page.getByRole("menuitem", { name: "Chrome" })).toBeVisible();
     await expect.element(page.getByRole("menuitem", { name: "Chrome" })).toBeDisabled();
     await expect
-      .element(page.getByText("连接环境后才能导入 Cookie", { exact: true }))
+      .element(page.getByText("连接一个环境以导入 Cookie", { exact: true }))
       .toBeVisible();
   });
   it("localizes the browser and device controls", async () => {
     setup();
-    await using screen = await render(panel());
+    await using screen = await openPanel("zh-CN");
+    await screen.getByRole("button", { name: "高级", exact: true }).click();
     await screen.getByRole("combobox", { name: "默认浏览器视口", exact: true }).click();
     await expect.element(page.getByText("标准", { exact: true })).toBeVisible();
     await userEvent.keyboard("{Escape}");
@@ -200,71 +197,65 @@ describe("Integrations settings localization", () => {
     await expect.element(page.getByRole("option", { name: "浅色", exact: true })).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await expect
-      .element(screen.getByRole("combobox", { name: "链接打开位置" }))
-      .toHaveTextContent("默认浏览器");
+      .element(screen.getByRole("combobox", { name: "链接打开方式" }))
+      .toHaveTextContent("你的默认浏览器");
     for (const label of [
       "旋转为横向",
-      "链接打开位置",
+      "链接打开方式",
       "自动显示浮动预览",
       "设备中心",
-      "代理设备访问",
+      "智能体设备访问",
     ]) {
       await expect.element(screen.getByLabelText(label, { exact: true })).toBeVisible();
     }
-    await expect.element(screen.getByRole("button", { name: "刷新", exact: true })).toBeVisible();
   });
   it("clears a built-in profile and reports a saved profile removal failure", async () => {
     setup();
-    await using screen = await render(panel());
-    await screen.getByRole("button", { name: "Default选项" }).click();
+    await using screen = await openPanel("zh-CN");
+    await screen.getByRole("button", { name: "Default 的选项" }).click();
     await expect
-      .element(page.getByRole("menuitem", { name: "移除配置文件和数据" }))
+      .element(page.getByRole("menuitem", { name: "移除浏览器配置和数据" }))
       .not.toBeInTheDocument();
     await page.getByRole("menuitem", { name: "清除 Cookie 和缓存" }).click();
     await vi.waitFor(() =>
       expect(mocks.toastAdd).toHaveBeenCalledWith({
         type: "success",
-        title: "已清除Default的 Cookie 和缓存",
+        title: "已清除 Default 的 Cookie 和缓存",
       }),
     );
-    await screen.getByRole("button", { name: "Work选项" }).click();
+    await screen.getByRole("button", { name: "Work 的选项" }).click();
     await expect.element(page.getByRole("menuitem", { name: "设为默认" })).toBeVisible();
-    await page.getByRole("menuitem", { name: "移除配置文件和数据" }).click();
+    await page.getByRole("menuitem", { name: "移除浏览器配置和数据" }).click();
     await expect
-      .element(page.getByRole("heading", { name: "要移除“Work”吗？", exact: true }))
+      .element(page.getByRole("heading", { name: "移除“Work”？", exact: true }))
       .toBeVisible();
     expect(page.getByRole("alertdialog").element().textContent).toContain(
-      "server browser tabs close now",
+      "服务器上的浏览器标签页会立即关闭。",
     );
     mocks.clearCookies.mockRejectedValueOnce(new Error("locked"));
-    await page.getByRole("button", { name: "移除配置文件和数据", exact: true }).click();
+    await page.getByRole("button", { name: "移除浏览器配置", exact: true }).click();
     await expect
-      .element(page.getByText("无法删除配置文件数据。请重试。", { exact: true }))
+      .element(screen.getByText("无法删除浏览器配置数据，请重试。", { exact: true }))
       .toBeVisible();
   });
   it("follows a switch from English to Chinese without remounting", async () => {
     setup();
-    mocks.language.current = "en";
-    await using screen = await render(panel());
+    await using screen = await openPanel("en");
     await expect.element(screen.getByRole("button", { name: "Add profile" })).toBeVisible();
     await expect.element(screen.getByRole("textbox", { name: "Rename Work" })).toBeVisible();
     await screen.getByRole("button", { name: "Work options" }).click();
     await expect.element(page.getByRole("menuitem", { name: "Set as default" })).toBeVisible();
-    mocks.language.current = "zh-CN";
-    await screen.rerender(panel());
+    await switchAppLanguage("zh-CN");
     await expect.element(page.getByRole("menuitem", { name: "设为默认" })).toBeVisible();
     await expect
       .element(page.getByRole("menuitem", { name: "Set as default" }))
       .not.toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
-    await expect.element(screen.getByRole("button", { name: "添加配置文件" })).toBeVisible();
-    await expect.element(screen.getByRole("textbox", { name: "重命名Work" })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "添加浏览器配置" })).toBeVisible();
+    await expect.element(screen.getByRole("textbox", { name: "重命名 Work" })).toBeVisible();
     await expect.element(screen.getByLabelText("设备中心", { exact: true })).toBeVisible();
   });
 });
-
-import { platformSetupStatus } from "../device/DeviceSetup";
-import { getActiveLocale, m, setActiveLocale } from "../../i18n/messages";
 
 const deviceState = (overrides: Partial<DeviceServiceState> = {}): DeviceServiceState => ({
   hosts: [
@@ -291,18 +282,22 @@ const deviceState = (overrides: Partial<DeviceServiceState> = {}): DeviceService
   ...overrides,
 });
 
+/** Resolves the guidance the device panel shows, in the provider's language. */
+function PlatformGuidance({ platform }: { readonly platform: "ios" | "android" }) {
+  const messages = useMessages();
+  return <p>{platformSetupStatus(deviceState(), platform, messages).message}</p>;
+}
+
 describe("device setup guidance", () => {
   it("localizes the platform guidance through the GT catalog", async () => {
-    await getTranslationsSnapshot("zh");
-    const previousLocale = getActiveLocale();
-    setActiveLocale("zh");
-    try {
-      expect(platformSetupStatus(deviceState(), "ios", m).message).toContain(
-        "已安装 Xcode，但没有可用的 iOS 模拟器。",
-      );
-    } finally {
-      setActiveLocale(previousLocale);
-    }
+    await startAppLanguage("zh-CN");
+    await using screen = await render(
+      <I18nProvider>
+        <PlatformGuidance platform="ios" />
+      </I18nProvider>,
+      { locale: false },
+    );
+    await expect.element(screen.getByText(/已安装 Xcode，但没有可用的 iOS 模拟器。/)).toBeVisible();
   });
 
   it("directs users to install an iOS runtime and create an Android virtual device", () => {

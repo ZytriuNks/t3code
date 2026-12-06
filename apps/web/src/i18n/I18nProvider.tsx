@@ -5,7 +5,7 @@ import { createContext, type ReactNode, useContext, useSyncExternalStore } from 
 import { useClientSettings } from "../hooks/useSettings";
 import { resolveAppLanguage, type AppLanguage } from "./locale";
 import { translate, type MessageKey, type MessageValues } from "./messages";
-import { getFormattingLocale, getI18nSnapshot, persistGTLocale, subscribeI18n } from "./runtime";
+import { getFormattingLocale, getI18nSnapshot, subscribeI18n } from "./runtime";
 
 export interface I18nContextValue {
   readonly language: AppLanguage;
@@ -19,23 +19,18 @@ const I18nContext = createContext<I18nContextValue>({
   t: (key, values) => translate("en", key, values),
 });
 
-const reloadToSetting = (state: { readonly locale: string }) => persistGTLocale(state.locale);
-
 export function useFormattingLocale(): string | undefined {
   return useSyncExternalStore(subscribeI18n, getFormattingLocale, getFormattingLocale);
 }
 
 export function I18nProvider({ children }: { readonly children: ReactNode }) {
-  const { locale, translations } = useSyncExternalStore(
-    subscribeI18n,
-    getI18nSnapshot,
-    getI18nSnapshot,
-  );
+  const { locale } = useSyncExternalStore(subscribeI18n, getI18nSnapshot);
+  // GT loads each catalog itself; the runtime has it cached before it names the locale here.
   const preference = useClientSettings((settings) => settings.language);
   const language = resolveAppLanguage(locale, null);
   const t = (key: MessageKey, values?: MessageValues) => translate(language, key, values);
   return (
-    <GTProvider locale={locale} translations={translations} _reload={reloadToSetting}>
+    <GTProvider locale={locale}>
       <I18nContext value={{ language, preference, t }}>{children}</I18nContext>
     </GTProvider>
   );
@@ -47,15 +42,15 @@ export function useI18n(): I18nContextValue {
 
 export function useConnectionStatusCopy(): ConnectionStatusCopy {
   const { t } = useI18n();
-  return (() => ({
+  return {
     available: t("connection.available"),
     offline: t("connection.offline"),
     connecting: t("connection.connecting"),
     reconnecting: t("connection.reconnecting"),
-    reconnectingWithReason: (reason) => t("connection.reconnectingWithReason", { reason }),
+    reconnectingWithReason: (reason: string) => t("connection.reconnectingWithReason", { reason }),
     connected: t("connection.connected"),
     connectionFailed: t("connection.failed"),
-    connectionFailedWithReason: (reason) => t("connection.failedWithReason", { reason }),
+    connectionFailedWithReason: (reason: string) => t("connection.failedWithReason", { reason }),
     reconnectingTitle: t("connection.reconnectingTitle"),
-  }))();
+  };
 }

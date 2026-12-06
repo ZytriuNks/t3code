@@ -403,6 +403,7 @@ const makeRealPiProviderInstance = Effect.fn("test.makeRealPiProviderInstance")(
         return ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(999_999_998),
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+          exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) }),
           isRunning: Effect.succeed(false),
           kill: () => Effect.void,
           unref: Effect.succeed(Effect.void),
@@ -423,6 +424,7 @@ const makeRealPiProviderInstance = Effect.fn("test.makeRealPiProviderInstance")(
         // termination command; use this test process as a live sentinel.
         pid: ChildProcessSpawner.ProcessId(process.pid),
         exitCode: Deferred.await(exited),
+        exitStatus: Effect.map(Deferred.await(exited), (code) => ({ _tag: "Exited", code })),
         isRunning: Deferred.isDone(exited).pipe(Effect.map((done) => !done)),
         kill: () => Deferred.succeed(exited, ChildProcessSpawner.ExitCode(0)).pipe(Effect.asVoid),
         unref: Effect.succeed(Effect.void),
@@ -689,7 +691,7 @@ it.effect.each([
       const deleteRoot = delegatedChild ? ThreadId.make(`${threadId}:parent`) : threadId;
       const database = restartedScenario
         ? SqlitePersistence.layerFromPath(path.join(root, "statev2.sqlite"))
-        : SqlitePersistence.layerMemory;
+        : Layer.merge(SqlitePersistence.layerMemory, NodeCrypto.layerDigest);
       const piInstanceId = ProviderInstanceId.make("task8-pi");
       const piDriver = ProviderDriverKind.make("pi");
       const selection = { instanceId: piInstanceId, model: "default" };
@@ -1143,7 +1145,10 @@ it.effect(
           closeCompleted,
         });
         const provider = makeProvider([pi.instance]);
-        const runtime = makeRuntime(SqlitePersistence.layerMemory, provider);
+        const runtime = makeRuntime(
+          Layer.merge(SqlitePersistence.layerMemory, NodeCrypto.layerDigest),
+          provider,
+        );
 
         yield* Effect.gen(function* () {
           const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -1538,7 +1543,10 @@ it.effect(
           unloaded,
         });
         const provider = makeProvider([pi.instance]);
-        const runtime = makeRuntime(SqlitePersistence.layerMemory, provider);
+        const runtime = makeRuntime(
+          Layer.merge(SqlitePersistence.layerMemory, NodeCrypto.layerDigest),
+          provider,
+        );
 
         yield* Effect.gen(function* () {
           const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -1802,7 +1810,10 @@ it.effect(
       yield* fs.makeDirectory(config.attachmentsDir, { recursive: true });
       const attachmentFile = path.join(config.attachmentsDir, "task8-shared.bin");
       yield* fs.writeFileString(attachmentFile, "fixture bytes");
-      const database = SqlitePersistence.layerFromPath(config.dbPath);
+      const database = Layer.merge(
+        SqlitePersistence.layerFromPath(config.dbPath),
+        NodeCrypto.layerDigest,
+      );
       const provider = makeProvider();
       const cleanupEntered = yield* Deferred.make<void>();
       const cleanupRelease = yield* Deferred.make<void>();

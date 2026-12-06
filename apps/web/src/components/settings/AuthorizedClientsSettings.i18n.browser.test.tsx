@@ -1,20 +1,14 @@
 import { AuthSessionId, type AdvertisedEndpoint } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
+import { startAppLanguage, switchAppLanguage } from "../../../test/appLocale";
 import { render } from "../../../test/render";
 import "~/index.css";
 import type { ServerClientSessionRecord } from "../../environments/primary";
 import { I18nProvider } from "../../i18n/I18nProvider";
 import { PairingClientsList } from "./AuthorizedClientsSettings";
 
-const preference = vi.hoisted(() => ({ language: "en" as "en" | "zh-CN" }));
-vi.mock("../../hooks/useSettings", async (original) => ({
-  ...(await original<typeof import("../../hooks/useSettings")>()),
-  useClientSettings: <T,>(selector: (settings: typeof preference) => T) => selector(preference),
-}));
-
 function setup() {
-  preference.language = "en";
   const current: ServerClientSessionRecord = {
     sessionId: AuthSessionId.make("fixture-current"),
     subject: "fixture-device",
@@ -77,14 +71,14 @@ function setup() {
 describe("authorized client copy", () => {
   it("updates memoized device rows and an open share panel when the language changes", async () => {
     const { view } = setup();
-    await using screen = await render(view());
+    await startAppLanguage("en");
+    await using screen = await render(view(), { locale: false });
     await expect.element(screen.getByRole("heading", { name: "Pairing link" })).toBeVisible();
     await screen.getByRole("button", { name: "Share", exact: true }).click();
     await expect
       .element(screen.getByRole("button", { name: "Copy link", exact: true }))
       .toBeVisible();
-    preference.language = "zh-CN";
-    await screen.rerender(view());
+    await switchAppLanguage("zh-CN");
     await expect.element(screen.getByRole("heading", { name: "配对链接" })).toBeVisible();
     await expect.element(screen.getByText("此设备", { exact: true })).toBeVisible();
     await expect.element(screen.getByRole("button", { name: "已连接", exact: true })).toBeVisible();
@@ -92,17 +86,17 @@ describe("authorized client copy", () => {
       .element(screen.getByRole("button", { name: "复制链接", exact: true }))
       .toBeVisible();
     await expect
-      .element(screen.getByRole("button", { name: "仅复制代码", exact: true }))
+      .element(screen.getByRole("button", { name: "仅复制配对码", exact: true }))
       .toBeVisible();
   });
 
   it("translates the manual reveal fallback and revocation state", async () => {
     const { props, view } = setup();
     using _secure = vi.spyOn(window, "isSecureContext", "get").mockReturnValue(false);
-    await using screen = await render(view());
+    await startAppLanguage("en");
+    await using screen = await render(view(), { locale: false });
     await screen.getByRole("button", { name: "Show link", exact: true }).click();
-    preference.language = "zh-CN";
-    await screen.rerender(view());
+    await switchAppLanguage("zh-CN");
     await expect
       .element(page.getByRole("dialog").getByRole("heading", { name: /配对链接/ }))
       .toBeVisible();
@@ -114,7 +108,7 @@ describe("authorized client copy", () => {
       </I18nProvider>,
     );
     await expect
-      .element(screen.getByRole("button", { name: "正在撤销…", exact: true }))
+      .element(screen.getByRole("button", { name: "正在撤销授权…", exact: true }))
       .toBeDisabled();
   });
 });

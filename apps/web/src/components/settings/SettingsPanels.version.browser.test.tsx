@@ -4,18 +4,7 @@ import { AtomRegistry } from "effect/reactivity";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { act, render, stubGlobal } from "../../../test/render";
-
-const state = vi.hoisted(() => ({ language: "en" as "en" | "zh-CN" }));
-vi.mock("../../i18n/I18nProvider", async (original) => {
-  const { translate } = await import("../../i18n/messages");
-  return {
-    ...(await original<typeof import("../../i18n/I18nProvider")>()),
-    useI18n: () => ({
-      language: state.language,
-      t: (key: import("../../i18n/messages").MessageKey) => translate(state.language, key),
-    }),
-  };
-});
+import { startAppLanguage, switchAppLanguage } from "../../../test/appLocale";
 
 vi.mock("../../branding", async (original) => ({
   ...(await original<typeof import("../../branding")>()),
@@ -61,6 +50,7 @@ vi.mock("./CliCommandSettingsRow", () => ({ CliCommandSettingsRow: () => null })
 vi.mock("./MobileAppSettingsRow", () => ({ MobileAppSettingsRow: () => null }));
 vi.mock("./BackgroundActivitySettings", () => ({ BackgroundActivitySettingsRow: () => null }));
 import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts";
+import { I18nProvider } from "../../i18n/I18nProvider";
 import {
   AboutSettingsPanel,
   ChatSettingsPanel,
@@ -88,7 +78,6 @@ const installedState: DesktopUpdateState = {
 };
 
 function setup(getUpdateState?: () => Promise<DesktopUpdateState>) {
-  state.language = "en";
   const registry = AtomRegistry.make();
   let listener: ((state: DesktopUpdateState) => void) | undefined;
   const bridge = getUpdateState
@@ -106,16 +95,20 @@ function setup(getUpdateState?: () => Promise<DesktopUpdateState>) {
   return {
     view: () => (
       <RegistryContext.Provider value={registry}>
-        <AboutSettingsPanel />
+        <I18nProvider>
+          <AboutSettingsPanel />
+        </I18nProvider>
       </RegistryContext.Provider>
     ),
     // The titles checked for translation live on these four pages.
     titlesView: () => (
       <RegistryContext.Provider value={registry}>
-        <GeneralSettingsPanel />
-        <ChatSettingsPanel />
-        <DiffsSettingsPanel />
-        <AboutSettingsPanel />
+        <I18nProvider>
+          <GeneralSettingsPanel />
+          <ChatSettingsPanel />
+          <DiffsSettingsPanel />
+          <AboutSettingsPanel />
+        </I18nProvider>
       </RegistryContext.Provider>
     ),
     emit: (state: DesktopUpdateState) => {
@@ -132,11 +125,25 @@ function setup(getUpdateState?: () => Promise<DesktopUpdateState>) {
 describe("settings app version", () => {
   it("switches general setting titles to Chinese without remounting", async () => {
     using fixture = setup();
-    await using screen = await render(fixture.titlesView());
+    await startAppLanguage("en");
+    await using screen = await render(fixture.titlesView(), { locale: false });
     await expect.element(screen.getByRole("heading", { name: "Project grouping" })).toBeVisible();
-    state.language = "zh-CN";
-    await screen.rerender(fixture.titlesView());
-    for (const name of ["项目分组", "项目排序", "主动面板", "发送快捷键", "开源许可证"]) {
+    await expect
+      .element(
+        screen.getByRole("heading", {
+          name: "Open pull requests and changes panels proactively",
+          exact: true,
+        }),
+      )
+      .toBeVisible();
+    await switchAppLanguage("zh-CN");
+    for (const name of [
+      "项目分组",
+      "项目排序",
+      "发送快捷键",
+      "自动打开 PR 与改动面板",
+      "开源许可",
+    ]) {
       await expect.element(screen.getByRole("heading", { name, exact: true })).toBeVisible();
     }
     await expect
@@ -144,13 +151,14 @@ describe("settings app version", () => {
       .not.toBeInTheDocument();
   });
   it("shows the running desktop version instead of the web bundle or downloaded update", async () => {
+    await startAppLanguage("en");
     using fixture = setup(async () => ({
       ...installedState,
       status: "downloaded",
       availableVersion: "0.1.0-fork-8",
       downloadedVersion: "0.1.0-fork-8",
     }));
-    await using screen = await render(fixture.view());
+    await using screen = await render(fixture.view(), { locale: false });
     await expect.element(screen.getByText("0.1.0-fork-7", { exact: true })).toBeVisible();
     await expect.element(screen.getByText("0.1.0-fork-8", { exact: true })).not.toBeInTheDocument();
   });
@@ -160,7 +168,7 @@ describe("settings app version", () => {
       currentVersion: "0.1.0-fork-6",
     }));
     using fixture = setup(getUpdateState);
-    await using screen = await render(fixture.view());
+    await using screen = await render(fixture.view(), { locale: false });
     await expect.element(screen.getByText("0.1.0-fork-6", { exact: true })).toBeVisible();
     await act(() => fixture.emit(installedState));
     await expect.element(screen.getByText("0.1.0-fork-7", { exact: true })).toBeVisible();
@@ -168,7 +176,7 @@ describe("settings app version", () => {
   });
   it("uses the web bundle version without a desktop bridge", async () => {
     using fixture = setup();
-    await using screen = await render(fixture.view());
+    await using screen = await render(fixture.view(), { locale: false });
     await expect.element(screen.getByText("0.0.45", { exact: true })).toBeVisible();
   });
   it("replaces the fallback after the initial desktop state arrives", async () => {
@@ -177,7 +185,7 @@ describe("settings app version", () => {
       resolveInitial = resolve;
     });
     using fixture = setup(() => initial);
-    await using screen = await render(fixture.view());
+    await using screen = await render(fixture.view(), { locale: false });
     await expect.element(screen.getByText("0.0.45", { exact: true })).toBeVisible();
     await act(() => resolveInitial(installedState));
     await expect.element(screen.getByText("0.1.0-fork-7", { exact: true })).toBeVisible();

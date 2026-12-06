@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -708,7 +709,7 @@ it.effect.each(["first-delete", "pr37-binding", "pr37-projection"] as const)(
               NativeSessionBindings.layer,
             ),
           ),
-          Layer.provideMerge(SqlitePersistence.layerMemory),
+          Layer.provideMerge(Layer.merge(SqlitePersistence.layerMemory, NodeCrypto.layerDigest)),
         ),
       ),
     ),
@@ -1649,7 +1650,7 @@ it.effect.each([
               NativeSessionBindings.layer,
             ),
           ),
-          Layer.provideMerge(SqlitePersistence.layerMemory),
+          Layer.provideMerge(Layer.merge(SqlitePersistence.layerMemory, NodeCrypto.layerDigest)),
         ),
       ),
     ),
@@ -1725,7 +1726,7 @@ it.effect.each([
           attachmentRetirements: () => Effect.succeed([receipt]),
         }),
         IdAllocator.layer,
-        SqlitePersistence.layerMemory,
+        Layer.merge(SqlitePersistence.layerMemory, NodeCrypto.layerDigest),
       ),
     ),
   );
@@ -1776,7 +1777,9 @@ it.effect("a newer lifecycle plan cancels pending native Pi deletion at the root
     Effect.provide(
       Layer.mergeAll(
         IdAllocator.layer,
-        EffectOutbox.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+        EffectOutbox.layer.pipe(
+          Layer.provide(Layer.merge(SqlitePersistence.layerMemory, NodeCrypto.layerDigest)),
+        ),
       ),
     ),
   ),
@@ -3274,7 +3277,7 @@ it.effect.each([
             NativeSessionBindings.layer,
           ),
         ),
-        Layer.provideMerge(SqlitePersistence.layerMemory),
+        Layer.provideMerge(Layer.merge(SqlitePersistence.layerMemory, NodeCrypto.layerDigest)),
       ),
     ),
   ),

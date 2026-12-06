@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
   EventId,
@@ -74,9 +75,10 @@ function thread(
 }
 
 const database = SqlitePersistence.layerMemory;
-const stores = Layer.mergeAll(ProjectionStore.layer, EventStore.layer).pipe(
-  Layer.provide(database),
-);
+const stores = Layer.mergeAll(
+  ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
+  EventStore.layer,
+).pipe(Layer.provide(database));
 const layerTest = Layer.mergeAll(
   stores,
   database,

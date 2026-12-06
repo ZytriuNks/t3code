@@ -17,7 +17,7 @@ export function ScratchBaseDirectorySettings() {
   if (selectedProjectKey !== null || targets.length === 0) return null;
 
   return (
-    <SettingsSection title={gt("No-project chats")}>
+    <SettingsSection title={gt`No-project chats`}>
       <View className="gap-4 p-4">
         <Text className="text-sm text-foreground-muted">
           <T>
@@ -66,16 +66,14 @@ function ScratchBaseDirectoryField({ target }: { readonly target: SettingsTarget
     <View className="gap-3">
       <Text className="text-sm font-t3-medium text-foreground-muted">{target.label}</Text>
       <AppTextInput
-        accessibilityLabel={gt("No-project chats base directory on {environment}", {
-          environment: target.label,
-        })}
+        accessibilityLabel={gt`No-project chats base directory on ${{ environment: target.label }}`}
         className="min-h-11 rounded-xl border-continuous bg-card px-3 text-base text-foreground"
         value={draft ?? value}
         onChangeText={setDraft}
         onSubmitEditing={() => {
           if (nextValue !== value) void save(nextValue);
         }}
-        placeholder={gt("Default scratch directory")}
+        placeholder={gt`Default scratch directory`}
         autoCapitalize="none"
         autoCorrect={false}
         returnKeyType="done"
@@ -85,27 +83,23 @@ function ScratchBaseDirectoryField({ target }: { readonly target: SettingsTarget
         {nextValue !== value ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={gt("Save no-project chats base directory on {environment}", {
-              environment: target.label,
-            })}
+            accessibilityLabel={gt`Save no-project chats base directory on ${{ environment: target.label }}`}
             disabled={saving}
             onPress={() => void save(nextValue)}
             className="min-h-11 justify-center rounded-full bg-subtle-strong px-4 py-2 active:opacity-70"
           >
-            <Text className="text-sm font-t3-medium text-foreground">{gt("Save")}</Text>
+            <Text className="text-sm font-t3-medium text-foreground">{gt`Save`}</Text>
           </Pressable>
         ) : null}
         {value !== "" ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={gt("Use default no-project chats directory on {environment}", {
-              environment: target.label,
-            })}
+            accessibilityLabel={gt`Use default no-project chats directory on ${{ environment: target.label }}`}
             disabled={saving}
             onPress={() => void save("")}
             className="min-h-11 justify-center rounded-full bg-subtle px-4 py-2 active:opacity-70"
           >
-            <Text className="text-sm font-t3-medium text-foreground">{gt("Use default")}</Text>
+            <Text className="text-sm font-t3-medium text-foreground">{gt`Use default`}</Text>
           </Pressable>
         ) : null}
       </View>

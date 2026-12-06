@@ -66,7 +66,7 @@ export function SubagentModelInfo({
 }) {
   const gt = useGT();
   const prefix = `${info.providerLabel} · ${info.modelLabel}`;
-  const traits = [info.fast ? gt("Fast") : "", info.effortLabel].filter(Boolean).join(" ");
+  const traits = [info.fast ? gt`Fast` : "", info.effortLabel].filter(Boolean).join(" ");
   return (
     <Tooltip>
       <TooltipTrigger
@@ -79,7 +79,7 @@ export function SubagentModelInfo({
             {info.fast ? (
               <>
                 <ZapIcon className="size-3 fill-current opacity-80" aria-hidden />
-                <span className="sr-only">{gt("Fast")}</span>
+                <span className="sr-only">{gt`Fast`}</span>
               </>
             ) : null}
             {info.effortLabel}

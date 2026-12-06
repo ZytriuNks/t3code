@@ -7,7 +7,7 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import type { M } from "gt-i18n";
 
 export const DEFAULT_WEBHOOK_PROMPT = "Handle this webhook:\n{{body}}";
 
@@ -83,7 +83,7 @@ export interface WebhookFilterErrorCopy {
  */
 export function parseWebhookFilterDrafts(
   drafts: ReadonlyArray<WebhookFilterDraft>,
-  translate: WebhookFilterErrorCopy | MFunctionType = mFallback,
+  translate: WebhookFilterErrorCopy | M = mFallback,
 ): { readonly filters: ReadonlyArray<ScheduledTaskWebhookFilter> } | { readonly error: string } {
   const copy = typeof translate === "function" ? undefined : translate;
   const resolve = typeof translate === "function" ? translate : mFallback;
@@ -91,7 +91,7 @@ export function parseWebhookFilterDrafts(
     return {
       error:
         copy?.tooManyFilters(MAX_WEBHOOK_FILTERS) ??
-        resolve(msg("Use at most {max} filters.", { max: MAX_WEBHOOK_FILTERS })),
+        resolve(msg`Use at most ${{ max: MAX_WEBHOOK_FILTERS }} filters.`),
     };
   }
   const filters: ScheduledTaskWebhookFilter[] = [];
@@ -117,21 +117,14 @@ export function parseWebhookFilterDrafts(
           copy?.invalidFilter(index + 1, draft.op) ??
           (draft.op === "exists"
             ? resolve(
-                msg("Filter {number} needs a path under body, headers or query.", {
-                  number: index + 1,
-                }),
+                msg`Filter ${{ number: index + 1 }} needs a path under body, headers or query.`,
               )
             : draft.op === "in"
               ? resolve(
-                  msg(
-                    "Filter {number} needs a path under body, headers or query, and at least one value.",
-                    { number: index + 1 },
-                  ),
+                  msg`Filter ${{ number: index + 1 }} needs a path under body, headers or query, and at least one value.`,
                 )
               : resolve(
-                  msg("Filter {number} needs a path under body, headers or query, and a value.", {
-                    number: index + 1,
-                  }),
+                  msg`Filter ${{ number: index + 1 }} needs a path under body, headers or query, and a value.`,
                 )),
       };
     }

@@ -185,7 +185,7 @@ export const runDoctor = Effect.fn("runDoctor")(function* (
               Effect.flatMap((now) =>
                 Console.log(
                   `Done in ${formatElapsed(now - startedAt)}: ${formatBytes(result.beforeBytes)} -> ${formatBytes(result.afterBytes)}, ` +
-                    `${result.deletedEventCount} superseded events removed; deleted-thread reclamation: ` +
+                    `${result.deletedEventCount} superseded ${result.deletedEventCount === 1 ? "event" : "events"} removed; deleted-thread reclamation: ` +
                     `${reclamation.reclaimedThreadCount} threads eligible for reclamation, ` +
                     `${deletedDependentRowCount} dependent rows removed, ` +
                     `skipped threads: ${reclamation.skippedThreads.length}.`,
@@ -221,7 +221,9 @@ export const doctorCommand = Command.make("doctor", {
   Command.withHandler((flags) =>
     Effect.gen(function* () {
       const logLevel = yield* GlobalFlag.LogLevel;
-      const config = yield* resolveCliAuthConfig(flags, logLevel);
+      const config = yield* resolveCliAuthConfig(flags, logLevel, {
+        prepareDirectories: !flags.dryRun,
+      });
       yield* runDoctor(config, { fix: flags.fix, dryRun: flags.dryRun }).pipe(
         Effect.provide(Layer.merge(DatabaseMaintenance.layer, CliService.layer(config))),
       );

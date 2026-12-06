@@ -29,7 +29,12 @@ export class NativeSessionBindings extends Context.Service<
   NativeSessionBindings,
   {
     readonly checkImport: (
-      input: Pick<NativeSessionBinding, "driver" | "nativeId" | "storage" | "providerInstanceId">,
+      input: Pick<
+        NativeSessionBinding,
+        "driver" | "nativeId" | "storage" | "providerInstanceId"
+      > & {
+        readonly restoreLegacyImportThreadId?: ThreadId;
+      },
     ) => Effect.Effect<
       "unowned" | "owned" | "deleted" | "unresolved_conflict",
       NativeSessionBindingError | ThreadDeletionRecordError
@@ -68,16 +73,18 @@ const make = Effect.gen(function* () {
         readonly canonical_root: string;
         readonly canonical_file: string;
         readonly deleted: number;
+        readonly legacy_import_tombstone: number;
       }>`
         SELECT b.thread_id, b.storage_type, b.canonical_root, b.canonical_file,
-          CASE WHEN d.thread_id IS NOT NULL OR json_extract(t.payload_json, '$.deletedAt') IS NOT NULL THEN 1 ELSE 0 END AS deleted
+          CASE WHEN d.thread_id IS NOT NULL OR json_extract(t.payload_json, '$.deletedAt') IS NOT NULL THEN 1 ELSE 0 END AS deleted,
+          (d.thread_id IS NULL AND t.deleted_at IS NOT NULL AND json_extract(t.payload_json, '$.historyOrigin') = 'v1_import') AS legacy_import_tombstone
         FROM orchestration_v2_native_session_bindings b
         LEFT JOIN orchestration_v2_thread_deletions d ON d.thread_id = b.thread_id
         LEFT JOIN orchestration_v2_projection_threads t ON t.thread_id = b.thread_id
         WHERE b.driver = ${input.driver} AND (b.native_id = ${input.nativeId}
           OR (${input.driver === "pi" && file !== "" ? 1 : 0} AND b.canonical_file = ${file}))
         UNION ALL
-        SELECT s.thread_id, s.storage_type, s.canonical_root, s.canonical_file, 1 AS deleted
+        SELECT s.thread_id, s.storage_type, s.canonical_root, s.canonical_file, 1 AS deleted, 0 AS legacy_import_tombstone
         FROM orchestration_v2_thread_deletion_sessions s
         WHERE s.driver = ${input.driver} AND (s.native_id = ${input.nativeId}
           OR (${input.driver === "pi" && file !== "" ? 1 : 0} AND s.canonical_file = ${file}))
@@ -86,7 +93,8 @@ const make = Effect.gen(function* () {
           COALESCE(json_extract(p.payload_json, '$.nativeStorage.type'), 'unresolved'),
           COALESCE(json_extract(p.payload_json, '$.nativeStorage.canonicalRoot'), ''),
           COALESCE(json_extract(p.payload_json, '$.nativeStorage.canonicalFile'), ''),
-          CASE WHEN d.thread_id IS NOT NULL OR json_extract(t.payload_json, '$.deletedAt') IS NOT NULL THEN 1 ELSE 0 END
+          CASE WHEN d.thread_id IS NOT NULL OR json_extract(t.payload_json, '$.deletedAt') IS NOT NULL THEN 1 ELSE 0 END,
+          (d.thread_id IS NULL AND t.deleted_at IS NOT NULL AND json_extract(t.payload_json, '$.historyOrigin') = 'v1_import')
         FROM orchestration_v2_projection_provider_threads p
         LEFT JOIN orchestration_v2_thread_deletions d ON d.thread_id = p.thread_id
         LEFT JOIN orchestration_v2_projection_threads t ON t.thread_id = p.thread_id
@@ -106,7 +114,14 @@ const make = Effect.gen(function* () {
           (input.driver === "pi" && row.canonical_file !== file)
         )
           continue;
-        if (row.deleted === 1) return "deleted" as const;
+        if (row.deleted === 1) {
+          if (
+            row.legacy_import_tombstone === 1 &&
+            row.thread_id === input.restoreLegacyImportThreadId
+          )
+            continue;
+          return "deleted" as const;
+        }
         owned = true;
       }
       return unresolved

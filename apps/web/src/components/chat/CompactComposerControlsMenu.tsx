@@ -37,7 +37,7 @@ export const CompactComposerControlsMenu = memo(function CompactComposerControls
             ref={triggerRef}
             size={size}
             className="shrink-0"
-            aria-label={gt("More composer controls")}
+            aria-label={gt`More composer controls`}
             data-composer-shortcut={props.showPermissions ? "composer.mode" : undefined}
           />
         }
@@ -48,9 +48,7 @@ export const CompactComposerControlsMenu = memo(function CompactComposerControls
         {props.interactionMode ? (
           <MenuItem onClick={props.onToggleInteractionMode}>
             {props.interactionMode === "plan" ? <BotIcon /> : <PencilRulerIcon />}
-            {props.interactionMode === "plan"
-              ? gt("Switch to Build mode")
-              : gt("Switch to Plan mode")}
+            {props.interactionMode === "plan" ? gt`Switch to Build mode` : gt`Switch to Plan mode`}
           </MenuItem>
         ) : null}
         {props.showPermissions ? (

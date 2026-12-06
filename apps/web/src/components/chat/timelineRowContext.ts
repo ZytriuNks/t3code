@@ -24,7 +24,7 @@ import {
 import type { AsyncResult, Atom } from "effect/reactivity";
 import type { CommandOutputView } from "@t3tools/client-runtime/state/command-output";
 import type { WorkflowOpening } from "@t3tools/client-runtime/state/subagentRuntime";
-import { useEffect, useRef, createContext, type MouseEvent, type ReactNode } from "react";
+import { createContext, type MouseEvent, type ReactNode } from "react";
 import { type LegendListRef } from "@legendapp/list/react";
 import type { CodexArtifactTemplate } from "@t3tools/shared/codexArtifactTemplates";
 import type { PendingApproval, TimelineEntry } from "../../session-logic";
@@ -61,6 +61,8 @@ export interface TimelineRowSharedState {
   smoothMarkdownPreload: boolean;
   smoothTextFadeDurationMs: number;
   smoothTextYieldDurationMs: number;
+  /** Whether the timeline is following the live end; expanding a row keeps it there. */
+  liveFollowEnabled: boolean;
   statusEntranceIdentity: string;
   statusEntranceEnabled: boolean;
   claimStatusEntrance: (identity: string) => boolean;
@@ -196,14 +198,3 @@ export type TimelineWorkEntry = Extract<
 export type TimelineRow = MessagesTimelineRow;
 
 export const TimelineRowDataCtx = createContext<ReadonlyMap<string, MessagesTimelineRow>>(null!);
-
-export function useInitialOutputReady(pending: boolean, onReady: (() => void) | undefined) {
-  const notified = useRef(false);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reveals a disclosure after its first async output commits
-  useEffect(() => {
-    if (!pending && !notified.current) {
-      notified.current = true;
-      onReady?.();
-    }
-  }, [pending, onReady]);
-}

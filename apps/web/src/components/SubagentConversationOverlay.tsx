@@ -119,7 +119,7 @@ export function SubagentConversationOverlay({
         <SubagentConversationPanel
           threadRef={conversation.threadRef}
           mode="overlay"
-          title={shell?.title ?? gt("Subagent conversation")}
+          title={shell?.title ?? gt`Subagent conversation`}
           closing={conversation.closing}
           onClose={conversation.close}
           onClosed={conversation.finishClose}

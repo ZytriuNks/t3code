@@ -31,6 +31,7 @@ it("updates translated copy and the document language with the client preference
     <I18nProvider>
       <Probe />
     </I18nProvider>,
+    { locale: false },
   );
   await expect.element(screen.getByText("zh-CN:语言")).toBeVisible();
   expect(document.documentElement.lang).toBe("zh");

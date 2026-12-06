@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -46,12 +47,18 @@ const layerCertifiedTest = Layer.mergeAll(
   IdAllocator.layer,
 ).pipe(
   Layer.provideMerge(ThreadOwnership.layer),
-  Layer.provideMerge(Layer.mergeAll(EventStore.layer, ProjectionStore.layer)),
+  Layer.provideMerge(
+    Layer.mergeAll(
+      EventStore.layer,
+      ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
+    ),
+  ),
   Layer.provideMerge(SqlitePersistence.layerMemory),
 );
-const layerMaintenanceStores = Layer.mergeAll(EventStore.layer, ProjectionStore.layer).pipe(
-  Layer.provideMerge(SqlitePersistence.layerMemory),
-);
+const layerMaintenanceStores = Layer.mergeAll(
+  EventStore.layer,
+  ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
+).pipe(Layer.provideMerge(SqlitePersistence.layerMemory));
 const layerMaintenanceTest = ProjectionMaintenance.layer.pipe(
   Layer.provideMerge(layerMaintenanceStores),
 );

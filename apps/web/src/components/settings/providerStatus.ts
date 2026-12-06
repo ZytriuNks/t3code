@@ -72,7 +72,7 @@ export function getProviderSummary(
   }
   if (!provider.enabled || provider.status === "disabled") {
     return {
-      headline: resolve(msg("Disabled", { $context: "provider status" })),
+      headline: resolve(msg({ context: "provider status" })`Disabled`),
       detail:
         provider.message ??
         resolve(msg("This provider is installed but disabled for new sessions in T3 Code.")),
@@ -80,7 +80,7 @@ export function getProviderSummary(
   }
   if (!provider.installed) {
     return {
-      headline: resolve(msg("Not found", { $context: "provider status, CLI is missing" })),
+      headline: resolve(msg({ context: "provider status, CLI is missing" })`Not found`),
       detail: provider.message ?? resolve(msg("CLI not detected on PATH.")),
     };
   }
@@ -88,7 +88,7 @@ export function getProviderSummary(
     const authLabel = providerAuthLabel(provider.auth, resolve);
     return {
       headline: authLabel
-        ? resolve(msg("Not authenticated · {method}", { method: authLabel }))
+        ? resolve(msg`Not authenticated · ${{ method: authLabel }}`)
         : resolve(msg("Not authenticated")),
       detail: provider.message ?? null,
     };
@@ -111,7 +111,7 @@ export function getProviderSummary(
   }
   if (provider.status === "error") {
     return {
-      headline: resolve(msg("Unavailable", { $context: "provider status" })),
+      headline: resolve(msg({ context: "provider status" })`Unavailable`),
       detail: provider.message ?? resolve(msg("The provider failed its startup checks.")),
     };
   }
@@ -119,13 +119,13 @@ export function getProviderSummary(
     const authLabel = providerAuthLabel(provider.auth, resolve);
     return {
       headline: authLabel
-        ? resolve(msg("Authenticated · {method}", { method: authLabel }))
+        ? resolve(msg`Authenticated · ${{ method: authLabel }}`)
         : resolve(msg("Authenticated")),
       detail: provider.message ?? null,
     };
   }
   return {
-    headline: resolve(msg("Available", { $context: "provider status" })),
+    headline: resolve(msg({ context: "provider status" })`Available`),
     detail: provider.message ?? null,
   };
 }
@@ -186,7 +186,7 @@ export function getProviderVersionAdvisoryPresentation(
         compatibility.message ??
         (recommendation
           ? (legacy?.("settings.providers.version.useRange", { version: recommendation }) ??
-            resolve(msg("Use {version} for full support.", { version: recommendation })))
+            resolve(msg`Use ${{ version: recommendation }} for full support.`))
           : (legacy?.("settings.providers.version.updateForSupport") ??
             resolve(msg("Update for full support.")))),
       updateCommand:
@@ -219,11 +219,31 @@ export function getProviderVersionAdvisoryPresentation(
         ? (legacy?.("settings.providers.version.installVersion", {
             label,
             version: versionLabel,
-          }) ?? resolve(msg("Update available: install {version}.", { version: versionLabel })))
+          }) ?? resolve(msg`Update available: install ${{ version: versionLabel }}.`))
         : (legacy?.("settings.providers.version.installLatest", { label }) ??
           resolve(msg("Update available: install the latest provider version.")))),
     updateCommand: advisory.updateCommand,
     emphasis: "normal" as const,
     targetVersion: null,
   };
+}
+
+// npm can install a launcher without its platform package; the launcher then reports this.
+const MISSING_PLATFORM_PACKAGE = "Missing optional dependency";
+
+export function getProviderReinstallCommand(provider: ServerProvider | undefined) {
+  const advisory = provider?.versionAdvisory;
+  if (
+    !provider?.installed ||
+    provider.status !== "error" ||
+    provider.version ||
+    !provider.message?.includes(MISSING_PLATFORM_PACKAGE) ||
+    provider.compatibilityAdvisory?.latestVersionStatus === "broken" ||
+    provider.compatibilityAdvisory?.latestVersionStatus === "unsupported" ||
+    advisory?.canUpdate !== true ||
+    !advisory.updateCommand
+  ) {
+    return null;
+  }
+  return advisory.updateCommand;
 }

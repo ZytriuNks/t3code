@@ -669,7 +669,7 @@ function OverlayScrollbar({
           type="button"
           data-slot="overlay-scrollbar-step"
           tabIndex={-1}
-          aria-label={gt("Scroll up")}
+          aria-label={gt`Scroll up`}
           onClick={() => scrollByPage(-1)}
           onPointerDown={(event) => {
             if (event.button !== 0) return;
@@ -726,7 +726,7 @@ function OverlayScrollbar({
           type="button"
           data-slot="overlay-scrollbar-step"
           tabIndex={-1}
-          aria-label={gt("Scroll down")}
+          aria-label={gt`Scroll down`}
           onClick={() => scrollByPage(1)}
           onPointerDown={(event) => {
             if (event.button !== 0) return;

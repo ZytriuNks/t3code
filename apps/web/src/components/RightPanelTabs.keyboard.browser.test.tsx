@@ -44,6 +44,7 @@ async function setup() {
           terminalLabelsById={new Map()}
           onActivate={noop}
           onCloseSurface={noop}
+          onCloseSelectedSurfaces={noop}
           onCloseOtherSurfaces={noop}
           onCloseSurfacesToRight={noop}
           onCloseAllSurfaces={noop}
@@ -105,9 +106,7 @@ describe("right panel new-tab shortcut", () => {
         platform === "MacIntel" ? { metaKey: true } : { ctrlKey: true },
       );
       expect(event.defaultPrevented).toBe(true);
-      expect(document.querySelector('[role="menu"]')?.textContent).toContain(
-        "Linked pull requests",
-      );
+      expect(document.querySelector('[role="menu"]')?.textContent).toContain("Linked items");
       expect(document.activeElement?.closest('[role="menu"]')).not.toBeNull();
       expect(
         (
@@ -196,7 +195,7 @@ describe("right panel new-tab shortcut", () => {
 
   it("uses a custom binding from a text field and closes on Escape", async () => {
     await using fixture = await setup();
-    const { container, renderPanel, press } = fixture;
+    const { renderPanel, press } = fixture;
     const input = document.createElement("input");
     await renderPanel({
       keybindings: compileResolvedKeybindingsConfig([{ key: "mod+y", command: "rightPanel.new" }]),
@@ -208,9 +207,7 @@ describe("right panel new-tab shortcut", () => {
     expect(document.querySelector('[role="menu"]')).not.toBeNull();
     await press("Escape");
     expect(document.querySelector('[role="menu"]:not([data-closed])')).toBeNull();
-    expect(document.activeElement).toBe(
-      container.querySelector('[aria-label="Add panel surface"]'),
-    );
+    await expect.element(fixture.getByRole("button", { name: "Add panel surface" })).toHaveFocus();
     input.remove();
   });
 

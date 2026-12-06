@@ -1,5 +1,5 @@
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { decodeMsg, useGT, useMessages } from "gt-react";
+import { mFallback, useGT, useMessages } from "gt-react";
 import { SettingsIcon } from "lucide-react";
 
 import { useLegacySidebarEnabled } from "../hooks/useSettings";
@@ -11,6 +11,7 @@ import {
   settingsSearchItemTitle,
   settingsSearchItemTargetId,
   settingsSectionLabel,
+  SETTINGS_NAV_LABELS,
   SETTINGS_SECTION_LABELS,
 } from "./settings/settingsSearch";
 import { useAvailableSettingsSearchItems } from "./settings/useAvailableSettingsSearchItems";
@@ -50,12 +51,15 @@ export function useCommandPaletteSettingsItems(
         ...(useForkCopy && Object.hasOwn(EN_MESSAGES, keywordsKey)
           ? [t(keywordsKey as MessageKey)]
           : []),
-        ...[item.title, SETTINGS_SECTION_LABELS[item.to], ...(item.searchTerms ?? [])].flatMap(
-          (term) => [messages(term), decodeMsg(term)],
-        ),
+        ...[
+          item.title,
+          SETTINGS_SECTION_LABELS[item.to],
+          SETTINGS_NAV_LABELS[item.to],
+          ...(item.searchTerms ?? []),
+        ].flatMap((term) => [messages(term), mFallback(term)]),
       ],
       title,
-      description: gt("Settings · {section}", { section }),
+      description: gt`Settings · ${{ section }}`,
       ...(item.secondary ? { secondary: true } : {}),
       icon: <SettingsIcon className={ITEM_ICON_CLASS} />,
       run: async () => {

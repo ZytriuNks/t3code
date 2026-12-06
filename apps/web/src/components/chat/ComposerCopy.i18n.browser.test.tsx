@@ -8,9 +8,9 @@ import { useClientSettings, useEnvironmentIdentificationMode } from "~/hooks/use
 async function setup() {
   state.language = "en";
   state.open.mockReset();
-  const translations = await getTranslationsSnapshot("zh");
-  const chinese = { locale: "zh", formattingLocale: "zh-CN", translations };
-  const english = { locale: "en", formattingLocale: "en", translations: { en: {} } };
+  await getTranslationsSnapshot("zh");
+  const chinese = { locale: "zh", formattingLocale: "zh-CN" };
+  const english = { locale: "en", formattingLocale: "en" };
   vi.mocked(i18nRuntime.getI18nSnapshot).mockImplementation(() =>
     state.language === "zh-CN" ? chinese : english,
   );
@@ -62,7 +62,7 @@ vi.mock("../ui/tooltip", () => ({
 }));
 it("switches the live hero language without losing the Add project action", async () => {
   await setup();
-  await using screen = await render(null);
+  await using screen = await render(null, { locale: false });
   const { container } = screen;
   const show = (title: string | null = null) =>
     act(() =>
@@ -81,7 +81,7 @@ it("switches the live hero language without losing the Add project action", asyn
   expect(container.querySelector("h1")?.getAttribute("aria-label")).toBe("在 Demo 中构建什么？");
   expect(container.querySelector("button")?.textContent).toBe("Demo");
   await act(() => container.querySelector("button")!.click());
-  expect(state.open).toHaveBeenCalledExactlyOnceWith({ open: "add-project" });
+  expect(state.open).toHaveBeenCalledExactlyOnceWith({ open: "add-project", draftId: null });
   state.language = "en";
   await show("Demo");
   expect(container.querySelector("h1")?.getAttribute("aria-label")).toBe(
@@ -91,7 +91,7 @@ it("switches the live hero language without losing the Add project action", asyn
 
 it("switches send/queue/disconnected copy in the mounted action and keeps permission gating", async () => {
   await setup();
-  await using screen = await render(null);
+  await using screen = await render(null, { locale: false });
   const { container } = screen;
   const submit = vi.fn();
   const props: ComponentProps<typeof ComposerPrimaryActions> = {

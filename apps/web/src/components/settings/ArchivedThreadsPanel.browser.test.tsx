@@ -68,16 +68,19 @@ vi.mock("../../hooks/useThreadActions", () => ({
     confirmAndDeleteThread: state.delete,
   }),
 }));
-vi.mock("../../hooks/useSettings", () => ({
+vi.mock("../../hooks/useSettings", async (original) => ({
+  ...(await original<typeof import("../../hooks/useSettings")>()),
   usePrimarySettingsAvailable: () => true,
   PRIMARY_SETTINGS_UNAVAILABLE_MESSAGE: "Settings unavailable",
 }));
-vi.mock("../../state/environments", () => ({
+vi.mock("../../state/environments", async (original) => ({
+  ...(await original<typeof import("../../state/environments")>()),
   usePrimaryEnvironmentId: () => environmentId,
   usePrimaryEnvironment: () => null,
   useEnvironments: () => ({ environments: [] }),
 }));
-vi.mock("../../state/session", () => ({
+vi.mock("../../state/session", async (original) => ({
+  ...(await original<typeof import("../../state/session")>()),
   useEnvironmentScope: () => true,
   useEnvironmentsWithScope: () => new Set([environmentId]),
 }));
@@ -143,9 +146,13 @@ it("counts independent archive rows, retains forks and unarchives only the selec
   await expect.element(screen.getByText("root", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("fork", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("child", { exact: true })).not.toBeInTheDocument();
-  const controls = screen.getByRole("button", { name: "Unarchive", exact: true });
-  expect(controls.elements()).toHaveLength(2);
-  await controls.nth(0).click();
+  expect(
+    screen.getByRole("button", { name: "Unarchive root", exact: true }).elements(),
+  ).toHaveLength(1);
+  expect(
+    screen.getByRole("button", { name: "Unarchive fork", exact: true }).elements(),
+  ).toHaveLength(1);
+  await screen.getByRole("button", { name: "Unarchive root", exact: true }).click();
   await state.refreshed!.promise;
   expect(state.unarchive).toHaveBeenCalledExactlyOnceWith({ environmentId, threadId: "root" });
   expect(state.threads).toHaveLength(3);
@@ -157,13 +164,15 @@ it("shows the empty state when the archive contains only subagents and restores 
   state.threads = [thread("child", "subagent")];
   await using screen = await render(<ArchivedThreadsPanel />);
   await expect.element(screen.getByText("No archived threads", { exact: true })).toBeVisible();
-  expect(screen.getByRole("button", { name: "Unarchive", exact: true }).elements()).toHaveLength(0);
+  expect(screen.getByRole("button", { name: /^Unarchive / }).elements()).toHaveLength(0);
   state.threads = [...state.threads, thread("fork", "fork")];
   await screen.rerender(<ArchivedThreadsPanel />);
   await expect.element(screen.getByText("fork", { exact: true })).toBeVisible();
   await expect
     .element(screen.getByText("No archived threads", { exact: true }))
     .not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Unarchive", exact: true }).elements()).toHaveLength(1);
+  expect(
+    screen.getByRole("button", { name: "Unarchive fork", exact: true }).elements(),
+  ).toHaveLength(1);
   expect(state.unarchive).not.toHaveBeenCalled();
 });

@@ -1,11 +1,11 @@
-import { Atom, AtomRegistry } from "effect/reactivity";
-import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { AtomRegistry } from "effect/reactivity";
+import { RegistryContext } from "@effect/atom-react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
-import { act, render } from "../../../test/render";
-import { useI18n } from "../../i18n/I18nProvider";
-import { translate } from "../../i18n/messages";
+import { startAppLanguage, switchAppLanguage } from "../../../test/appLocale";
+import { render as renderScreen } from "../../../test/render";
+import { I18nProvider, useI18n } from "../../i18n/I18nProvider";
 import type { ComposerAccessibleCopy } from "../ComposerPromptEditorTiptap";
 import { importOpenVsxThemeExtension, searchOpenVsxThemes } from "../../openVsxThemes";
 import {
@@ -28,7 +28,6 @@ import { ThemeSearchSection } from "./ThemeSearchSection";
 import { useThemeEditorStore } from "./themeEditorStore";
 import "~/index.css";
 
-vi.mock("../../i18n/I18nProvider", { spy: true });
 vi.mock("~/components/MorphIcon", () => ({ MorphIcon: () => null }));
 vi.mock("~/terminal/ghostty/surface", () => ({ GhosttyTerminalSurface: { create: vi.fn() } }));
 vi.mock("../ThreadTerminalDrawer", () => ({
@@ -41,37 +40,41 @@ vi.mock("../../hooks/useTheme", () => ({
 }));
 vi.mock("@pierre/diffs/ssr", () => ({ preloadPatchFile: async () => [] }));
 vi.mock("../ComposerPromptEditorTiptap", () => ({
-  ComposerPromptEditorTiptap: ({
-    value,
-    accessibleCopy: copy,
-  }: {
-    value: string;
-    accessibleCopy: ComposerAccessibleCopy;
-  }) => (
-    <div>
-      <p>{value}</p>
-      <button
-        type="button"
-        aria-label={copy.mentionPreview("apps/web/src/terminal/ghostty/surface.test.ts")}
-      >
-        surface.test.ts
-      </button>
-      <button
-        type="button"
-        aria-label={copy.mentionPreview("apps/web/src/components/settings/SettingsPanels.tsx")}
-      >
-        SettingsPanels.tsx
-      </button>
-      <button
-        type="button"
-        aria-label={`${copy.skillLabel("Frontend Design")}${copy.accessibleLabelSuffix}`}
-      >
-        Frontend Design
-      </button>
-      <p>{copy.skillNoDescription}</p>
-      <button type="button">{copy.skillViewInstructions}</button>
-    </div>
-  ),
+  ComposerPromptEditorTiptap: ({ value }: { value: string }) => {
+    const { t } = useI18n();
+    const copy: ComposerAccessibleCopy = {
+      mentionPreview: (path) => t("composer.accessible.mentionPreview", { path }),
+      skillLabel: (skill) => t("composer.accessible.skillLabel", { skill }),
+      accessibleLabelSuffix: t("composer.accessible.showDetailsSuffix"),
+      skillNoDescription: t("composer.accessible.skillNoDescription"),
+      skillViewInstructions: t("composer.accessible.skillViewInstructions"),
+    };
+    return (
+      <div>
+        <p>{value}</p>
+        <button
+          type="button"
+          aria-label={copy.mentionPreview("apps/web/src/terminal/ghostty/surface.test.ts")}
+        >
+          surface.test.ts
+        </button>
+        <button
+          type="button"
+          aria-label={copy.mentionPreview("apps/web/src/components/settings/SettingsPanels.tsx")}
+        >
+          SettingsPanels.tsx
+        </button>
+        <button
+          type="button"
+          aria-label={`${copy.skillLabel("Frontend Design")}${copy.accessibleLabelSuffix}`}
+        >
+          Frontend Design
+        </button>
+        <p>{copy.skillNoDescription}</p>
+        <button type="button">{copy.skillViewInstructions}</button>
+      </div>
+    );
+  },
 }));
 vi.mock("../../hooks/useEnvironmentTheme", () => ({ useEnvironmentThemeDefinitions: () => [] }));
 vi.mock("../../openVsxThemes", () => ({
@@ -83,8 +86,11 @@ vi.mock("../ui/toast", () => ({
   toastManager: { add: vi.fn() },
 }));
 
-function setup() {
+const render = (ui: ReactNode) => renderScreen(ui, { locale: false });
+
+async function setup() {
   const stack = new DisposableStack();
+  await startAppLanguage("zh-CN");
   const storage = localStorage.getItem(CUSTOM_THEMES_STORAGE_KEY);
   const style = document.documentElement.getAttribute("style");
   const session = useThemeEditorStore.getState().session;
@@ -102,13 +108,10 @@ function setup() {
   useThemeEditorStore.setState({ session: null });
   const registry = AtomRegistry.make();
   stack.defer(() => registry.dispose());
-  const locale = Atom.make<"en" | "zh-CN">("zh-CN");
-  vi.mocked(useI18n).mockImplementation(function useTestI18n() {
-    const language = useAtomValue(locale);
-    return { language, preference: language, t: (key, values) => translate(language, key, values) };
-  });
   const surface = {
     dispose: vi.fn(),
+    fit: vi.fn(),
+    heightForRows: vi.fn(() => 0),
     setFont: vi.fn(async () => undefined),
     setTheme: vi.fn(),
     write: vi.fn(),
@@ -128,9 +131,11 @@ function setup() {
   });
   vi.mocked(searchOpenVsxThemes).mockResolvedValue([]);
   const wrap = (node: ReactNode) => (
-    <RegistryContext.Provider value={registry}>{node}</RegistryContext.Provider>
+    <I18nProvider>
+      <RegistryContext.Provider value={registry}>{node}</RegistryContext.Provider>
+    </I18nProvider>
   );
-  const english = () => act(() => registry.set(locale, "en"));
+  const english = () => switchAppLanguage("en");
   const owned = stack.move();
   return { wrap, english, surface, [Symbol.dispose]: () => owned.dispose() };
 }
@@ -171,9 +176,9 @@ function installedTheme() {
 
 describe("appearance settings localization", () => {
   it("replays the panel preview and updates its accessible action with the language", async () => {
-    using fixture = setup();
+    using fixture = await setup();
     await using screen = await render(fixture.wrap(<PanelAnimationsPreview durationMs={0} />));
-    const button = screen.getByRole("button", { name: "重放面板动画预览", exact: true });
+    const button = screen.getByRole("button", { name: "重播面板动画预览", exact: true });
     const panel = button.element().firstElementChild!;
     await vi.waitFor(() => expect(panel.getBoundingClientRect().width).toBeGreaterThan(0));
     await button.click();
@@ -186,7 +191,7 @@ describe("appearance settings localization", () => {
       .toBeVisible();
   });
   it("draws the terminal transcript and recreates its accessible surface when the language changes", async () => {
-    using fixture = setup();
+    using fixture = await setup();
     await using screen = await render(
       fixture.wrap(<TerminalFontPreview family="Menlo" size={12} />),
     );
@@ -194,7 +199,7 @@ describe("appearance settings localization", () => {
       .element(screen.getByRole("textbox", { name: "终端输入", exact: true }))
       .toBeInTheDocument();
     await expect
-      .element(screen.getByRole("log", { name: "终端回滚区", exact: true }))
+      .element(screen.getByRole("log", { name: "终端回滚缓冲", exact: true }))
       .toBeInTheDocument();
     expect(fixture.surface.write).toHaveBeenCalledWith(expect.stringContaining("vpr dev"));
     await fixture.english();
@@ -209,7 +214,7 @@ describe("appearance settings localization", () => {
       .not.toBeInTheDocument();
   });
   it("translates prompt preview chips while preserving paths and skill names", async () => {
-    using fixture = setup();
+    using fixture = await setup();
     await using screen = await render(fixture.wrap(<PromptFontPreview />));
     await expect
       .element(
@@ -251,7 +256,7 @@ describe("appearance settings localization", () => {
       .toBeVisible();
   });
   it("searches and selects fonts in the current language without translating family names", async () => {
-    using fixture = setup();
+    using fixture = await setup();
     const onSelect = vi.fn();
     await using screen = await render(
       fixture.wrap(
@@ -281,7 +286,7 @@ describe("appearance settings localization", () => {
 
 describe("theme workflow localization", () => {
   it("selects appearance schemes and opens the add and create workflows", async () => {
-    using fixture = setup();
+    using fixture = await setup();
     const setAppearanceMode = vi.fn(() => true);
     const onImportOpenChange = vi.fn();
     await using screen = await render(
@@ -311,7 +316,7 @@ describe("theme workflow localization", () => {
       .toBeVisible();
   });
   it("removes a custom theme through its localized confirmation and resets the active theme", async () => {
-    using fixture = setup();
+    using fixture = await setup();
     const theme = installedTheme();
     const setTheme = vi.fn(() => true);
     await using screen = await render(
@@ -323,7 +328,7 @@ describe("theme workflow localization", () => {
     await screen.getByRole("button", { name: "移除 Aurora", exact: true }).click();
     await expect.element(page.getByRole("alertdialog")).toBeVisible();
     await expect
-      .element(page.getByText("随时导入其 JSON 文件即可恢复。", { exact: true }))
+      .element(page.getByText("随时可通过导入其 JSON 文件恢复。", { exact: true }))
       .toBeVisible();
     await page.getByRole("button", { name: "移除主题", exact: true }).click();
     expect(setTheme).toHaveBeenCalledWith("system");
@@ -331,7 +336,7 @@ describe("theme workflow localization", () => {
     await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
   });
   it("imports pasted JSON and reports the original theme name", async () => {
-    using fixture = setup();
+    using fixture = await setup();
     const onImportOpenChange = vi.fn();
     await using _screen = await render(
       fixture.wrap(themeLibrary({ isImportOpen: true, onImportOpenChange })),
@@ -352,13 +357,13 @@ describe("theme workflow localization", () => {
     expect(getCustomThemes().map((theme) => theme.label)).toEqual(["Aurora"]);
     expect(toastManager.add).toHaveBeenCalledWith({
       type: "success",
-      title: "Aurora 已添加",
-      description: "现在它是你的深色主题。",
+      title: "已添加 Aurora",
+      description: "它现在是你的深色主题。",
     });
     expect(onImportOpenChange).toHaveBeenCalledWith(false);
   });
   it("searches, sorts and installs community themes without translating extension names", async () => {
-    using fixture = setup();
+    using fixture = await setup();
     const dracula = {
       collectionId: "dracula",
       description: "",
@@ -406,7 +411,7 @@ describe("theme workflow localization", () => {
     await expect.element(page.getByRole("option", { name: "下载最多", exact: true })).toBeVisible();
     await page.getByRole("option", { name: "下载最多", exact: true }).click();
     await expect
-      .element(screen.getByRole("link", { name: "查看 Dracula 的源代码", exact: true }))
+      .element(screen.getByRole("link", { name: "查看 Dracula 的源码", exact: true }))
       .toBeVisible();
     await screen.getByRole("button", { name: "安装 Dracula", exact: true }).click();
     await vi.waitFor(() =>
@@ -418,7 +423,7 @@ describe("theme workflow localization", () => {
     expect(getCustomThemes().map((theme) => theme.label)).toEqual(["Dracula"]);
   });
   it("opens the color picker and filters advanced theme roles with localized controls", async () => {
-    using fixture = setup();
+    using fixture = await setup();
     await using screen = await render(
       fixture.wrap(
         <ThemeEditorPanel
@@ -435,12 +440,12 @@ describe("theme workflow localization", () => {
       .element(screen.getByRole("dialog", { name: "创建主题", exact: true }))
       .toBeVisible();
     await expect.element(screen.getByPlaceholder("例如 Aurora", { exact: true })).toBeVisible();
-    await screen.getByRole("button", { name: "选择背景颜色", exact: true }).click();
+    await screen.getByRole("button", { name: "选择 背景 颜色", exact: true }).click();
     await expect
       .element(page.getByRole("slider", { name: "背景 色相", exact: true }))
       .toBeVisible();
     await expect
-      .element(page.getByRole("group", { name: "背景 饱和度和亮度", exact: true }))
+      .element(page.getByRole("group", { name: "背景 饱和度与亮度", exact: true }))
       .toBeVisible();
     await expect.element(page.getByText("HEX", { exact: true })).toBeVisible();
     await expect.element(page.getByText("RGB", { exact: true })).toBeVisible();

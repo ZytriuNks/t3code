@@ -51,6 +51,7 @@ function projectionWith(count: number): OrchestrationV2ThreadProjection {
   const turnItems = Array.from({ length: count }, (_, index) => notice(index));
   return {
     ...v2Projection,
+    thread: { ...v2Projection.thread, lifecycleRevision: 0 },
     turnItems,
     visibleTurnItems: [
       ...inherited.map((item) => ({

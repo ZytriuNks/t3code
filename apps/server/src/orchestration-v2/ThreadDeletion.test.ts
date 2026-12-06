@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -374,7 +375,7 @@ it.effect("deletion detaches a stored errored session before a native thread is 
         Layer.provideMerge(
           Layer.mergeAll(ProjectionStore.layer, EffectOutbox.layer, IdAllocator.layer),
         ),
-        Layer.provideMerge(SqlitePersistence.layerMemory),
+        Layer.provideMerge(Layer.merge(SqlitePersistence.layerMemory, NodeCrypto.layerDigest)),
       ),
     ),
   ),

@@ -1,23 +1,9 @@
 import { EnvironmentId, type AcpRegistrySearchAgent } from "@t3tools/contracts";
 import { render } from "../../../test/render";
+import { startAppLanguage, switchAppLanguage } from "../../../test/appLocale";
 import { page } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-const state = vi.hoisted(() => ({ language: "en" as "en" | "zh-CN" }));
-
-vi.mock("../../i18n/I18nProvider", async (original) => {
-  const { translate } = await import("../../i18n/messages");
-  return {
-    ...(await original<typeof import("../../i18n/I18nProvider")>()),
-    useI18n: () => ({
-      language: state.language,
-      t: (
-        key: import("../../i18n/messages").MessageKey,
-        values?: import("../../i18n/messages").MessageValues,
-      ) => translate(state.language, key, values),
-    }),
-  };
-});
 vi.mock("../../hooks/useSettings", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../hooks/useSettings")>()),
   useEnvironmentSettings: () => ({ providerInstances: {} }),
@@ -51,39 +37,44 @@ vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => vi.fn() }
 
 vi.mock("./CodexSetupSection", () => ({ AddManagedCodexAccountDialog: () => null }));
 
+import { I18nProvider } from "../../i18n/I18nProvider";
 import { AddProviderInstanceDialog } from "./AddProviderInstanceDialog";
 
 describe("add provider dialog language switching", () => {
   it("translates the wizard and its ACP Registry search step", async () => {
-    state.language = "en";
+    await startAppLanguage("en");
     const dialog = () => (
-      <AddProviderInstanceDialog
-        open
-        environmentId={EnvironmentId.make("environment")}
-        environmentLabel="Laptop"
-        onOpenChange={() => undefined}
-      />
+      <I18nProvider>
+        <AddProviderInstanceDialog
+          open
+          environmentId={EnvironmentId.make("environment")}
+          environmentLabel="Laptop"
+          onOpenChange={() => undefined}
+        />
+      </I18nProvider>
     );
-    await using screen = await render(dialog());
+    await using _screen = await render(dialog(), { locale: false });
     await expect
       .element(page.getByRole("heading", { name: "Add provider", exact: true }))
       .toBeVisible();
     await expect.element(page.getByText("Configure manually", { exact: true })).toBeVisible();
+    // The ACP Registry search lives behind "Show more", as it does for a user.
+    await page.getByRole("button", { name: "Show more", exact: true }).click();
     await expect
       .element(page.getByText("No compatible agents found", { exact: true }))
       .toBeVisible();
-    state.language = "zh-CN";
-    await screen.rerender(dialog());
+
+    await switchAppLanguage("zh-CN");
     await expect
-      .element(page.getByRole("heading", { name: "添加提供商", exact: true }))
+      .element(page.getByRole("heading", { name: "添加提供方", exact: true }))
       .toBeVisible();
     for (const text of [
-      "在 Laptop 上设置提供商。",
+      "在 Laptop 上添加账户或配置提供方。",
       "手动配置",
-      "或从 ACP 注册表中选择",
-      "选择代理",
+      "或从 ACP Registry 中选择",
+      "选择智能体",
       "手动输入",
-      "未找到兼容的代理",
+      "未找到兼容的智能体",
     ]) {
       await expect.element(page.getByText(text, { exact: true })).toBeVisible();
     }

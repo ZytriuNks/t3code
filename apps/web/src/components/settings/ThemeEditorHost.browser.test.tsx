@@ -1,10 +1,10 @@
-import { Atom, AtomRegistry } from "effect/reactivity";
-import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { AtomRegistry } from "effect/reactivity";
+import { RegistryContext } from "@effect/atom-react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { act, render } from "../../../test/render";
+import { startAppLanguage } from "../../../test/appLocale";
+import { act, render as renderScreen } from "../../../test/render";
 import { useTheme } from "../../hooks/useTheme";
-import { useI18n } from "../../i18n/I18nProvider";
-import { translate } from "../../i18n/messages";
+import { I18nProvider } from "../../i18n/I18nProvider";
 import {
   CUSTOM_THEMES_STORAGE_KEY,
   getThemeDefinition,
@@ -25,14 +25,16 @@ import { toastManager } from "../ui/toast";
 import { ThemeEditorHost } from "./ThemeEditorHost";
 import "~/index.css";
 vi.mock("../../hooks/useTheme", { spy: true });
-vi.mock("../../i18n/I18nProvider", { spy: true });
 vi.mock("../ui/toast", () => ({
   toastManager: { add: vi.fn() },
   stackedThreadToast: (value: unknown) => value,
 }));
 
-function setup(language: "en" | "zh-CN" = "zh-CN") {
+const render = (ui: Parameters<typeof renderScreen>[0]) => renderScreen(ui, { locale: false });
+
+async function setup(language: "en" | "zh-CN" = "zh-CN") {
   const stack = new DisposableStack();
+  await startAppLanguage(language);
   const storage = localStorage.getItem(CUSTOM_THEMES_STORAGE_KEY);
   const style = document.documentElement.getAttribute("style");
   const session = useThemeEditorStore.getState().session;
@@ -51,7 +53,6 @@ function setup(language: "en" | "zh-CN" = "zh-CN") {
   vi.mocked(toastManager.add).mockReset();
   const registry = AtomRegistry.make();
   stack.defer(() => registry.dispose());
-  const locale = Atom.make<"en" | "zh-CN">(language);
   const theme = {
     theme: "system" as ThemePreference,
     themeHalves: null as ThemeHalves | null,
@@ -59,14 +60,12 @@ function setup(language: "en" | "zh-CN" = "zh-CN") {
     refreshTheme: vi.fn(),
   };
   vi.mocked(useTheme).mockImplementation(() => theme as never);
-  vi.mocked(useI18n).mockImplementation(function useTestI18n() {
-    const language = useAtomValue(locale);
-    return { language, preference: language, t: (key, values) => translate(language, key, values) };
-  });
   const view = () => (
-    <RegistryContext.Provider value={registry}>
-      <ThemeEditorHost />
-    </RegistryContext.Provider>
+    <I18nProvider>
+      <RegistryContext.Provider value={registry}>
+        <ThemeEditorHost />
+      </RegistryContext.Provider>
+    </I18nProvider>
   );
   const open = (
     editingThemeId: string | null = null,
@@ -82,7 +81,7 @@ function setup(language: "en" | "zh-CN" = "zh-CN") {
       }),
     );
   const owned = stack.move();
-  return { registry, locale, theme, view, open, [Symbol.dispose]: () => owned.dispose() };
+  return { theme, view, open, [Symbol.dispose]: () => owned.dispose() };
 }
 function storedTheme(appearance: ThemeAppearance = "dark") {
   return installCustomTheme(
@@ -100,7 +99,7 @@ describe("ThemeEditorHost", () => {
   it.each(["editingTheme", "seedTheme"] as const)(
     "reopens a %s with colors saved since its previous session",
     async (field) => {
-      using fixture = setup();
+      using fixture = await setup();
       const { open, view } = fixture;
       const theme = storedTheme();
       await open(
@@ -128,7 +127,7 @@ describe("ThemeEditorHost", () => {
     },
   );
   it("creates a new theme when the edited theme is removed from the library", async () => {
-    using fixture = setup();
+    using fixture = await setup();
     const theme = storedTheme();
     await fixture.open(theme.id);
     await using screen = await render(fixture.view());
@@ -142,43 +141,29 @@ describe("ThemeEditorHost", () => {
     await screen.getByRole("button", { name: "创建主题", exact: true }).click();
     expect(fixture.theme.setTheme).toHaveBeenCalledWith("aurora");
     expect(getThemeDefinition("aurora")).not.toBeNull();
-    expect(toastManager.add).toHaveBeenCalledWith({
-      type: "success",
-      title: "Aurora 已创建",
-      description: "现已启用。",
-    });
+    await expect.element(screen.getByRole("dialog")).not.toBeInTheDocument();
   });
   it("creates and activates a theme with a verbatim name in Chinese", async () => {
-    using fixture = setup();
+    using fixture = await setup();
     await fixture.open();
     await using screen = await render(fixture.view());
     await screen.getByRole("textbox", { name: "主题名称", exact: true }).fill("Aurora");
     await screen.getByRole("button", { name: "创建主题", exact: true }).click();
     expect(fixture.theme.setTheme).toHaveBeenCalledWith("aurora");
-    expect(toastManager.add).toHaveBeenCalledWith({
-      type: "success",
-      title: "Aurora 已创建",
-      description: "现已启用。",
-    });
     await expect.element(screen.getByRole("dialog")).not.toBeInTheDocument();
   });
   it("merges a dark palette into an existing light theme and activates it", async () => {
-    using fixture = setup();
+    using fixture = await setup();
     storedTheme("light");
     await fixture.open();
     await using screen = await render(fixture.view());
     await screen.getByRole("textbox", { name: "主题名称", exact: true }).fill("Aurora");
-    await screen.getByRole("button", { name: "添加深色配色", exact: true }).click();
+    await screen.getByRole("button", { name: "添加深色调色板", exact: true }).click();
     expect(fixture.theme.setTheme).toHaveBeenCalledWith("aurora");
     expect(getThemeModes(getThemeDefinition("aurora")!)).toEqual(["light", "dark"]);
-    expect(toastManager.add).toHaveBeenCalledWith({
-      type: "success",
-      title: "Aurora 已更新",
-      description: "已添加其深色配色。",
-    });
   });
   it("keeps the editor open and rolls back a new theme when activation fails", async () => {
-    using fixture = setup();
+    using fixture = await setup();
     fixture.theme.setTheme.mockReturnValue(false);
     await fixture.open();
     await using screen = await render(fixture.view());
@@ -189,11 +174,11 @@ describe("ThemeEditorHost", () => {
     expect(toastManager.add).toHaveBeenCalledWith({
       type: "error",
       title: "无法保存主题",
-      description: "浏览器存储不可用，因此更改未保存。",
+      description: "浏览器存储不可用，未保留更改。",
     });
   });
   it("refreshes an edited theme used by a mixed appearance without clearing that preference", async () => {
-    using fixture = setup();
+    using fixture = await setup();
     const theme = storedTheme();
     fixture.theme.themeHalves = { light: "light", dark: theme.id };
     await fixture.open(theme.id);
@@ -209,7 +194,7 @@ describe("ThemeEditorHost", () => {
     expect(themeColorToHex(getThemeDefinition(theme.id)!.colors.accent)).toBe("#7241b8");
   });
   it("reports an inactive theme save in English without activating it", async () => {
-    using fixture = setup("en");
+    using fixture = await setup("en");
     const theme = storedTheme();
     await fixture.open(theme.id);
     await using screen = await render(fixture.view());
@@ -217,10 +202,6 @@ describe("ThemeEditorHost", () => {
     // 关闭预览会恢复当前配色；保存未启用的主题不应再额外刷新。
     expect(fixture.theme.refreshTheme).toHaveBeenCalledTimes(1);
     expect(fixture.theme.setTheme).not.toHaveBeenCalled();
-    expect(toastManager.add).toHaveBeenCalledWith({
-      type: "success",
-      title: "Aurora saved",
-      description: "Your changes are saved.",
-    });
+    expect(toastManager.add).not.toHaveBeenCalled();
   });
 });
