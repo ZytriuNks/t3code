@@ -17279,6 +17279,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.archive":
       case "thread.unarchive": {
         const parentArchivedAt = (yield* findThread(command.threadId))?.archivedAt ?? null;
+        if (command.type === "thread.archive" && parentArchivedAt === null) {
+          const { subagents } = yield* projectionStore
+            .getThreadRecords(command.threadId, ["subagents"])
+            .pipe(mapDispatchError(command));
+          if (hasRunningDelegatedTasks(subagents)) {
+            return yield* new OrchestratorDispatchError({
+              commandId: command.commandId,
+              commandType: command.type,
+              cause: `Thread ${command.threadId} has running delegated tasks. Wait for them or cancel them before archiving.`,
+            });
+          }
+        }
         const plan = yield* lifecyclePlanner.plan(command).pipe(mapDispatchError(command));
         const plans = [closeLifecycleShares(command.commandId, plan)];
         for (const threadId of cascadeIds) {

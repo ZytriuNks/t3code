@@ -383,11 +383,12 @@ const makeRealPiProviderInstance = Effect.fn("test.makeRealPiProviderInstance")(
   readonly base: ProviderInstance;
   readonly sessionFile: string;
   readonly forkSessionFile?: string;
+  readonly agentDir?: string;
   readonly pauseClose: Ref.Ref<boolean>;
   readonly closeEntered: Deferred.Deferred<void>;
   readonly closeRelease: Deferred.Deferred<void>;
   readonly closeCompleted: Deferred.Deferred<void>;
-  readonly onPrompt?: () => Effect.Effect<void>;
+  readonly onPrompt?: (sessionFile: string) => Effect.Effect<void>;
 }) {
   const requests: Array<Record<string, unknown>> = [];
   const deleteCalls: Array<ProviderAdapter.ProviderAdapterV2DeleteNativeThreadInput> = [];
@@ -496,7 +497,7 @@ const makeRealPiProviderInstance = Effect.fn("test.makeRealPiProviderInstance")(
                 ),
               );
               if (type === "prompt") {
-                if (input.onPrompt !== undefined) yield* input.onPrompt();
+                if (input.onPrompt !== undefined) yield* input.onPrompt(sessionFile);
                 yield* Queue.offerAll(
                   stdout,
                   [
@@ -529,7 +530,10 @@ const makeRealPiProviderInstance = Effect.fn("test.makeRealPiProviderInstance")(
     instanceId,
     enabled: true,
     displayName: undefined,
-    environment: [],
+    environment:
+      input.agentDir === undefined
+        ? []
+        : [{ name: "PI_CODING_AGENT_DIR", value: input.agentDir, sensitive: false }],
     config: {
       enabled: true,
       binaryPath: "pi-lifecycle-fixture.exe",
@@ -1135,21 +1139,36 @@ it.effect.each([
   ),
 );
 
-it.effect.each(["unique", "legacy unknown"] as const)(
-  "cleans up a Pi side chat after parent deletion with %s native history",
+it.effect.each(["late parent", "unique", "legacy unknown"] as const)(
+  "cleans up Pi lifecycle sessions with %s native history",
   (history) =>
     Effect.scoped(
       Effect.gen(function* () {
         yield* TestClock.setTime(DateTime.toEpochMillis(now));
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-pi-side-chat-" });
-        const parentFile = path.join(root, "parent.jsonl");
-        const sideFile = path.join(root, "side.jsonl");
-        const siblingFile = path.join(root, "sibling.jsonl");
-        for (const file of [parentFile, sideFile, siblingFile]) {
-          yield* fs.writeFileString(file, `${JSON.stringify({ type: "session", cwd: root })}\n`);
+        const temp = yield* fs.makeTempDirectoryScoped({ prefix: "t3-pi-side-chat-" });
+        const root = yield* fs.realPath(temp);
+        const agentDir = path.join(root, "pi-agent");
+        const sessionRoot = path.join(agentDir, "sessions");
+        const projectSessions = path.join(
+          sessionRoot,
+          `--${root.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`,
+        );
+        const lateParent = history === "late parent";
+        yield* fs.makeDirectory(sessionRoot, { recursive: true });
+        const parentFile = path.join(projectSessions, "parent.jsonl");
+        const sideFile = path.join(sessionRoot, "side.jsonl");
+        const siblingFile = path.join(sessionRoot, "sibling.jsonl");
+        const transcript = `${JSON.stringify({ type: "session", cwd: root })}\n`;
+        if (lateParent) {
+          assert.isFalse(yield* fs.exists(projectSessions));
+        } else {
+          yield* fs.makeDirectory(projectSessions);
+          yield* fs.writeFileString(parentFile, transcript);
         }
+        yield* fs.writeFileString(sideFile, transcript);
+        yield* fs.writeFileString(siblingFile, transcript);
         const parentId = ThreadId.make("task8:pi-side-parent");
         const sideId = ThreadId.make("task8:pi-side-child");
         const independentId = ThreadId.make("task8:pi-independent-fork");
@@ -1158,6 +1177,14 @@ it.effect.each(["unique", "legacy unknown"] as const)(
           base: makeProvider().instance,
           sessionFile: parentFile,
           forkSessionFile: sideFile,
+          agentDir,
+          onPrompt: (file) =>
+            Effect.gen(function* () {
+              if (!lateParent || file !== parentFile) return;
+              assert.isFalse(yield* fs.exists(parentFile));
+              yield* fs.makeDirectory(projectSessions, { recursive: true });
+              yield* fs.writeFileString(parentFile, transcript);
+            }).pipe(Effect.orDie),
           pauseClose: yield* Ref.make(false),
           closeEntered: yield* Deferred.make<void>(),
           closeRelease: yield* Deferred.make<void>(),
@@ -1284,6 +1311,36 @@ it.effect.each(["unique", "legacy unknown"] as const)(
             reason: "idle_timeout",
           });
           assert.isTrue(yield* pi.childExited);
+          if (lateParent) {
+            const archive = Effect.fnUntraced(function* (suffix: string) {
+              yield* orchestrator.dispatch({
+                type: "thread.archive",
+                commandId: CommandId.make(`${parentId}:${suffix}`),
+                threadId: parentId,
+              });
+              yield* worker.drain();
+              assert.isNotNull((yield* store.getThread(parentId)).archivedAt);
+              assert.equal(yield* fs.readFileString(parentFile), transcript);
+            });
+            yield* archive("archive");
+            assert.equal(yield* fs.readFileString(sideFile), transcript);
+            yield* orchestrator.dispatch({
+              type: "thread.delete",
+              commandId: CommandId.make(`${sideId}:delete`),
+              threadId: sideId,
+            });
+            yield* worker.drain();
+            assert.isFalse(yield* fs.exists(sideFile));
+            assert.equal(yield* fs.readFileString(parentFile), transcript);
+            yield* orchestrator.dispatch({
+              type: "thread.unarchive",
+              commandId: CommandId.make(`${parentId}:unarchive`),
+              threadId: parentId,
+            });
+            yield* worker.drain();
+            assert.isNull((yield* store.getThread(parentId)).archivedAt);
+            yield* archive("archive-again");
+          }
         }).pipe(Effect.provide(Layer.fresh(runtime)));
         yield* Effect.gen(function* () {
           const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -1300,7 +1357,7 @@ it.effect.each(["unique", "legacy unknown"] as const)(
           const deletion = yield* orchestrator.dispatch(command);
           assert.sameMembers(
             [...(deletion.lifecycle?.affectedThreadIds ?? [])],
-            [parentId, sideId],
+            lateParent ? [parentId] : [parentId, sideId],
           );
           assert.isNotNull((yield* store.getThread(sideId)).deletedAt);
           assert.isNull((yield* store.getThread(independentId)).deletedAt);
@@ -1315,21 +1372,34 @@ it.effect.each(["unique", "legacy unknown"] as const)(
           const results = (yield* outbox.listByCommandId(deleteId)).filter(
             (effect) => effect.request.type === "provider-thread.delete",
           );
+          const parentDelete = results.find((effect) => effect.threadId === parentId);
+          assert.equal(parentDelete?.status, "succeeded", parentDelete?.lastError ?? undefined);
+          assert.equal(parentDelete?.attemptCount, 1);
           const sideDelete = results.find((effect) => effect.threadId === sideId);
-          assert.equal(
-            sideDelete?.status,
-            history === "legacy unknown" ? "failed" : "succeeded",
-            sideDelete?.lastError ?? undefined,
-          );
-          assert.equal(sideDelete?.attemptCount, history === "legacy unknown" ? 5 : 1);
+          if (lateParent) {
+            assert.isUndefined(sideDelete);
+          } else {
+            assert.equal(
+              sideDelete?.status,
+              history === "legacy unknown" ? "failed" : "succeeded",
+              sideDelete?.lastError ?? undefined,
+            );
+            assert.equal(sideDelete?.attemptCount, history === "legacy unknown" ? 5 : 1);
+          }
           assert.isFalse(yield* fs.exists(parentFile));
-          assert.isTrue(yield* fs.exists(siblingFile));
+          assert.equal(yield* fs.readFileString(siblingFile), transcript);
           assert.equal(yield* fs.exists(sideFile), history === "legacy unknown");
           const expected = { pendingCount: 0, failedCount: history === "legacy unknown" ? 1 : 0 };
           assert.deepEqual(yield* resources.awaitCleanup(deleteId), expected);
+          const deleteCalls = pi.deleteCalls.length;
+          if (lateParent) yield* fs.writeFileString(parentFile, "replacement after cleanup");
           const repeated = yield* orchestrator.dispatch(command);
           assert.isTrue(repeated.replayed);
           assert.deepEqual(repeated.lifecycle?.cleanup, expected);
+          yield* worker.drain();
+          assert.lengthOf(pi.deleteCalls, deleteCalls);
+          if (lateParent)
+            assert.equal(yield* fs.readFileString(parentFile), "replacement after cleanup");
         }).pipe(
           Effect.provide(ProjectionReplay.layer.pipe(Layer.provideMerge(Layer.fresh(runtime)))),
         );

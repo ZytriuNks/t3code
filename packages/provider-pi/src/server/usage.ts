@@ -176,11 +176,13 @@ export function resolvePiSessionsDir(
   environment: NodeJS.ProcessEnv,
   home: string,
   path: Path.Path,
+  cwd = path.resolve(),
 ): string {
   const sessionDir = environment.PI_CODING_AGENT_SESSION_DIR;
-  if (sessionDir) return path.resolve(expandHomePath(sessionDir, home));
+  if (sessionDir) return path.resolve(cwd, expandHomePath(sessionDir, home));
   const agentDir = environment.PI_CODING_AGENT_DIR;
   return path.resolve(
+    cwd,
     agentDir ? expandHomePath(agentDir, home) : path.join(home, ".pi", "agent"),
     "sessions",
   );

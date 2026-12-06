@@ -3,6 +3,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeUtil from "node:util";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
+import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
 import { readToolOutputImage } from "@t3tools/shared/toolOutput";
 import { viewedImagePreviewPath } from "@t3tools/shared/mediaPreview";
 import * as Predicate from "effect/Predicate";
@@ -85,6 +86,7 @@ import { PI_FILE_CHANGE_TOOLS, PI_T3_SERVICE_TIER_COMMAND } from "./mcpExtension
 import { PI_STANDARD_SERVICE_TIER, piModelHasServiceTiers } from "./modelCapabilities.ts";
 import { hasPiOpenAIFastExtensionCommand } from "./status.ts";
 import { deletePiNativeSessionFile } from "./nativeSessionDeletion.ts";
+import { piHome, piLaunchSessionDir, resolvePiSessionsDir } from "./usage.ts";
 
 export const PI_PROVIDER = ProviderDriverKind.make("pi");
 const PI_DRIVER_KIND = PI_PROVIDER;
@@ -3158,6 +3160,55 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         return yield* forkSessionIntoCwd(sessionFile, { type: "nothing" }, providerThreadCreatedAt);
       });
 
+      // Pi can report a fresh JSONL path before creating its per-project directory.
+      // Establish the parent before the first binding is published, while the creating RPC is live.
+      const prepareNewSessionStorage = Effect.fnUntraced(function* (sessionFile: string) {
+        if (!path.isAbsolute(sessionFile)) return;
+        const isSamePath = (left: string, right: string) =>
+          normalizeProjectPathForComparison(left) === normalizeProjectPathForComparison(right);
+        const file = path.resolve(sessionFile);
+        if (!isSamePath(file, sessionFile)) return;
+        const parent = path.dirname(file);
+        const projectDir = `--${path
+          .resolve(cwd)
+          .replace(/^[/\\]/, "")
+          .replace(/[/\\:]/g, "-")}--`;
+        const filename = path.basename(file);
+        if (
+          !filename.endsWith(".jsonl") ||
+          /[\\:]/.test(filename) ||
+          options.environment.PI_CODING_AGENT_SESSION_DIR ||
+          piLaunchSessionDir(options.settings.launchArgs) !== undefined
+        )
+          return;
+
+        const home = piHome(
+          options.environment,
+          yield* HostProcess.HomeDirectory,
+          yield* HostProcess.Platform,
+        );
+        const configuredRoot = resolvePiSessionsDir(options.environment, home, path, cwd);
+        if (!isSamePath(parent, path.join(configuredRoot, projectDir))) return;
+
+        const root = yield* fileSystem.realPath(configuredRoot);
+        const canonicalParent = path.join(root, projectDir);
+        yield* fileSystem
+          .makeDirectory(canonicalParent, { mode: 0o700 })
+          .pipe(Effect.catchReason("PlatformError", "AlreadyExists", () => Effect.void));
+        const resolved = yield* storage.resolve({
+          driver: PI_PROVIDER,
+          nativeId: sessionFile,
+          sessionFile,
+        });
+        if (
+          resolved.type === "resolved" &&
+          resolved.canonicalFile !== undefined &&
+          isSamePath(resolved.canonicalRoot, canonicalParent) &&
+          isSamePath(resolved.canonicalFile, path.join(canonicalParent, filename))
+        )
+          return resolved;
+      });
+
       const registerThread = Effect.fnUntraced(
         function* (
           threadInput: ProviderAdapter.ProviderAdapterV2EnsureThreadInput,
@@ -3253,11 +3304,21 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             return yield* protocolError("Pi did not create a distinct session file");
           }
           lastNativeThreadId = nativeId;
-          const nativeStorage = yield* storage.resolve({
+          let nativeStorage = yield* storage.resolve({
             driver: PI_PROVIDER,
             nativeId,
             sessionFile: nativeId,
           });
+          if (
+            resumeId == null &&
+            nativeStorage.type === "unresolved" &&
+            nativeStorage.reason === "unavailable"
+          ) {
+            const prepared = yield* prepareNewSessionStorage(nativeId).pipe(
+              Effect.orElseSucceed(() => undefined),
+            );
+            nativeStorage = prepared ?? nativeStorage;
+          }
           const storageScope = IdAllocator.nativeStorageScope({
             driver: PI_PROVIDER,
             nativeId,

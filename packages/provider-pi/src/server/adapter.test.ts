@@ -810,6 +810,54 @@ describe("PiAdapterV2", () => {
       }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.effect.each(["configured root", "prefix sibling"] as const)(
+    "uses an existing flat --session-dir and leaves a missing sibling directory alone: %s",
+    (location) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const temp = yield* fs.makeTempDirectoryScoped({ prefix: "t3-pi-session-dir-" });
+        const root = yield* fs.realPath(temp);
+        const sessionRoot = path.join(root, "custom sessions");
+        const siblingRoot = path.join(root, "custom sessions-other");
+        yield* fs.makeDirectory(sessionRoot);
+        yield* fs.makeDirectory(siblingRoot);
+        const inside = location === "configured root";
+        const parent = inside ? sessionRoot : path.join(siblingRoot, "--workspace--");
+        const sessionFile = path.join(parent, "first.jsonl");
+        const fake = yield* makeFakePi;
+        fake.queueState({ sessionFile });
+        const adapter = yield* makeAdapter(fake, '--session-dir="custom sessions"');
+        const policy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          ...runtimePolicy,
+          cwd: root,
+        });
+        const runtime = yield* adapter.openSession({
+          threadId: THREAD_ID,
+          providerSessionId: SESSION_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy: policy,
+        });
+        const thread = yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy: policy,
+        });
+        assert.equal(yield* fs.exists(parent), inside);
+        assert.isFalse(yield* fs.exists(sessionFile));
+        assert.deepEqual(
+          thread.nativeStorage,
+          inside
+            ? {
+                type: "resolved",
+                canonicalRoot: normalizeProjectPathForComparison(parent),
+                canonicalFile: normalizeProjectPathForComparison(sessionFile),
+              }
+            : { type: "unresolved", reason: "unavailable" },
+        );
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect.each([true, false])(
     "deletes a native session after runtime close (file exists at open: %s)",
     (existsAtOpen) =>
