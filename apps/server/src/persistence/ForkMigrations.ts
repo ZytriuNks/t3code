@@ -4,6 +4,7 @@ import * as Migrator from "effect/sql/Migrator";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import ConfirmedSessionExits from "./ForkMigrations/ConfirmedSessionExits.ts";
+import NativeSessionGateIndexes from "./ForkMigrations/NativeSessionGateIndexes.ts";
 import ThreadLifecycleRecords from "./ForkMigrations/ThreadLifecycleRecords.ts";
 import ThreadOwnershipIndex from "./ForkMigrations/ThreadOwnershipIndex.ts";
 
@@ -16,6 +17,7 @@ const forkMigrationEntries = [
   ["ThreadOwnershipIndex", ThreadOwnershipIndex],
   ["ThreadLifecycleRecords", ThreadLifecycleRecords],
   ["ConfirmedSessionExits", ConfirmedSessionExits],
+  ["NativeSessionGateIndexes", NativeSessionGateIndexes],
 ] as const;
 
 // Fork builds before the v0.1.4 sync recorded these under upstream ids.

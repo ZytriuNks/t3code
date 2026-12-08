@@ -25,6 +25,7 @@ import * as Result from "effect/Result";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../config.ts";
 import * as DeviceService from "../device/DeviceService.ts";
@@ -35,6 +36,7 @@ import * as ProcessRunner from "../processRunner.ts";
 import * as ResourceCleanupService from "./ResourceCleanupService.ts";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { traceSqlRouting } from "../persistence/testkit/SqliteRouting.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as EventStore from "./EventStore.ts";
@@ -177,6 +179,25 @@ it.effect("waits for deletion cleanup to settle before reporting its final failu
     });
     assert.deepEqual(yield* Fiber.join(result), { pendingCount: 0, failedCount: 1 });
   }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("cleanup status finds cascade deletions through the command index", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const resources = yield* Resources.ThreadLifecycleResources;
+    const { queries, trace } = traceSqlRouting();
+    assert.deepEqual(yield* trace(resources.getCleanupStatus(commandId)), {
+      pendingCount: 0,
+      failedCount: 0,
+    });
+    const query = queries.find(({ query }) => query.includes("WITH deleted("))?.query;
+    assert.isDefined(query);
+    const plan = (yield* sql.unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN ${query}`))
+      .map((row) => row.detail)
+      .join("\n");
+    assert.include(plan, "idx_orch_events_command_id (command_id=?)");
+    assert.notMatch(plan, /idx_orch(estration)?_events_(agent_)?stream_sequence/);
+  }).pipe(Effect.provide(layerTest.pipe(Layer.provideMerge(database)))),
 );
 
 it.effect("reports a persisted cascade's final failure only for its own parent command", () =>

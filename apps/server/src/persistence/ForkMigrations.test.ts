@@ -44,12 +44,14 @@ it.effect("records fork migrations by name without taking upstream ids", () =>
     assert.deepStrictEqual(yield* history, migrationManifest);
     assert.deepStrictEqual(yield* forkHistory, [
       "ConfirmedSessionExits",
+      "NativeSessionGateIndexes",
       "ThreadLifecycleRecords",
       "ThreadOwnershipIndex",
     ]);
     assert.deepStrictEqual(yield* runMigrations(), []);
     assert.deepStrictEqual(yield* forkHistory, [
       "ConfirmedSessionExits",
+      "NativeSessionGateIndexes",
       "ThreadLifecycleRecords",
       "ThreadOwnershipIndex",
     ]);
@@ -64,6 +66,7 @@ it.effect("reports pending fork migrations even when the upstream ledger is curr
     assert.deepStrictEqual(yield* runMigrations(), []);
     assert.deepStrictEqual(yield* forkHistory, [
       "ConfirmedSessionExits",
+      "NativeSessionGateIndexes",
       "ThreadLifecycleRecords",
       "ThreadOwnershipIndex",
     ]);
@@ -83,6 +86,7 @@ it.effect("upgrades Exp history at upstream 72 without replaying named fork migr
     const before = yield* sql`SELECT name, executed_at FROM fork_sql_migrations ORDER BY name`;
     assert.deepStrictEqual(yield* forkHistory, [
       "ConfirmedSessionExits",
+      "NativeSessionGateIndexes",
       "ThreadLifecycleRecords",
       "ThreadOwnershipIndex",
     ]);
@@ -109,6 +113,7 @@ it.effect("upgrades Exp history at upstream 72 without replaying named fork migr
     assert.deepStrictEqual(yield* runMigrations(), []);
     assert.deepStrictEqual(yield* forkHistory, [
       "ConfirmedSessionExits",
+      "NativeSessionGateIndexes",
       "ThreadLifecycleRecords",
       "ThreadOwnershipIndex",
     ]);
@@ -134,6 +139,7 @@ it.effect("moves fork rows off upstream ids and then runs upstream 068+", () =>
     assert.deepStrictEqual(yield* history, migrationManifest);
     assert.deepStrictEqual(yield* forkHistory, [
       "ConfirmedSessionExits",
+      "NativeSessionGateIndexes",
       "ThreadLifecycleRecords",
       "ThreadOwnershipIndex",
     ]);

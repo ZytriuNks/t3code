@@ -852,6 +852,28 @@ it.effect(
     }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("native attachment provenance seeks the thread's events instead of scanning", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = ThreadId.make("thread:attachment-provenance");
+    const { queries, trace } = traceSqlRouting();
+    assert.deepEqual(yield* trace(store.getProviderAttachmentSources(threadId)), []);
+    assert.isFalse(yield* trace(store.hasNativeAttachment(threadId)));
+    const eventReads = queries
+      .map(({ query }) => query)
+      .filter((query) => query.includes("FROM orchestration_events"));
+    assert.lengthOf(eventReads, 2);
+    for (const query of eventReads) {
+      const plan = (yield* sql.unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN ${query}`))
+        .map((row) => row.detail)
+        .join("\n");
+      assert.include(plan, "idx_orchestration_events_agent_stream_sequence (stream_id=?");
+      assert.notMatch(plan, /^SCAN orchestration_events\b/m);
+    }
+  }).pipe(Effect.provide(layerTest)),
+);
+
 /** The shell index flags every live shell and matches its shells on the fields subscriber trims read. */
 const assertShellIndexCoversShells = Effect.fnUntraced(function* () {
   const store = yield* ProjectionStore.ProjectionStoreV2;

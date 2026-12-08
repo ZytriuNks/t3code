@@ -8,7 +8,8 @@ import {
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import { assertNativeSessionGate } from "./NativeSessionGate.ts";
+import { traceSqlRouting } from "../persistence/testkit/SqliteRouting.ts";
+import { assertNativeSessionGate, hasPersistedNativeSessionGate } from "./NativeSessionGate.ts";
 
 it.effect.each([
   ["unstarted", false],
@@ -115,5 +116,24 @@ it.effect.each([
     );
     assert.equal(result._tag, allowed ? "Success" : "Failure");
     if (result._tag === "Failure") assert.equal(result.failure._tag, "NativeSessionGateError");
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+// A new Pi thread has no evidence yet, so every probe runs; a scan here blocks the writer for seconds.
+it.effect("a gate miss seeks provider-thread nodes and items instead of scanning", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const { queries, trace } = traceSqlRouting();
+    assert.isFalse(
+      yield* trace(hasPersistedNativeSessionGate(ProviderThreadId.make("provider:gate-plan"))),
+    );
+    const query = queries.find(({ query }) =>
+      query.includes("orchestration_v2_projection_turn_items"),
+    )?.query;
+    assert.isDefined(query);
+    const plan = (yield* sql.unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN ${query}`))
+      .map((row) => row.detail)
+      .join("\n");
+    assert.notMatch(plan, /SCAN orchestration_v2_projection_(nodes|turn_items)\b/);
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
