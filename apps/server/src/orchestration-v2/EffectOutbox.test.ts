@@ -154,6 +154,41 @@ const legacyReceipt = Effect.fn("test.legacyArchiveReceipt")(function* () {
     VALUES ('task6:legacy', 'thread', ${R}, 'thread.archive', ${now}, 0, 'accepted', NULL)`;
 });
 
+it.effect("claims an independent turn between cleanup effects while respecting thread order", () =>
+  Effect.gen(function* () {
+    const outbox = yield* EffectOutbox.EffectOutboxV2;
+    const claim = () =>
+      outbox.claimNext({ workerId: "fairness" }).pipe(Effect.map(Option.getOrThrow));
+    const finish = (id: string) => outbox.succeed({ effectId: id, workerId: "fairness" });
+    const clean = (id: string) => ({
+      id,
+      commandId,
+      threadId: R,
+      request: { type: "terminal.cleanup" as const, lifecycle },
+    });
+    const turn = (id: string, threadId: ThreadId) => ({
+      id,
+      commandId,
+      threadId,
+      request: { type: "provider-turn.start" as const, runId: RunId.make(id) },
+    });
+    yield* outbox.enqueue([clean("cleanup-1"), clean("cleanup-2"), clean("cleanup-3")]);
+    yield* TestClock.adjust(1);
+    yield* outbox.enqueue([turn("turn-0-blocked", R), turn("turn-1", F), turn("turn-2", F)]);
+    for (const id of [
+      "cleanup-1",
+      "turn-1",
+      "cleanup-2",
+      "turn-2",
+      "cleanup-3",
+      "turn-0-blocked",
+    ]) {
+      assert.equal((yield* claim()).id, id);
+      yield* finish(id);
+    }
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("retains native delete completion proof beside cancelled lifecycle work", () =>
   Effect.gen(function* () {
     const outbox = yield* EffectOutbox.EffectOutboxV2;

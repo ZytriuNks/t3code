@@ -384,6 +384,9 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const available = yield* Queue.dropping<void>(64);
+    // After claiming cleanup, offer one eligible start before returning to FIFO. All workers
+    // consult this hint inside the serialized claim transaction; it needs no crash recovery.
+    let preferTurnStart = false;
     const cancellationSignals = new Map<string, Deferred.Deferred<void>>();
     const settledSignals = new Map<string, Deferred.Deferred<void>>();
     const signalSettled = (effectIds: ReadonlyArray<string>) =>
@@ -739,7 +742,15 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
           const now = yield* DateTime.now;
           const nowIso = DateTime.formatIso(now);
           // Idle claims return empty; tracing their full SQL on every poll overwhelms useful traces.
-          const claimStatement = sql<EffectRow>`
+          const nextId = (turnOnly: boolean) => sql`(
+              SELECT candidate.effect_id
+              FROM orchestration_v2_effect_outbox AS candidate
+              WHERE ${claimableCandidatePredicate(nowIso, excludeRestartContinuations, maxRunningTitleGenerations)}
+                AND ${turnOnly ? sql`candidate.effect_type = 'provider-turn.start'` : excludeRestartContinuations ? sql`candidate.effect_type != 'provider-runtime.continue'` : sql`1 = 1`}
+              ORDER BY candidate.available_at ASC, candidate.created_at ASC, candidate.effect_id ASC
+              LIMIT 1
+            )`;
+          const claimStatement = () => sql<EffectRow>`
             UPDATE orchestration_v2_effect_outbox
             SET
               status = 'running',
@@ -747,25 +758,15 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
               lease_owner = ${workerId},
               updated_at = ${nowIso},
               last_error = NULL
-            WHERE effect_id = (
-              SELECT candidate.effect_id
-              FROM orchestration_v2_effect_outbox AS candidate
-              WHERE ${claimableCandidatePredicate(
-                nowIso,
-                excludeRestartContinuations,
-                maxRunningTitleGenerations,
-              )}
-                AND ${excludeRestartContinuations ? sql`candidate.effect_type != 'provider-runtime.continue'` : sql`1 = 1`}
-              ORDER BY candidate.available_at ASC, candidate.created_at ASC, candidate.effect_id ASC
-              LIMIT 1
-            )
+            WHERE effect_id = ${preferTurnStart ? sql`COALESCE(${nextId(true)}, ${nextId(false)})` : nextId(false)}
             RETURNING *
           `;
           while (true) {
             const claimed = yield* sql.withTransaction(
               Effect.gen(function* () {
-                const rows = yield* claimStatement.pipe(Effect.withTracerEnabled(false));
+                const rows = yield* claimStatement().pipe(Effect.withTracerEnabled(false));
                 const row = rows[0];
+                preferTurnStart = false;
                 if (row === undefined) return undefined;
                 const decoded = yield* Effect.result(rowToEffect(row));
                 if (Result.isSuccess(decoded)) {
@@ -804,6 +805,10 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
                             }),
                       }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
                   }
+                  preferTurnStart =
+                    ("lifecycle" in request && request.lifecycle !== undefined) ||
+                    request.type.endsWith(".cleanup") ||
+                    request.type === "thread-content.purge";
                 }
                 return { row, decoded };
               }),
