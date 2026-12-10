@@ -745,6 +745,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
           const nextId = (turnOnly: boolean) => sql`(
               SELECT candidate.effect_id
               FROM orchestration_v2_effect_outbox AS candidate
+                ${turnOnly ? sql`INDEXED BY orchestration_v2_pending_turn_start_idx` : sql``}
               WHERE ${claimableCandidatePredicate(nowIso, excludeRestartContinuations, maxRunningTitleGenerations)}
                 AND ${turnOnly ? sql`candidate.effect_type = 'provider-turn.start'` : excludeRestartContinuations ? sql`candidate.effect_type != 'provider-runtime.continue'` : sql`1 = 1`}
               ORDER BY candidate.available_at ASC, candidate.created_at ASC, candidate.effect_id ASC
