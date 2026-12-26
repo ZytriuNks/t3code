@@ -129,9 +129,9 @@ import {
   RunId,
   TurnItemId,
   ThreadId,
-  type OrchestrationV2ThreadProjection,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { type OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { makeThreadProjectionFixture } from "../test-fixtures";
@@ -1644,7 +1644,7 @@ describe("round 3 first source commits", () => {
           scrollOffset: 0,
           atEnd: true,
           disclosures: {
-            runs: new Set(),
+            runs: { expandedRunIds: new Set(), autoExpandedRunId: null },
             workGroups: new Set(["work-group:resume-dom-row"]),
             attempts: new Set(),
             workGroupState: { scrollPositions: new Map(), expandedEntries: new Set() },
@@ -1712,7 +1712,7 @@ describe("committed history version at first appearance", () => {
             scrollOffset: 0,
             atEnd: true,
             disclosures: {
-              runs: new Set(),
+              runs: { expandedRunIds: new Set(), autoExpandedRunId: null },
               workGroups: new Set(["work-group:resume-dom-row"]),
               attempts: new Set(),
               workGroupState: { scrollPositions: new Map(), expandedEntries: new Set() },
@@ -1878,7 +1878,7 @@ describe("yield duration through real timeline consumers", () => {
             scrollOffset: 0,
             atEnd: true,
             disclosures: {
-              runs: new Set(),
+              runs: { expandedRunIds: new Set(), autoExpandedRunId: null },
               workGroups: new Set(["work-group:resume-dom-row"]),
               attempts: new Set(),
               workGroupState: { scrollPositions: new Map(), expandedEntries: new Set() },

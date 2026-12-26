@@ -1,10 +1,6 @@
-import {
-  DEFAULT_CLIENT_SETTINGS,
-  EnvironmentId,
-  ThreadId,
-  ScheduledTaskId,
-  type ScheduledTask,
-} from "@t3tools/contracts";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { EnvironmentId, ThreadId, ScheduledTaskId } from "@t3tools/contracts/baseSchemas";
+import { type ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import { getTranslationsSnapshot, GTProvider } from "gt-react";
 import { fakeTimers, render } from "../../../test/render";
 import { describe, expect, it, vi } from "vite-plus/test";

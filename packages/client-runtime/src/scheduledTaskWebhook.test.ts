@@ -1,4 +1,4 @@
-import { MAX_WEBHOOK_FILTERS } from "@t3tools/contracts";
+import { MAX_WEBHOOK_FILTERS } from "@t3tools/contracts/scheduledTask";
 import { describe, expect, it } from "vite-plus/test";
 
 import { parseWebhookFilterDrafts, type WebhookFilterDraft } from "./scheduledTaskWebhook.ts";

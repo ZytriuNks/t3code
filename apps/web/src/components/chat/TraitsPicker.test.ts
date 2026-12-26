@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import { ProviderInstanceId, type ProviderOptionDescriptor } from "@t3tools/contracts";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type ProviderOptionDescriptor } from "@t3tools/contracts/model";
 import { buildTraitsTriggerDisplay } from "@t3tools/client-runtime/model-traits";
 
 function selectDescriptor(

@@ -1,9 +1,6 @@
-import {
-  ProjectId,
-  ProviderInstanceId,
-  ScheduledTaskId,
-  type ScheduledTask,
-} from "@t3tools/contracts";
+import { ProjectId, ScheduledTaskId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -29,7 +26,7 @@ const state = vi.hoisted(() => ({
   },
 }));
 vi.mock("../../hooks/useSettings", async (original) => {
-  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts");
+  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts/settings");
   return {
     ...(await original<typeof import("../../hooks/useSettings")>()),
     useEnvironmentSettings: () => DEFAULT_SERVER_SETTINGS,
@@ -120,6 +117,7 @@ function setup() {
       title: "Fixture webhook",
       prompt: "Handle {{body}}",
       schedule: { type: "webhook", signature: null },
+      sendMode: "queue",
       enabled: true,
       projectId: ProjectId.make("fixture-project"),
       threadId: null,

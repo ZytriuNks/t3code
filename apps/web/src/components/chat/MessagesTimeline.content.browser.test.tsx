@@ -1,4 +1,5 @@
-import { CheckpointRef, MessageId, RunId, type ServerProvider } from "@t3tools/contracts";
+import { CheckpointRef, MessageId, RunId } from "@t3tools/contracts/baseSchemas";
+import { type ServerProvider } from "@t3tools/contracts/server";
 import { type ReactNode } from "react";
 import { Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";

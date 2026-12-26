@@ -3,11 +3,11 @@ import type {
   DesktopBridge,
   DesktopUpdateActionResult,
   DesktopUpdateState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/ipc";
 import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 
-import { m, type MessageResolver } from "../i18n/messages";
+import type { MessageResolver } from "../i18n/messages";
 import { channelSwitchLabel } from "./sidebar/updateEverything.logic";
 
 export type DesktopUpdateButtonAction = "download" | "install" | "none";
@@ -83,7 +83,7 @@ export function isDesktopUpdateButtonDisabled(state: DesktopUpdateState | null):
 
 export function getArm64IntelBuildWarningDescription(
   state: DesktopUpdateState,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   if (!shouldShowArm64IntelBuildWarning(state)) {
     return resolve(msg("This install is using the correct architecture."));
@@ -124,13 +124,16 @@ export interface DesktopUpdateCopy {
   readonly upToDateTooltip: string;
   readonly installConfirmation: (version: string | null) => string;
 }
+export const manualUpdateGuidance = msg(
+  "This copy can’t install updates. Run the AppImage directly or install the .deb on Ubuntu or Debian.",
+);
 
 export function getDesktopUpdateButtonTooltip(
   state: DesktopUpdateState,
-  translation: MessageResolver | DesktopUpdateCopy = m,
+  translation: MessageResolver | DesktopUpdateCopy = mSource,
 ): string {
   const copy = typeof translation === "function" ? undefined : translation;
-  const resolve = typeof translation === "function" ? translation : m;
+  const resolve = typeof translation === "function" ? translation : mSource;
   if (
     state.notAppliedVersion !== undefined &&
     (state.status === "available" || state.status === "downloaded") &&
@@ -207,9 +210,14 @@ export function getDesktopUpdateButtonTooltip(
     }
     return state.message ?? copy?.failedTooltip ?? resolve(msg("Update failed"));
   }
-  // The updater discards every release of the other track, so "up to date" would be false here.
+  if (state.status === "manual") return resolve(msg("Manual update required"));
+  const disabledReason = getDesktopUpdateDisabledReason(state, undefined, resolve);
+  if (disabledReason) {
+    return disabledReason;
+  }
+  // Automatic installs need a reviewed switch. Manual notices already follow the saved track.
   const buildChannel = desktopUpdateChannelOf(state.currentVersion);
-  if (state.status === "up-to-date" && buildChannel !== state.channel) {
+  if (state.enabled && state.status === "up-to-date" && buildChannel !== state.channel) {
     return resolve(
       msg`This ${{ build: channelSwitchLabel(buildChannel, resolve) }} build ignores ${{ track: channelSwitchLabel(state.channel, resolve) }} releases. Review the update track in Settings to finish the switch.`,
     );
@@ -220,7 +228,7 @@ export function getDesktopUpdateButtonTooltip(
 /** The hover card prints the version on its own line, so the plain titles leave it out. */
 export function getDesktopUpdateCardTitle(
   state: DesktopUpdateState,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   if (
     state.errorContext === null &&
@@ -234,7 +242,7 @@ export function getDesktopUpdateCardTitle(
 
 export function getDesktopUpdateInstallConfirmationMessage(
   state: Pick<DesktopUpdateState, "availableVersion" | "downloadedVersion">,
-  translation: MessageResolver | DesktopUpdateCopy = m,
+  translation: MessageResolver | DesktopUpdateCopy = mSource,
 ): string {
   const version = state.downloadedVersion ?? state.availableVersion;
   if (typeof translation !== "function") return translation.installConfirmation(version);
@@ -252,8 +260,17 @@ Any running tasks will be interrupted. Make sure you're ready before continuing.
       );
 }
 
-export function getDesktopUpdateActionError(result: DesktopUpdateActionResult): string | null {
-  if (!result.accepted || result.completed) return null;
+export function getDesktopUpdateActionError(
+  result: DesktopUpdateActionResult,
+  expectedVersion?: string,
+  resolve: MessageResolver = mSource,
+): string | null {
+  if (!result.accepted) {
+    return expectedVersion !== undefined && result.state.downloadedVersion !== expectedVersion
+      ? getDesktopUpdateButtonTooltip(result.state, resolve)
+      : null;
+  }
+  if (result.completed) return null;
   if (typeof result.state.message !== "string") return null;
   const message = result.state.message.trim();
   return message.length > 0 ? message : null;
@@ -292,7 +309,7 @@ export function shouldToastDesktopUpdateActionResult(result: DesktopUpdateAction
 }
 
 export function canCheckForUpdate(state: DesktopUpdateState | null): boolean {
-  if (!state || !state.enabled) return false;
+  if (!state) return false;
   return (
     state.status !== "checking" && state.status !== "downloading" && state.status !== "disabled"
   );
@@ -302,10 +319,10 @@ export function canCheckForUpdate(state: DesktopUpdateState | null): boolean {
 export function getDesktopUpdateDisabledReason(
   state: Pick<DesktopUpdateState, "enabled" | "status" | "message"> | null,
   managedDenial?: string,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string | null {
   if (managedDenial !== undefined) return managedDenial;
-  if (!state || (state.enabled && state.status !== "disabled")) return null;
+  if (!state || state.status !== "disabled") return null;
   return (
     state.message?.trim() || resolve(msg("Automatic updates are not available in this build."))
   );
@@ -314,7 +331,7 @@ export function getDesktopUpdateDisabledReason(
 export function getDesktopUpdateIdleTooltip(
   state: DesktopUpdateState | null,
   managedDenial?: string,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ) {
   const disabledReason = getDesktopUpdateDisabledReason(state, managedDenial, resolve);
   if (disabledReason) {

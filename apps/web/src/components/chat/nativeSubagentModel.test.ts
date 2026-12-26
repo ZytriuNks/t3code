@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import { NodeId, ProviderInstanceId, ProviderDriverKind, ThreadId } from "@t3tools/contracts";
+import { NodeId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId, ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import {
   resolveNativeSubagentConversationModel,
   resolveNativeSubagentComposerModel,

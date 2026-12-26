@@ -19,7 +19,7 @@ vi.mock("./SettingsScopeContext", async (original) => ({
   }),
 }));
 vi.mock("./useScopedSettings", async (original) => {
-  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts");
+  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts/settings");
   return {
     ...(await original<typeof import("./useScopedSettings")>()),
     useScopedSettings: () => ({ ...DEFAULT_SERVER_SETTINGS, defaultRuntimeMode: "full-access" }),

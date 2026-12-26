@@ -1,16 +1,15 @@
 import { ScrollFrame } from "~/components/ui/scroll-frame";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   PullRequestRef,
   PullRequestStack,
   PullRequestMergeMethod,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pullRequest";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { ClockIcon, RefreshCwIcon, TriangleAlertIcon, XIcon } from "lucide-react";
-import { msg, T, useGT, Var, plural, part, select } from "gt-react";
+import { useMessages, msg, T, useGT, Var, plural, part, select } from "gt-react";
 import { useState } from "react";
 
-import { m } from "~/i18n/messages";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { pullRequestEnvironment } from "~/state/pullRequests";
 import { Button } from "../ui/button";
@@ -78,6 +77,7 @@ export function PullRequestStackMenu({
   onSelect?: ((reference: PullRequestRef) => void) | undefined;
   onActed: () => void;
 }) {
+  const m = useMessages();
   const gt = useGT();
   const [open, setOpen] = useState(false);
   const [confirmation, setConfirmation] = useState<

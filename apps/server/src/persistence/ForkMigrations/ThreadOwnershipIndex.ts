@@ -7,6 +7,6 @@ export default Effect.gen(function* () {
   yield* sql`
     CREATE INDEX IF NOT EXISTS orchestration_v2_projection_threads_subagent_parent_idx
     ON orchestration_v2_projection_threads(json_extract(payload_json, '$.lineage.parentThreadId'))
-    WHERE json_extract(payload_json, '$.lineage.relationshipToParent') = 'subagent'
+    WHERE json_valid(payload_json) AND json_extract(payload_json, '$.lineage.relationshipToParent') = 'subagent'
   `;
 });

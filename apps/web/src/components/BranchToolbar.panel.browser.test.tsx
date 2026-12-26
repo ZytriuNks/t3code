@@ -1,5 +1,5 @@
 import { ensureLocalApi } from "../localApi";
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { act, render } from "../../test/render";
 import { startAppLanguage, switchAppLanguage } from "../../test/appLocale";
 import { expect, it, vi } from "vite-plus/test";

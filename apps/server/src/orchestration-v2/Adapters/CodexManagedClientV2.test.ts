@@ -1,5 +1,7 @@
 import { assert, it } from "@effect/vitest";
-import { CodexSettings, ProviderInstanceId, ProviderSessionId, ThreadId } from "@t3tools/contracts";
+import { CodexSettings } from "@t3tools/contracts/settings";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ProviderSessionId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as CodexClient from "effect-codex-app-server/client";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

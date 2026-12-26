@@ -1,4 +1,4 @@
-import { ApprovalRequestId, MessageId, RunId } from "@t3tools/contracts";
+import { ApprovalRequestId, MessageId, RunId } from "@t3tools/contracts/baseSchemas";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { type ReactNode } from "react";

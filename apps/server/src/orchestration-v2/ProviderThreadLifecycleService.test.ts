@@ -1,18 +1,22 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
   EventId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
   ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import {
   type NativeSessionBinding,
   type NativeSessionStorage,
+} from "@t3tools/contracts/threadLifecycle";
+import {
   type OrchestrationV2AppThread,
   type OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
@@ -241,7 +245,7 @@ function testLayer(
     readonly missingInstance?: boolean;
   } = {},
 ) {
-  const calls: Array<ProviderAdapter.ProviderAdapterV2DeleteNativeThreadInput> = [];
+  const calls: Array<ProviderAdapter.ProviderAdapterDeleteNativeThreadInput> = [];
   const lookups: Array<ProviderInstanceId> = [];
   const checkedSessions: Array<ProviderSessionId> = [];
   const guardInputs: Array<
@@ -288,7 +292,7 @@ function testLayer(
             return yield* new ProviderAdapterRegistry.ProviderAdapterRegistryLookupError({
               instanceId: id,
             });
-          return ProviderAdapter.ProviderAdapterV2.of({
+          return ProviderAdapter.ProviderAdapter.of({
             instanceId: input.adapterInstanceId ?? instanceId,
             driver: ProviderDriverKind.make(input.adapterDriver ?? "pi"),
             getCapabilities: () => Effect.die("unused"),
@@ -298,7 +302,7 @@ function testLayer(
               ? {}
               : {
                   deleteNativeThread: (
-                    request: ProviderAdapter.ProviderAdapterV2DeleteNativeThreadInput,
+                    request: ProviderAdapter.ProviderAdapterDeleteNativeThreadInput,
                   ) =>
                     Effect.gen(function* () {
                       calls.push(request);
@@ -779,7 +783,14 @@ it.effect.each(groupedIdentityCases)(
       } else {
         assert.isTrue(Result.isSuccess(result));
       }
-    }).pipe(Effect.provide(Layer.merge(fixture.layer, IdAllocator.layer)));
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          fixture.layer,
+          IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
+        ),
+      ),
+    );
   },
 );
 

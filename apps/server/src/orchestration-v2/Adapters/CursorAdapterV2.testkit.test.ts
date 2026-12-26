@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { ProviderSessionId, ThreadId } from "@t3tools/contracts";
+import { ProviderSessionId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -7,7 +7,7 @@ import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
 
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
-import { materializeReplayTranscriptRuntimeInstructions } from "../testkit/ReplayRuntimeInstructions.ts";
+import { materializeReplayTranscriptRuntimeInstructions } from "../../../testkit/ReplayRuntimeInstructions.ts";
 import {
   CURSOR_AGENT_SDK_PROTOCOL,
   CURSOR_PROVIDER,
@@ -17,12 +17,12 @@ import {
   CursorReplayFrameMismatchError,
   CursorOrchestratorReplayHarness,
   makeCursorAgentSdkReplayRunner,
-} from "./CursorAdapterV2.testkit.ts";
+} from "./CursorAdapter.testkit.ts";
 
 const isCursorAgentSdkRunnerError = Schema.is(CursorAgentSdkRunnerError);
 const isCursorReplayFrameMismatchError = Schema.is(CursorReplayFrameMismatchError);
 
-describe("CursorAdapterV2 replay testkit", () => {
+describe("CursorAdapter replay testkit", () => {
   const runtimeInstructions = buildRuntimeInstructions({
     harness: "Cursor",
     model: "composer-2.5",

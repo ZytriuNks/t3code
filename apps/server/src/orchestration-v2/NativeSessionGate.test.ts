@@ -1,10 +1,6 @@
 import { assert, it } from "@effect/vitest";
-import {
-  ProviderInstanceId,
-  ProviderSessionId,
-  ProviderThreadId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ProviderSessionId, ProviderThreadId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";

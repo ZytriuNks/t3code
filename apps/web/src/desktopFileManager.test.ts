@@ -2,7 +2,9 @@ import {
   BearerConnectionTarget,
   PrimaryConnectionTarget,
 } from "@t3tools/client-runtime/connection";
-import { EnvironmentId, type DesktopBridge, type LaunchEditorInput } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type DesktopBridge } from "@t3tools/contracts/ipc";
+import { type LaunchEditorInput } from "@t3tools/contracts/editor";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { tryOpenDesktopFileManager } from "./desktopFileManager";

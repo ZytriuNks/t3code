@@ -1,11 +1,11 @@
 import type { ConnectionStatusCopy } from "@t3tools/client-runtime/connection";
-import { GTProvider } from "gt-react";
+import { GTProvider, useLocale } from "gt-react";
 import { createContext, type ReactNode, useContext, useSyncExternalStore } from "react";
 
 import { useClientSettings } from "../hooks/useSettings";
 import { resolveAppLanguage, type AppLanguage } from "./locale";
 import { translate, type MessageKey, type MessageValues } from "./messages";
-import { getFormattingLocale, getI18nSnapshot, subscribeI18n } from "./runtime";
+import { getFormattingLocale, subscribeI18n } from "./runtime";
 
 export interface I18nContextValue {
   readonly language: AppLanguage;
@@ -24,15 +24,23 @@ export function useFormattingLocale(): string | undefined {
 }
 
 export function I18nProvider({ children }: { readonly children: ReactNode }) {
-  const { locale } = useSyncExternalStore(subscribeI18n, getI18nSnapshot);
+  return (
+    <GTProvider>
+      <LegacyMessages>{children}</LegacyMessages>
+    </GTProvider>
+  );
+}
+
+function LegacyMessages({ children }: { readonly children: ReactNode }) {
+  const locale = useLocale();
   // GT loads each catalog itself; the runtime has it cached before it names the locale here.
   const preference = useClientSettings((settings) => settings.language);
   const language = resolveAppLanguage(locale, null);
   const t = (key: MessageKey, values?: MessageValues) => translate(language, key, values);
   return (
-    <GTProvider locale={locale}>
+    <>
       <I18nContext value={{ language, preference, t }}>{children}</I18nContext>
-    </GTProvider>
+    </>
   );
 }
 

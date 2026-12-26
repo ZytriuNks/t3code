@@ -10,7 +10,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { ChevronRightIcon } from "lucide-react";
-import type { SmoothOutputLineMode, SmoothOutputMode } from "@t3tools/contracts";
+import type { SmoothOutputLineMode, SmoothOutputMode } from "@t3tools/contracts/settings";
 
 import { useSmoothText } from "../../hooks/useSmoothText";
 import type { SmoothTextResumeInput } from "../../lib/smoothTextPlayback";

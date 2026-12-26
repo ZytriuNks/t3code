@@ -1,27 +1,28 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   MessageId,
   NodeId,
   ProjectId,
-  ProviderInstanceId,
   ProviderSessionId,
   RunAttemptId,
   RunId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as CursorAgentSdk from "@t3tools/provider-cursor/server/CursorAgentSdk";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
-import { ProviderAdapterV2RuntimePolicy } from "@t3tools/provider-core/server/ProviderAdapter";
+import { ProviderAdapterRuntimePolicy } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
-import { makeCursorAdapterV2 } from "../../../../../packages/provider-cursor/src/server/adapter.ts";
+import { makeCursorAdapter } from "../../../../../packages/provider-cursor/src/server/adapter.ts";
 
 it.effect("sends discovered skills as native slash invocations with runtime instructions", () =>
   Effect.gen(function* () {
@@ -38,12 +39,12 @@ it.effect("sends discovered skills as native slash invocations with runtime inst
     const instanceId = ProviderInstanceId.make("cursor");
     const threadId = ThreadId.make("cursor-skills-thread");
     const modelSelection = { instanceId, model: "composer-2.5" };
-    const runtimePolicy = ProviderAdapterV2RuntimePolicy.make({
+    const runtimePolicy = ProviderAdapterRuntimePolicy.make({
       runtimeMode: "full-access",
       interactionMode: "default",
       cwd: workspace,
     });
-    const adapter = yield* makeCursorAdapterV2({
+    const adapter = yield* makeCursorAdapter({
       instanceId,
       environment: { HOME: workspace },
     }).pipe(
@@ -136,7 +137,11 @@ it.effect("sends discovered skills as native slash invocations with runtime inst
   }).pipe(
     Effect.scoped,
     Effect.provide(
-      Layer.mergeAll(NodeServices.layer, IdAllocator.layer, McpProviderSessions.layer),
+      Layer.mergeAll(
+        NodeServices.layer,
+        IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
+        McpProviderSessions.layer,
+      ),
     ),
   ),
 );

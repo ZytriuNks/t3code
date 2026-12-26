@@ -1,4 +1,4 @@
-import type { DesktopSystemContextMenuRequest } from "@t3tools/contracts";
+import type { DesktopSystemContextMenuRequest } from "@t3tools/contracts/ipc";
 import { describe, expect, it } from "vite-plus/test";
 
 import { page } from "vite-plus/test/browser";

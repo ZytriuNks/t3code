@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
+import { DEFAULT_READ_ALOUD_SETTINGS } from "./readAloud.ts";
 import { type CommandId, ProjectId } from "./baseSchemas.ts";
 import {
   ProviderDriverKind,
@@ -9,7 +10,7 @@ import {
 } from "./providerInstance.ts";
 import {
   ClientSettingsSchema,
-  ClientSettingsPatch,
+  type ClientSettingsPatch,
   ClientServerSettingsPatch,
   ClaudeSettings,
   DEFAULT_SERVER_SETTINGS,
@@ -17,13 +18,13 @@ import {
   resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
   resolveProviderInstanceEnabled,
+  resolveReportedProviderEnabled,
   ServerSettings,
   ServerSettingsPatch,
   withIdleCompaction,
 } from "./settings.ts";
 
 const decodeClientSettings = Schema.decodeUnknownSync(ClientSettingsSchema);
-const decodeClientSettingsPatch = Schema.decodeUnknownSync(ClientSettingsPatch);
 const encodeClientSettings = Schema.encodeSync(ClientSettingsSchema);
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
 const encodeProviderInstanceEnvironment = Schema.encodeSync(ProviderInstanceEnvironment);
@@ -42,7 +43,7 @@ const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);
 
 describe("fork preferences after the settings migration", () => {
   it("keeps client preferences through decoding, patching and persistence", () => {
-    const patch = decodeClientSettingsPatch({
+    const patch: ClientSettingsPatch = {
       language: "zh-CN",
       planModeEnabled: true,
       hideUnavailableContextMenuItems: true,
@@ -50,7 +51,7 @@ describe("fork preferences after the settings migration", () => {
       legacySidebarProjectGuides: false,
       legacySidebarThreadStatusDots: true,
       legacySidebarHideStatusLabels: true,
-    });
+    };
     const saved = encodeClientSettings(
       decodeClientSettings({ ...decodeClientSettings({}), ...patch }),
     );
@@ -59,7 +60,8 @@ describe("fork preferences after the settings migration", () => {
     expect(decodeClientSettings({}).language).toBe("system");
     expect(decodeClientSettings({}).planModeEnabled).toBe(false);
     expect(saved).toHaveProperty("planModeEnabled", true);
-    expect(decodeClientSettingsPatch({ language: "fr-CA" }).language).toBe("fr-CA");
+    const languagePatch: ClientSettingsPatch = { language: "fr-CA" };
+    expect(decodeClientSettings({ ...saved, ...languagePatch }).language).toBe("fr-CA");
     expect(decodeClientSettings({ language: "fr-CA" }).language).toBe("fr-CA");
   });
 
@@ -348,6 +350,67 @@ describe("ServerSettings project overrides across versions", () => {
   });
 });
 
+describe("resolveReportedProviderEnabled", () => {
+  const instanceId = ProviderInstanceId.make("grok");
+  const projectId = ProjectId.make("project-a");
+  const grok = { driver: ProviderDriverKind.make("grok"), enabled: true };
+  const settings: ServerSettings = {
+    ...DEFAULT_SERVER_SETTINGS,
+    providerInstances: { [instanceId]: grok },
+  };
+  // Older servers omit `availability`.
+  const live = {
+    instanceId,
+    driver: "grok",
+    enabled: true,
+    installed: true,
+    auth: { status: "authenticated" },
+  };
+
+  it("keeps a legacy Grok an older server still runs selectable", () => {
+    expect(resolveReportedProviderEnabled(settings, null, live)).toBe(true);
+    expect(
+      resolveReportedProviderEnabled(settings, null, { ...live, auth: { status: "unknown" } }),
+    ).toBe(true);
+    expect(
+      resolveReportedProviderEnabled(settings, null, {
+        ...live,
+        auth: { status: "unauthenticated" },
+      }),
+    ).toBe(false);
+    expect(
+      resolveReportedProviderEnabled(settings, null, {
+        ...live,
+        installed: false,
+        availability: "unavailable",
+      }),
+    ).toBe(false);
+  });
+
+  it("still honors every off switch for a live legacy Grok", () => {
+    const off = (instance: ServerSettings["providerInstances"][ProviderInstanceId]) =>
+      resolveReportedProviderEnabled(
+        { ...settings, providerInstances: { [instanceId]: instance } },
+        null,
+        live,
+      );
+    expect(off({ ...grok, enabled: false })).toBe(false);
+    expect(off({ driver: grok.driver, config: { enabled: false } })).toBe(false);
+    expect(
+      resolveReportedProviderEnabled(
+        {
+          ...settings,
+          projectSettingsOverrides: {
+            [projectId]: { providerInstances: { [instanceId]: { enabled: false } } },
+          },
+        },
+        projectId,
+        live,
+      ),
+    ).toBe(false);
+  });
+});
+
 describe("resolveProjectProviderInstanceEnabled", () => {
   const projectId = "project-a" as ProjectId;
   const instanceId = ProviderInstanceId.make("codex_work");
@@ -395,3 +458,25 @@ describe("server model preferences", () => {
     expect(decodeServerSettingsPatch(input)).toEqual(input);
   });
 });
+
+it.each(["chatgpt", "openai"])(
+  "disables retired %s read aloud without resetting other preferences",
+  (provider) => {
+    const settings = decodeClientSettings({
+      speechCorrectionWord: "correct",
+      readAloud: {
+        ...DEFAULT_READ_ALOUD_SETTINGS,
+        provider,
+        speed: 1.25,
+        backgroundPlayback: false,
+      },
+    });
+    expect(settings.readAloud).toEqual({
+      ...DEFAULT_READ_ALOUD_SETTINGS,
+      provider: "off",
+      speed: 1.25,
+      backgroundPlayback: false,
+    });
+    expect(settings.speechCorrectionWord).toBe("correct");
+  },
+);

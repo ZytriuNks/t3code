@@ -2,8 +2,8 @@ import { msg } from "gt-react";
 import type {
   OrchestrationV2AppThread,
   OrchestrationV2Subagent,
-  ProviderDriverKind,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { m, type MessageResolver } from "../../i18n/messages";
 
 export function resolveNativeSubagentConversationModel(input: {

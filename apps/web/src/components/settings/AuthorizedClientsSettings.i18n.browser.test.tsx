@@ -1,26 +1,14 @@
-import { AuthSessionId, type AdvertisedEndpoint } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type AdvertisedEndpoint } from "@t3tools/contracts/remoteAccess";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { startAppLanguage, switchAppLanguage } from "../../../test/appLocale";
 import { render } from "../../../test/render";
 import "~/index.css";
-import type { ServerClientSessionRecord } from "../../environments/primary";
 import { I18nProvider } from "../../i18n/I18nProvider";
-import { PairingClientsList } from "./AuthorizedClientsSettings";
+import { PairingLinkListRow } from "./AuthorizedClientsSettings";
 
 function setup() {
-  const current: ServerClientSessionRecord = {
-    sessionId: AuthSessionId.make("fixture-current"),
-    subject: "fixture-device",
-    scopes: ["orchestration:read"],
-    method: "browser-session-cookie",
-    client: { deviceType: "desktop", label: "Fixture PC" },
-    issuedAt: "2026-01-01T00:00:00.000Z",
-    expiresAt: "2099-01-01T00:00:00.000Z",
-    lastConnectedAt: null,
-    connected: true,
-    current: true,
-  };
   const endpoints: AdvertisedEndpoint[] = [
     {
       id: "fixture-lan",
@@ -39,37 +27,32 @@ function setup() {
     endpoints,
     defaultEndpointKey: null,
     servedByEnvironment: false,
-    sharedPairingLinkId: null,
-    isLoading: false,
-    pairingLinks: [
-      {
-        id: "fixture-link",
-        subject: "fixture-subject",
-        scopes: ["orchestration:read"] as const,
-        createdAt: "2026-01-01T00:00:00.000Z",
-        expiresAt: "2099-01-01T00:00:00.000Z",
-      },
-    ],
-    createdPairingCredentials: new Map([["fixture-link", "fixture-code"]]),
-    clientSessions: [current],
+    environmentId: EnvironmentId.make("local"),
+    credential: "fixture-code",
+    defaultShareOpen: false,
+    pairingLink: {
+      id: "fixture-link",
+      subject: "fixture-subject",
+      scopes: ["orchestration:read"] as const,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      expiresAt: "2099-01-01T00:00:00.000Z",
+    },
     revokingPairingLinkId: null,
-    revokingClientSessionId: null,
-    onRevokePairingLink: vi.fn(),
-    onRevokeClientSession: vi.fn(),
+    onRevoke: vi.fn(),
     canRevoke: true,
   };
   return {
     props,
     view: () => (
       <I18nProvider>
-        <PairingClientsList {...props} />
+        <PairingLinkListRow {...props} />
       </I18nProvider>
     ),
   };
 }
 
 describe("authorized client copy", () => {
-  it("updates memoized device rows and an open share panel when the language changes", async () => {
+  it("updates the memoized pairing row and an open share panel when the language changes", async () => {
     const { view } = setup();
     await startAppLanguage("en");
     await using screen = await render(view(), { locale: false });
@@ -80,8 +63,7 @@ describe("authorized client copy", () => {
       .toBeVisible();
     await switchAppLanguage("zh-CN");
     await expect.element(screen.getByRole("heading", { name: "配对链接" })).toBeVisible();
-    await expect.element(screen.getByText("此设备", { exact: true })).toBeVisible();
-    await expect.element(screen.getByRole("button", { name: "已连接", exact: true })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "撤销授权", exact: true })).toBeVisible();
     await expect
       .element(screen.getByRole("button", { name: "复制链接", exact: true }))
       .toBeVisible();
@@ -104,7 +86,7 @@ describe("authorized client copy", () => {
     await page.getByRole("button", { name: "完成", exact: true }).click();
     await screen.rerender(
       <I18nProvider>
-        <PairingClientsList {...props} revokingPairingLinkId="fixture-link" />
+        <PairingLinkListRow {...props} revokingPairingLinkId="fixture-link" />
       </I18nProvider>,
     );
     await expect

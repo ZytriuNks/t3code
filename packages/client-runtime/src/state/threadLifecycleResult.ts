@@ -1,4 +1,4 @@
-import type { OrchestrationV2DispatchCommandResult } from "@t3tools/contracts";
+import type { OrchestrationV2DispatchCommandResult } from "@t3tools/contracts/orchestrationV2";
 import threadLifecycleMessages from "./threadLifecycleResult.messages.json" with { type: "json" };
 
 export const THREAD_LIFECYCLE_MESSAGES = threadLifecycleMessages satisfies {

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { page } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { startAppLanguage, switchAppLanguage } from "../../../test/appLocale";

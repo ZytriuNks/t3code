@@ -12,7 +12,7 @@ import {
   SCROLLBAR_TRIANGLE_PATH,
   SCROLLBAR_TRIANGLE_VIEWBOX,
   SCROLLBAR_TRIANGLE_DOWN_TRANSFORM,
-} from "~/lib/scrollbar-style";
+} from "@t3tools/terminal-ghostty/scrollbar-style";
 import {
   scrollbarGeometry,
   scrollbarOffsetAtPointer,

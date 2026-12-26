@@ -1,3 +1,4 @@
+import { foldSearchText } from "@t3tools/shared/path";
 import type { ArchivedSnapshotEntry } from "@t3tools/client-runtime/state/threads";
 import { isIndependentThread } from "@t3tools/client-runtime/state/thread-visibility";
 import {
@@ -6,8 +7,7 @@ import {
   type EnvironmentProject,
   type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
-import { threadSearchSubject } from "@t3tools/client-runtime/state/thread-search";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   foldSearchQuery,
   projectSearchPathTerm,
@@ -18,6 +18,7 @@ import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
 
 import { scopedProjectKey } from "../../lib/scopedEntities";
+import { threadOpens } from "../../state/threadOpens";
 
 export type ArchivedThreadSortOrder = "newest" | "oldest";
 
@@ -33,7 +34,7 @@ function archiveTimestamp(thread: EnvironmentThreadShell): number {
 }
 
 function matchesQuery(value: string | null, query: string): boolean {
-  return value?.toLocaleLowerCase().includes(query) ?? false;
+  return value !== null && foldSearchText(value).includes(query);
 }
 
 export function buildArchivedThreadGroups(input: {
@@ -43,7 +44,7 @@ export function buildArchivedThreadGroups(input: {
   readonly searchQuery: string;
   readonly sortOrder: ArchivedThreadSortOrder;
 }): ReadonlyArray<ArchivedThreadGroup> {
-  const query = input.searchQuery.trim().toLocaleLowerCase();
+  const query = foldSearchText(input.searchQuery.trim());
   const foldedQuery = foldSearchQuery(input.searchQuery);
   const groups: ArchivedThreadGroup[] = [];
 
@@ -75,7 +76,7 @@ export function buildArchivedThreadGroups(input: {
       const matchingThreads = groupMatches
         ? projectThreads
         : rankSearchItems(projectThreads, (thread, options) =>
-            scoreThreadSearch(foldedQuery, threadSearchSubject(thread, null), 0, {
+            scoreThreadSearch(foldedQuery, threadOpens.subject(thread, null), 0, {
               ...options,
               picks: false,
             }),

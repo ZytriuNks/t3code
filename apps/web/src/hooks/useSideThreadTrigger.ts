@@ -2,11 +2,12 @@ import {
   type SideThreadOpenIntent,
   sideThreadOpenIntentOf,
 } from "@t3tools/client-runtime/side-thread";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useGT } from "gt-react";
 import { createContext, use, type KeyboardEvent, type MouseEvent } from "react";
 
 import { contextMenuSourceOf } from "../contextMenuSource";
+import { useOwnerWindow } from "../lib/ownerWindow";
 import { isMacPlatform } from "../lib/utils";
 import { readLocalApi } from "../localApi";
 
@@ -23,12 +24,13 @@ export const SubagentOverlayContext = createContext<
 /**
  * The handlers every row, card and chip that opens a subagent, a side chat or a linked thread
  * shares: click and Enter open it where the setting says, the modifier or a middle click in the
- * other place, and the context menu names both. Pass `panel: false` where no panel can show it.
+ * other place. Pass `panel: false` to hide the panel action outside pop-outs too.
  * Where threads cannot be opened (`SideThreadsOpenContext`) it gives no handlers at all.
  */
 export function useSideThreadTrigger() {
   const gt = useGT();
   const canOpen = use(SideThreadsOpenContext);
+  const view = useOwnerWindow();
   return (
     open: (intent: SideThreadOpenIntent) => void,
     options?: { readonly panel?: boolean; readonly preview?: (() => void) | undefined },
@@ -57,7 +59,7 @@ export function useSideThreadTrigger() {
         event.preventDefault();
         event.stopPropagation();
         const items = [
-          ...(options?.panel === false
+          ...(view !== window || options?.panel === false
             ? []
             : ([{ id: "panel", label: gt`Open in side panel` }] as const)),
           { id: "main", label: gt`Open in main view` },

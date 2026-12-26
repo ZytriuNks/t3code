@@ -1,9 +1,7 @@
-import {
-  DEFAULT_UNIFIED_SETTINGS,
-  EnvironmentId,
-  type BrowserImportSource,
-  type DeviceServiceState,
-} from "@t3tools/contracts";
+import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type BrowserImportSource } from "@t3tools/contracts/browserImport";
+import { type DeviceServiceState } from "@t3tools/contracts/device";
 import { useMessages } from "gt-react";
 import { StrictMode, type ReactNode } from "react";
 import "~/index.css";

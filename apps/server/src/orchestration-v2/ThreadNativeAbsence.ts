@@ -1,10 +1,9 @@
 import {
   type OrchestrationV2DomainEvent,
   OrchestrationV2ProviderThreadJson,
-  type ProviderThreadId,
-  ThreadDeletionRecord,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { type ProviderThreadId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ThreadDeletionRecord } from "@t3tools/contracts/threadLifecycle";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

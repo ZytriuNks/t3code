@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { settlePromise, type AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import { useGT } from "gt-react";
 import { PinIcon } from "lucide-react";

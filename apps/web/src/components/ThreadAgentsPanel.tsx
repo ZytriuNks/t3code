@@ -1,20 +1,19 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   OrchestrationV2PendingBackgroundTask,
   OrchestrationV2Subagent,
   OrchestrationV2ThreadProjection,
-  ScopedThreadRef,
-  ServerProvider,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { ArrowLeft, Bot, ChevronRight } from "lucide-react";
 import { useState } from "react";
 
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { useThreadShells } from "~/state/entities";
+import { useVisibleThreadShells } from "~/state/entities";
 import { useEnvironmentProviders } from "~/state/environments";
 import { cn } from "~/lib/utils";
 import { Button } from "~/components/ui/button";
@@ -179,7 +178,7 @@ export function ThreadAgentsPanel({
     task: OrchestrationV2PendingBackgroundTask;
     ready: boolean;
   } | null>(null);
-  const shells = useThreadShells();
+  const shells = useVisibleThreadShells();
   const providersByEnvironment = useEnvironmentProviders();
   const providers = providersByEnvironment.get(environmentId) ?? [];
   const backgroundModelInfo = resolveSubagentModelInfo({

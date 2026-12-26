@@ -1,4 +1,4 @@
-import { type MessageId } from "@t3tools/contracts";
+import { type MessageId } from "@t3tools/contracts/baseSchemas";
 import { useLayoutEffect, useRef } from "react";
 import { use, type ReactNode } from "react";
 import { TimelineRowCtx } from "./timelineRowContext";

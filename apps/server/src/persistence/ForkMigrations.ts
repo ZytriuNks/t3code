@@ -32,6 +32,21 @@ const LEGACY_FORK_IDS: ReadonlyMap<number, string> = new Map([
 ]);
 const RETIRED_FORK_MIGRATIONS = new Set(["LegacyCanonicalAssistantMessages"]);
 
+type MigrationRow = { readonly id: number; readonly name: string };
+
+export function legacyForkTailLength(rows: ReadonlyArray<MigrationRow>): number | null {
+  const later = rows.filter(({ id }) => id >= 68);
+  if (!later.some(({ id, name }) => LEGACY_FORK_IDS.get(id) === name)) return 0;
+  if (!rows.some(({ id }) => id === 67)) return null;
+  return later.every(({ id, name }, index) => id === 68 + index && LEGACY_FORK_IDS.get(id) === name)
+    ? later.length
+    : null;
+}
+
+export function hasMissingForkMigrations(names: ReadonlySet<string>): boolean {
+  return forkMigrationEntries.some(([name]) => !names.has(name));
+}
+
 const ensureForkMigrationTable = Effect.fn("ensureForkMigrationTable")(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`
@@ -44,29 +59,25 @@ const ensureForkMigrationTable = Effect.fn("ensureForkMigrationTable")(function*
 
 /** Moves fork rows off upstream ids 68-70 so upstream's own 68+ can run on old fork databases. */
 export const reconcileLegacyForkMigrationIds = Effect.fn("reconcileLegacyForkMigrationIds")(
-  function* () {
+  function* (checked: ReadonlyArray<MigrationRow>) {
     const sql = yield* SqlClient.SqlClient;
     return yield* sql.withTransaction(
       Effect.gen(function* () {
-        const tables = yield* sql`
-          SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'
+        const rows = yield* sql<MigrationRow>`
+          SELECT migration_id AS id, name FROM effect_sql_migrations ORDER BY migration_id
         `;
-        if (tables.length === 0) return [];
-        const later = yield* sql<{ readonly migration_id: number; readonly name: string }>`
-          SELECT migration_id, name FROM effect_sql_migrations WHERE migration_id >= 68
-          ORDER BY migration_id
-        `;
-        const legacy = later.filter((row) => LEGACY_FORK_IDS.get(row.migration_id) === row.name);
-        if (legacy.length === 0) return [];
-        const contiguous = legacy.every((row, index) => row.migration_id === 68 + index);
-        if (!contiguous || legacy.length !== later.length) {
+        const count = legacyForkTailLength(rows);
+        if (
+          !count ||
+          rows.length !== checked.length ||
+          rows.some(({ id, name }, i) => checked[i]?.id !== id || checked[i]?.name !== name)
+        ) {
           return yield* new Migrator.MigrationError({
             kind: "BadState",
-            message: `Cannot move fork migrations off upstream ids with this history: ${later
-              .map((row) => `${row.migration_id}_${row.name}`)
-              .join(", ")}.`,
+            message: "Migration history changed while checking legacy fork migrations.",
           });
         }
+        const legacy = rows.slice(-count);
         yield* ensureForkMigrationTable();
         const executedAt = DateTime.formatIso(yield* DateTime.now);
         for (const row of legacy) {
@@ -77,11 +88,13 @@ export const reconcileLegacyForkMigrationIds = Effect.fn("reconcileLegacyForkMig
           `;
         }
         // Its legacy V1 search path was replaced by upstream's message index.
-        yield* sql`DROP TABLE IF EXISTS legacy_canonical_assistant_messages`;
+        if (legacy.some(({ name }) => RETIRED_FORK_MIGRATIONS.has(name))) {
+          yield* sql`DROP TABLE IF EXISTS legacy_canonical_assistant_messages`;
+        }
         yield* sql`DELETE FROM effect_sql_migrations WHERE migration_id IN ${sql.in(
-          legacy.map((row) => row.migration_id),
+          legacy.map((row) => row.id),
         )}`;
-        return legacy.map((row) => `${row.migration_id}_${row.name}`);
+        return legacy.map((row) => `${row.id}_${row.name}`);
       }),
     );
   },
@@ -98,7 +111,7 @@ export const hasPendingForkMigrations = Effect.fn("hasPendingForkMigrations")(fu
       (row) => row.name,
     ),
   );
-  return forkMigrationEntries.some(([name]) => !recorded.has(name));
+  return hasMissingForkMigrations(recorded);
 });
 
 /** Runs pending fork migrations in order, each in its own transaction with its record. */

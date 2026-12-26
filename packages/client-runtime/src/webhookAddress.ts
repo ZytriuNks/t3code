@@ -1,6 +1,6 @@
-import type { ScheduledTaskWebhookEndpoint } from "@t3tools/contracts";
+import type { ScheduledTaskWebhookEndpoint } from "@t3tools/contracts/scheduledTask";
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 export interface WebhookAddress {
@@ -18,13 +18,13 @@ export interface WebhookAddressCopy {
 export function webhookAddress(
   endpoint: ScheduledTaskWebhookEndpoint,
   httpBaseUrl: string | null,
-  translate: WebhookAddressCopy | M = mFallback,
+  translate: WebhookAddressCopy | M = mSource,
 ): WebhookAddress {
   if (endpoint.url !== null) {
     return { address: endpoint.url, copyable: true, note: null };
   }
   const copy = typeof translate === "function" ? undefined : translate;
-  const resolve = typeof translate === "function" ? translate : mFallback;
+  const resolve = typeof translate === "function" ? translate : mSource;
   if (httpBaseUrl === null) {
     return {
       address: endpoint.path,

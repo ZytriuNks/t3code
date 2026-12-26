@@ -1,5 +1,5 @@
 import { useLayoutEffect, useState } from "react";
-import type { RunId } from "@t3tools/contracts";
+import type { RunId } from "@t3tools/contracts/baseSchemas";
 import type { SmoothTextResumeInput } from "../../lib/smoothTextPlayback";
 import type { TimelineRowSharedState } from "./timelineRowContext";
 export function useTextPlaybackResume(

@@ -5,24 +5,25 @@ import {
   EventId,
   MessageId,
   NodeId,
-  type OrchestrationV2Run,
-  type OrchestrationV2ThreadProjection,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
+  ProviderTurnId,
   RunAttemptId,
   RunId,
   RuntimeRequestId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2Run,
+  OrchestrationV2ThreadProjection,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -31,6 +32,7 @@ import * as ThreadLifecyclePlan from "./ThreadLifecyclePlan.ts";
 import * as ThreadOwnership from "./ThreadOwnership.ts";
 
 const { applyToProjection, emptyProjection } = ProjectionStore;
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 
 const threadId = ThreadId.make("thread:delete-plan");
 const providerInstanceId = ProviderInstanceId.make("codex");
@@ -231,7 +233,7 @@ it.effect("cancels active work without reviving a run while disposing delegated 
       (event) => event.type === "run.updated" && event.payload.id === queuedRun.id,
     );
     assert.lengthOf(queuedRunUpdates, 1);
-  }).pipe(Effect.provide(IdAllocator.layer)),
+  }).pipe(Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)))),
 );
 
 it.effect("queues provider and resource cleanup and preserves an earlier deletion timestamp", () =>
@@ -247,7 +249,7 @@ it.effect("queues provider and resource cleanup and preserves an earlier deletio
         status: status === "running" ? "running" : status === "stopped" ? "stopped" : "error",
         cwd: "/workspace/feature",
         model: null,
-        capabilities: CodexProviderCapabilitiesV2,
+        capabilities: CodexProviderCapabilities,
         createdAt,
         updatedAt: createdAt,
         lastError: null,
@@ -321,7 +323,61 @@ it.effect("queues provider and resource cleanup and preserves an earlier deletio
         },
       })),
     );
-  }).pipe(Effect.provide(IdAllocator.layer)),
+  }).pipe(Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)))),
+);
+
+it.effect("ends the running provider turn and thread of a run it cancels", () =>
+  Effect.gen(function* () {
+    const base = makeProjection();
+    const runningRun = base.runs.find((run) => run.status === "running")!;
+    const projection: OrchestrationV2ThreadProjection = {
+      ...base,
+      providerTurns: [
+        {
+          id: ProviderTurnId.make("provider-turn:delete-plan:running"),
+          providerThreadId,
+          nodeId: runningRun.rootNodeId!,
+          runAttemptId: runningRun.activeAttemptId,
+          nativeTurnRef: null,
+          ordinal: 1,
+          status: "running",
+          startedAt: createdAt,
+          completedAt: null,
+        },
+      ],
+      providerThreads: [
+        {
+          id: providerThreadId,
+          driver,
+          providerInstanceId,
+          providerSessionId: null,
+          appThreadId: threadId,
+          ownerNodeId: null,
+          nativeThreadRef: null,
+          nativeConversationHeadRef: null,
+          status: "active",
+          firstRunOrdinal: 1,
+          lastRunOrdinal: 1,
+          handoffIds: [],
+          forkedFrom: null,
+          createdAt,
+          updatedAt: createdAt,
+        },
+      ],
+    };
+    const plan = yield* planThreadDeletion({
+      command,
+      projection,
+      attachmentIds: [],
+      now: deletedAt,
+      idAllocator: yield* IdAllocator.IdAllocatorV2,
+    });
+    const deleted = plan.events.reduce(applyToProjection, projection);
+    const providerTurn = deleted.providerTurns[0]!;
+    assert.notEqual(providerTurn.status, "running");
+    assert.deepEqual(providerTurn.completedAt, deletedAt);
+    assert.equal(deleted.providerThreads[0]?.status, "idle");
+  }).pipe(Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)))),
 );
 
 it.effect("deletion detaches a stored errored session before a native thread is recorded", () =>
@@ -348,7 +404,7 @@ it.effect("deletion detaches a stored errored session before a native thread is 
         status: "error",
         cwd: "/workspace/feature",
         model: null,
-        capabilities: CodexProviderCapabilitiesV2,
+        capabilities: CodexProviderCapabilities,
         createdAt,
         updatedAt: createdAt,
         lastError: null,
@@ -373,7 +429,11 @@ it.effect("deletion detaches a stored errored session before a native thread is 
       ThreadLifecyclePlan.layer.pipe(
         Layer.provideMerge(ThreadOwnership.layer),
         Layer.provideMerge(
-          Layer.mergeAll(ProjectionStore.layer, EffectOutbox.layer, IdAllocator.layer),
+          Layer.mergeAll(
+            ProjectionStore.layer,
+            EffectOutbox.layer,
+            IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
+          ),
         ),
         Layer.provideMerge(Layer.merge(SqlitePersistence.layerMemory, NodeCrypto.layerDigest)),
       ),

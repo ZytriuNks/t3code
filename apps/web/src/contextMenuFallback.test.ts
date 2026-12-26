@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import type { DesktopSystemContextMenuRequest } from "@t3tools/contracts";
+import type { DesktopSystemContextMenuRequest } from "@t3tools/contracts/ipc";
 import { setHideUnavailableContextMenuItems } from "./contextMenuPreferences";
 import { dismissContextMenu, showContextMenuFallback } from "./contextMenuFallback";
 import { installDesktopSystemContextMenu } from "./lib/desktopSystemContextMenu";

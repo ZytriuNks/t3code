@@ -1,10 +1,7 @@
-import {
-  EnvironmentId,
-  ThreadId,
-  type ModelSelection,
-  type ProviderOptionDescriptor,
-  type OrchestrationV2ContextTransfer,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
+import { type ProviderOptionDescriptor } from "@t3tools/contracts/model";
+import { type OrchestrationV2ContextTransfer } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import { useNavigate } from "@tanstack/react-router";
 import { expect, it, vi } from "vite-plus/test";

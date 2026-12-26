@@ -1,4 +1,4 @@
-import { RunId } from "@t3tools/contracts";
+import { RunId } from "@t3tools/contracts/baseSchemas";
 import { act, render } from "../../../test/render";
 import { expect, it, vi } from "vite-plus/test";
 
@@ -19,6 +19,7 @@ it("offers ChatGPT usage management without losing scheduled recovery", async ()
     resetAt,
     stoppedAt: "2026-10-25T00:00:00.000Z",
     errorCode: null,
+    isRetry: false,
     settled: false,
     requestPending: false,
     snoozedUntil: null,
@@ -49,6 +50,7 @@ it("keeps usage management available when ChatGPT cannot report a reset time", a
     resetAt: null,
     stoppedAt: "2026-10-25T00:00:00.000Z",
     errorCode: null,
+    isRetry: false,
     settled: false,
     requestPending: false,
     snoozedUntil: null,

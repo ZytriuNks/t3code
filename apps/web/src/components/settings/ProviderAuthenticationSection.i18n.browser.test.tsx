@@ -1,10 +1,7 @@
 import type { ReactNode } from "react";
-import {
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ServerProvider,
-} from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type ServerProvider } from "@t3tools/contracts/server";
 import { render } from "../../../test/render";
 import { startAppLanguage, switchAppLanguage } from "../../../test/appLocale";
 import { describe, expect, it, vi } from "vite-plus/test";

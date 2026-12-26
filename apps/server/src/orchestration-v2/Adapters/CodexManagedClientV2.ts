@@ -1,5 +1,4 @@
-import { ProviderSetupError } from "@t3tools/contracts";
-import type * as CodexClient from "effect-codex-app-server/client";
+import { ProviderSetupError } from "@t3tools/contracts/providerSetup";
 import type * as CodexSchema from "effect-codex-app-server/schema";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -7,16 +6,16 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import type { CodexEffectiveRuntime } from "../../provider/CodexManagedRuntime.ts";
 import type { ProviderAuthController } from "@t3tools/provider-core/server/auth";
-import type { CodexAppServerClientFactoryShape } from "./CodexAdapterV2.ts";
+import type { CodexAppServerClientFactoryShape } from "./CodexAdapterSupport.ts";
 
 export const makeCodexManagedClientV2 = Effect.fn("makeCodexManagedClientV2")(function* (options: {
   readonly factory: CodexAppServerClientFactoryShape;
   readonly input: Parameters<CodexAppServerClientFactoryShape["open"]>[0];
   readonly resolveRuntime: Effect.Effect<CodexEffectiveRuntime, ProviderSetupError, Scope.Scope>;
   readonly withAccess: NonNullable<ProviderAuthController["withAccess"]>;
-  readonly initializeParams: CodexSchema.V1InitializeParams;
+  readonly initializeParams: CodexSchema.InitializeParams;
 }) {
-  type Client = CodexClient.CodexAppServerClient["Service"];
+  type Client = Effect.Success<ReturnType<CodexAppServerClientFactoryShape["open"]>>;
   const registrations: Array<(client: Client) => Effect.Effect<void>> = [];
   const parent = yield* Scope.Scope;
   const permit = yield* Semaphore.make(1);

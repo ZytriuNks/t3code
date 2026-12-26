@@ -1,11 +1,7 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import {
-  EnvironmentId,
-  ThreadId,
-  NodeId,
-  ProviderInstanceId,
-  type OrchestrationV2ThreadProjection,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId, NodeId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 import { act, render } from "../../test/render";
 import "~/index.css";
 import { describe, expect, it, vi } from "vite-plus/test";

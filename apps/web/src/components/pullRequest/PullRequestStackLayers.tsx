@@ -1,5 +1,5 @@
 import { ScrollFrame } from "~/components/ui/scroll-frame";
-import type { PullRequestRef, PullRequestStack } from "@t3tools/contracts";
+import type { PullRequestRef, PullRequestStack } from "@t3tools/contracts/pullRequest";
 import { CheckIcon } from "lucide-react";
 import { MenuItem, MenuGroupLabel } from "../ui/menu";
 import { PullRequestStackLayerContent } from "./PullRequestStackLayerContent";

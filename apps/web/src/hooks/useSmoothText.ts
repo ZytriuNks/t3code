@@ -1,6 +1,6 @@
 import { observeResize } from "~/lib/observeResize";
 import { useLayoutEffect, useRef, type RefObject } from "react";
-import type { SmoothOutputMode, SmoothOutputLineMode } from "@t3tools/contracts";
+import type { SmoothOutputMode, SmoothOutputLineMode } from "@t3tools/contracts/settings";
 
 import { createSmoothTextLines } from "../lib/smoothText";
 import {

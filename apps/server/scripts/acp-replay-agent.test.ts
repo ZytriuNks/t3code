@@ -7,7 +7,7 @@ import * as NodeURL from "node:url";
 
 import { expect, it } from "vite-plus/test";
 
-import { acpReplayAgentArgs } from "../src/orchestration-v2/Adapters/AcpAdapterV2.testkit.ts";
+import { acpReplayAgentArgs } from "../src/orchestration-v2/Adapters/AcpAdapter.testkit.ts";
 
 const replayAgentPath = NodeURL.fileURLToPath(new URL("./acp-replay-agent.ts", import.meta.url));
 

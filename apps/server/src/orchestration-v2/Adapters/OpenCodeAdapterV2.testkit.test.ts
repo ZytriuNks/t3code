@@ -6,9 +6,9 @@ import {
   OPENCODE_SDK_REPLAY_PROTOCOL,
   OpenCodeReplayController,
   OpenCodeReplayMismatchError,
-} from "./OpenCodeAdapterV2.testkit.ts";
+} from "./OpenCodeAdapter.testkit.ts";
 
-describe("OpenCodeAdapterV2 replay testkit", () => {
+describe("OpenCodeAdapter replay testkit", () => {
   const metadata = {
     provider: OPENCODE_PROVIDER,
     protocol: OPENCODE_SDK_REPLAY_PROTOCOL,

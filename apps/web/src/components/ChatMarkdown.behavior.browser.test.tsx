@@ -1,4 +1,5 @@
-import { EnvironmentId, ThreadId, type AuthEnvironmentScope } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type AuthEnvironmentScope } from "@t3tools/contracts/auth";
 import { useThreadFindHighlights } from "./chat/threadFindHighlights";
 import { searchableMessageSegments } from "@t3tools/shared/threadFindText";
 import { countThreadSearchOccurrences } from "@t3tools/shared/threadSearch";
@@ -25,7 +26,7 @@ vi.mock("./chat/MermaidDiagram", async () => {
 
 vi.mock("../state/session", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../state/session")>();
-  const { AuthStandardClientScopes } = await import("@t3tools/contracts");
+  const { AuthStandardClientScopes } = await import("@t3tools/contracts/auth");
   const grantedScopes = new Set<AuthEnvironmentScope>(AuthStandardClientScopes);
   const hasScope = (environmentId: EnvironmentId | null, scope: AuthEnvironmentScope) =>
     environmentId !== null && grantedScopes.has(scope);
@@ -565,13 +566,11 @@ describe("ChatMarkdown skill chips", () => {
                 name: "2spec",
                 displayName: "2Spec",
                 path: "/skills/2spec/SKILL.md",
-                enabled: true,
               },
               {
                 name: "20k",
                 displayName: "MoneySkill",
                 path: "/skills/20k/SKILL.md",
-                enabled: true,
               },
             ]}
           />,
@@ -1106,6 +1105,7 @@ it("opens a disclosure only when find selects a match inside it", async () => {
       container,
       query: searching ? "needle" : "",
       activeRowId: "row",
+      navigationId: 1,
       activeOccurrence,
       onActiveRange: () => {},
     });
@@ -1264,6 +1264,7 @@ it("keeps Mermaid diagrams rendered until find selects a match in their source",
       container,
       query,
       activeRowId: "row",
+      navigationId: 1,
       activeOccurrence: 0,
       onActiveRange: () => {},
     });
@@ -1369,6 +1370,7 @@ it.each([
         container,
         query,
         activeRowId: "row",
+        navigationId: 1,
         activeOccurrence: 0,
         onActiveRange: () => {},
       });

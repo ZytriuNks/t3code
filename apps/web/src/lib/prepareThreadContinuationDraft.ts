@@ -1,4 +1,5 @@
-import type { ScopedProjectRef, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
+import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useComposerDraftStore, type DraftId } from "../composerDraftStore";
 import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
 

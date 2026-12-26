@@ -1,10 +1,10 @@
+import { type NativeSessionBinding } from "@t3tools/contracts/threadLifecycle";
 import {
-  type NativeSessionBinding,
   type OrchestrationV2Command,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ThreadProjection,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { type ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -301,7 +301,8 @@ export const planThreadLifecycle = Effect.fn("ThreadLifecyclePlan.planThreadLife
       for (const providerThread of projection.providerThreads) {
         if (
           providerThread.appThreadId !== thread.id ||
-          (providerThread.pendingBackgroundTasks?.length ?? 0) === 0
+          (providerThread.status !== "active" &&
+            (providerThread.pendingBackgroundTasks?.length ?? 0) === 0)
         )
           continue;
         yield* emitEvent({
@@ -763,6 +764,14 @@ const make = Effect.gen(function* () {
       effects: [
         ...effects,
         ...planned.effects.filter((effect) => effect.request.type === "provider-thread.delete"),
+        ...(command.type === "thread.delete"
+          ? members.map(({ thread }) => ({
+              id: `effect:${command.commandId}:${thread.id}:thread-content.purge`,
+              commandId: command.commandId,
+              threadId: thread.id,
+              request: { type: "thread-content.purge" as const },
+            }))
+          : []),
       ],
     };
   });

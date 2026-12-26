@@ -5,21 +5,22 @@ import {
   ContextTransferId,
   EventId,
   MessageId,
-  type NativeSessionBinding,
   NodeId,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2Run,
-  type OrchestrationV2ThreadProjection,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
   RunAttemptId,
   RunId,
   RuntimeRequestId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { type NativeSessionBinding } from "@t3tools/contracts/threadLifecycle";
+import {
+  type OrchestrationV2ProviderThread,
+  type OrchestrationV2Run,
+  type OrchestrationV2ThreadProjection,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -35,7 +36,7 @@ import * as EventStore from "./EventStore.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -45,7 +46,7 @@ import * as ThreadDataReclamation from "./ThreadDataReclamation.ts";
 import * as ThreadDeletionRecords from "./ThreadDeletionRecords.ts";
 import * as ThreadLifecyclePlan from "./ThreadLifecyclePlan.ts";
 import * as ThreadOwnership from "./ThreadOwnership.ts";
-import * as ProjectionReplay from "./testkit/ProjectionReplay.ts";
+import * as ProjectionReplay from "../../testkit/ProjectionReplay.ts";
 import * as ThreadViewers from "./ThreadViewers.ts";
 import * as ProjectionMaintenance from "./ProjectionMaintenance.ts";
 
@@ -273,7 +274,7 @@ it.effect("plans a root-scoped Pi deletion from saved identity after switching m
       },
     });
     assert.equal(plan.effects.at(-1)?.request.type, "provider-thread.delete");
-  }).pipe(Effect.provide(IdAllocator.layer)),
+  }).pipe(Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)))),
 );
 
 it.effect.each(["archive", "unarchive"] as const)(
@@ -305,7 +306,7 @@ it.effect.each(["archive", "unarchive"] as const)(
       );
       assert.isFalse(plan.events.some((event) => event.type === "provider-thread.updated"));
       assert.deepEqual(piThread.nativeStorage, piStorage);
-    }).pipe(Effect.provide(IdAllocator.layer)),
+    }).pipe(Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)))),
 );
 
 it.effect.each(["codex", "claude"])("does not delete native %s threads", (driverKind) =>
@@ -326,7 +327,7 @@ it.effect.each(["codex", "claude"])("does not delete native %s threads", (driver
       idAllocator: yield* IdAllocator.IdAllocatorV2,
     });
     assert.isFalse(plan.effects.some((effect) => effect.request.type === "provider-thread.delete"));
-  }).pipe(Effect.provide(IdAllocator.layer)),
+  }).pipe(Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)))),
 );
 
 it.effect.each([piInstanceId, ProviderInstanceId.make("pi-other-instance")])(
@@ -405,7 +406,7 @@ it.effect.each([piInstanceId, ProviderInstanceId.make("pi-other-instance")])(
         "2827917a4728c056bdbe8edf4957c8459b323fa9de5ea78e88d26170ae06d5b8",
       );
       assert.equal(new Set(plan.effects.map((item) => item.id)).size, plan.effects.length);
-    }).pipe(Effect.provide(IdAllocator.layer)),
+    }).pipe(Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)))),
 );
 
 it.effect("prefers saved binding provenance over a changed provider thread instance", () =>
@@ -433,7 +434,7 @@ it.effect("prefers saved binding provenance over a changed provider thread insta
     assert.lengthOf(deletes, 1);
     assert.deepPropertyVal(deletes[0]!.request, "providerInstanceId", piInstanceId);
     assert.deepPropertyVal(deletes[0]!.request, "nativeId", binding.nativeId);
-  }).pipe(Effect.provide(IdAllocator.layer)),
+  }).pipe(Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)))),
 );
 
 it.effect("plans historical native bindings even without provider thread projections", () =>
@@ -467,7 +468,7 @@ it.effect("plans historical native bindings even without provider thread project
       }),
       [first.storage, second.storage],
     );
-  }).pipe(Effect.provide(IdAllocator.layer)),
+  }).pipe(Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)))),
 );
 
 it.effect.each([
@@ -497,7 +498,7 @@ it.effect.each([
       "nativeStorage",
       storage ?? { type: "unresolved", reason: "legacy_missing_locator" },
     );
-  }).pipe(Effect.provide(IdAllocator.layer)),
+  }).pipe(Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)))),
 );
 
 it.effect.each([
@@ -530,7 +531,7 @@ it.effect.each([
       idAllocator: yield* IdAllocator.IdAllocatorV2,
     });
     assert.isFalse(plan.effects.some((effect) => effect.request.type === "provider-thread.delete"));
-  }).pipe(Effect.provide(IdAllocator.layer)),
+  }).pipe(Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)))),
 );
 
 it.effect("retains canonical-file identity when Pi has no native session id", () =>
@@ -552,7 +553,7 @@ it.effect("retains canonical-file identity when Pi has no native session id", ()
     assert.lengthOf(deletes, 1);
     assert.deepPropertyVal(deletes[0]!.request, "nativeId", null);
     assert.deepPropertyVal(deletes[0]!.request, "nativeStorage", piStorage);
-  }).pipe(Effect.provide(IdAllocator.layer)),
+  }).pipe(Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)))),
 );
 
 it.effect("ignores borrowed provider threads and inconsistent native drivers", () =>
@@ -582,7 +583,7 @@ it.effect("ignores borrowed provider threads and inconsistent native drivers", (
       plan.events.find((event) => event.type === "thread.deleted")?.deletionRecord?.sessions,
       [],
     );
-  }).pipe(Effect.provide(IdAllocator.layer)),
+  }).pipe(Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)))),
 );
 
 it.effect.each(["first-delete", "pr37-binding", "pr37-projection"] as const)(
@@ -634,9 +635,10 @@ it.effect.each(["first-delete", "pr37-binding", "pr37-projection"] as const)(
           "preview.cleanup",
           "provider-session.detach",
           "provider-thread.delete",
+          "thread-content.purge",
         ],
       );
-      const deletion = plan.effects.at(-1)!;
+      const deletion = plan.effects.at(-2)!;
       assert.equal(deletion.threadId, threadId);
       assert.deepPropertyVal(deletion.request, "threadIds", [threadId]);
       assert.nestedPropertyVal(deletion.request, "lifecycle.revision", 1);
@@ -702,7 +704,7 @@ it.effect.each(["first-delete", "pr37-binding", "pr37-projection"] as const)(
           Layer.provideMerge(
             Layer.mergeAll(
               ProjectionStore.layer,
-              IdAllocator.layer,
+              IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
               EffectOutbox.layer,
               ThreadDeletionRecords.layer,
               ThreadDataReclamation.layer,
@@ -1640,7 +1642,7 @@ it.effect.each([
             Layer.mergeAll(
               ProjectionStore.layer,
               EventStore.layer,
-              IdAllocator.layer,
+              IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
               EffectOutbox.layer,
               CommandReceiptStore.layer,
               ProjectStore.layer,
@@ -1725,7 +1727,7 @@ it.effect.each([
         Layer.mock(EffectOutbox.EffectOutboxV2)({
           attachmentRetirements: () => Effect.succeed([receipt]),
         }),
-        IdAllocator.layer,
+        IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
         Layer.merge(SqlitePersistence.layerMemory, NodeCrypto.layerDigest),
       ),
     ),
@@ -1776,7 +1778,7 @@ it.effect("a newer lifecycle plan cancels pending native Pi deletion at the root
   }).pipe(
     Effect.provide(
       Layer.mergeAll(
-        IdAllocator.layer,
+        IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
         EffectOutbox.layer.pipe(
           Layer.provide(Layer.merge(SqlitePersistence.layerMemory, NodeCrypto.layerDigest)),
         ),
@@ -1810,7 +1812,7 @@ it.effect(
           revision: 1,
         });
       assert.equal(new Set(plan.effects.map((effect) => effect.id)).size, plan.effects.length);
-    }).pipe(Effect.provide(IdAllocator.layer)),
+    }).pipe(Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)))),
 );
 
 it.effect.each(["delete", "archive", "unarchive"] as const)(
@@ -1842,7 +1844,7 @@ it.effect.each(["delete", "archive", "unarchive"] as const)(
               status: "running" as const,
               cwd: "/workspace",
               model: null,
-              capabilities: CodexProviderCapabilitiesV2,
+              capabilities: CodexProviderCapabilities,
               createdAt,
               updatedAt: createdAt,
               lastError: null,
@@ -1924,7 +1926,7 @@ it.effect.each(["delete", "archive", "unarchive"] as const)(
               ] as const,
           ),
         );
-    }).pipe(Effect.provide(IdAllocator.layer)),
+    }).pipe(Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)))),
 );
 
 it.effect(
@@ -2013,7 +2015,7 @@ it.effect(
           operation === "delete" ? [binding] : [],
         );
       }
-    }).pipe(Effect.provide(IdAllocator.layer)),
+    }).pipe(Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)))),
 );
 
 it.effect.each([
@@ -3267,7 +3269,7 @@ it.effect.each([
           Layer.mergeAll(
             ProjectionStore.layer,
             EventStore.layer,
-            IdAllocator.layer,
+            IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
             EffectOutbox.layer,
             CommandReceiptStore.layer,
             ProjectStore.layer,

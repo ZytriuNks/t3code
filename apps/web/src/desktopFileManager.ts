@@ -1,9 +1,6 @@
 import type { ConnectionTarget } from "@t3tools/client-runtime/connection";
-import {
-  PRIMARY_LOCAL_ENVIRONMENT_ID,
-  type DesktopBridge,
-  type LaunchEditorInput,
-} from "@t3tools/contracts";
+import { PRIMARY_LOCAL_ENVIRONMENT_ID, type DesktopBridge } from "@t3tools/contracts/ipc";
+import { type LaunchEditorInput } from "@t3tools/contracts/editor";
 
 /** Avoid launching a subprocess for the desktop app's native local file manager. */
 export async function tryOpenDesktopFileManager(

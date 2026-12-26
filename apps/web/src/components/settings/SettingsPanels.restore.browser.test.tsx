@@ -1,11 +1,10 @@
 import {
   DEFAULT_SERVER_SETTINGS,
   DEFAULT_UNIFIED_SETTINGS,
-  EnvironmentId,
-  ProjectId,
   type ServerSettings,
   type UnifiedSettings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
@@ -204,7 +203,10 @@ describe("restoring V2 settings", () => {
           connection: { phase: "connected" as const },
           serverConfig: {
             settings: saved,
-            environment: { capabilities: { projectSettingsOverrides: true } },
+            environment: {
+              serverVersion: "0.1.18",
+              capabilities: { projectSettingsOverrides: true },
+            },
           },
         },
       ];

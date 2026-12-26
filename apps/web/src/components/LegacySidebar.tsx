@@ -1,3 +1,5 @@
+import { getMessages } from "gt-react";
+import { environmentThreadShells } from "../state/threads";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import * as Schema from "effect/Schema";
@@ -58,18 +60,13 @@ import {
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { restrictToFirstScrollableAncestor, restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { CSS } from "@dnd-kit/utilities";
-import {
-  AuthOrchestrationOperateScope,
-  AuthPreviewOperateScope,
-  type ContextMenuItem,
-  type EnvironmentId,
-  ProjectId,
-  type ScopedThreadRef,
-  type ResolvedKeybindingsConfig,
-  type SidebarProjectGroupingMode,
-  resolveEnvironmentMachineKind,
-  ThreadId,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope, AuthPreviewOperateScope } from "@t3tools/contracts/auth";
+import { type ContextMenuItem } from "@t3tools/contracts/ipc";
+import { type EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
+import { type ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
+import { type SidebarProjectGroupingMode } from "@t3tools/contracts/settings";
+import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import {
   parseScopedThreadKey,
   scopedProjectKey,
@@ -111,8 +108,7 @@ import {
   readThreadShell,
   useProjects,
   useDelegatedUnderParent,
-  useThreadShells,
-  useThreadShellsForProjectRefs,
+  useVisibleThreadShells,
   waitForProjectRemoval,
 } from "../state/entities";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -1232,7 +1228,9 @@ function useProjectThreads(project: SidebarProjectSnapshot, section: LegacySecti
   const threadSortOrder = useClientSettings<SidebarThreadSortOrder>(
     (settings) => settings.sidebarThreadSortOrder,
   );
-  const sidebarThreads = useThreadShellsForProjectRefs(project.memberProjectRefs);
+  const sidebarThreads = useAtomValue(
+    environmentThreadShells.threadShellsForProjectRefsAtom(project.memberProjectRefs),
+  );
   const threadLastVisitedAts = useUiStateStore(
     useShallow((state) =>
       sidebarThreads.map(
@@ -1887,7 +1885,7 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
     });
   };
   const handleThreadFileDrop = async (threadRef: ScopedThreadRef, files: File[]) => {
-    const dropId = queuePendingFileDrop({ threadRef, files });
+    const dropId = queuePendingFileDrop({ target: threadRef, files });
     const targetPathname = router.buildLocation({
       to: "/$environmentId/$threadId",
       params: buildThreadRouteParams(threadRef),
@@ -3613,7 +3611,7 @@ function useSortedLegacySidebarProjects(input: {
     projectPhysicalKeyByScopedRef,
     sidebarProjectSortOrder,
   } = input;
-  const sidebarThreads = useThreadShells();
+  const sidebarThreads = useVisibleThreadShells();
   const delegatedUnderParent = useDelegatedUnderParent();
   const sidebarProjectByKey = new Map(
     sidebarProjects.map((project) => [project.projectKey, project] as const),
@@ -3674,7 +3672,7 @@ function useLegacySidebarThreads(input: {
     sidebarThreadPreviewCount,
     expandedThreadListsByProject,
   } = input;
-  const sidebarThreads = useThreadShells();
+  const sidebarThreads = useVisibleThreadShells();
   const delegatedUnderParent = useDelegatedUnderParent();
   const projectExpandedById = useUiStateStore((store) => store.projectExpandedById);
   const sidebarThreadByKey = new Map(
@@ -3883,7 +3881,7 @@ export default function LegacySidebar({ routeReveal }: { routeReveal: SidebarRou
   });
   const delegatedUnderParent = useDelegatedUnderParent();
   const visibleThreads = filterSidebarV2VisibleThreads(
-    useThreadShells(),
+    useVisibleThreadShells(),
     null,
     delegatedUnderParent,
   );
@@ -3994,11 +3992,11 @@ export default function LegacySidebar({ routeReveal }: { routeReveal: SidebarRou
     const activeProject = sidebarProjects.find((project) => project.projectKey === active.id);
     const overProject = sidebarProjects.find((project) => project.projectKey === over.id);
     if (!activeProject || !overProject) return;
-    const activeMemberKeys = activeProject.memberProjects.map(
-      (member) => member.physicalProjectKey,
+    reorderProjects(
+      sidebarProjects,
+      sidebarProjects.indexOf(activeProject),
+      sidebarProjects.indexOf(overProject),
     );
-    const overMemberKeys = overProject.memberProjects.map((member) => member.physicalProjectKey);
-    reorderProjects(orderedProjects.map(getProjectOrderKey), activeMemberKeys, overMemberKeys);
   });
 
   const handleProjectDragStart = useStableCallback((_event: DragStartEvent) => {
@@ -4154,9 +4152,9 @@ export default function LegacySidebar({ routeReveal }: { routeReveal: SidebarRou
     if (desktopUpdateButtonAction === "download") {
       void bridge
         .downloadUpdate()
-        .then((result) => {
+        .then(async (result) => {
           if (result.completed) {
-            showDesktopUpdateDownloadedToast(bridge, result.state);
+            showDesktopUpdateDownloadedToast(bridge, result.state, await getMessages());
           }
           if (!shouldToastDesktopUpdateActionResult(result)) return;
           const actionError = getDesktopUpdateActionError(result);
@@ -4312,7 +4310,7 @@ export default function LegacySidebar({ routeReveal }: { routeReveal: SidebarRou
         suppressProjectClickForContextMenuRef={suppressProjectClickForContextMenuRef}
         attachProjectListAutoAnimateRef={attachProjectListAutoAnimateRef}
       />
-      <SidebarChromeFooter />
+      <SidebarChromeFooter isElectron={isElectron} />
     </>
   );
 }

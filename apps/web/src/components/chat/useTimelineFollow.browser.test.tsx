@@ -1,4 +1,4 @@
-import { MessageId } from "@t3tools/contracts";
+import { MessageId } from "@t3tools/contracts/baseSchemas";
 import type { LegendListRef } from "@legendapp/list/react";
 import { createRef, useLayoutEffect, useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -60,7 +60,9 @@ async function setup() {
       routeThreadKey: threadKey,
       activeThreadKey: threadKey,
       isServerThread: false,
-      serverProjection: null,
+      detailLoaded: true,
+      conversationRows: [],
+      workRows: [],
       threadStatus: "live",
       activeActivityRun: null,
       activeRunningTurnId: null,
@@ -156,7 +158,7 @@ describe("timeline follow entry points", () => {
         // Moving the node reports an upward scroll once; it must land before the page key.
         f.scroll.scrollTop = 500;
         await act(() => f.scroll.dispatchEvent(new Event("scroll")));
-        await act(() => f.controller().onComposerPageScrollKeyDownStable("PageDown"));
+        await act(() => f.controller().onComposerPageScrollKeyDownStable("PageDown", false));
         await act(() => f.controller().onComposerPageScrollKeyUpStable("PageDown"));
       }
       f.listState.scroll = 800;

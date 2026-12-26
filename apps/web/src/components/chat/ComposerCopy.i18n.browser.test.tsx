@@ -1,24 +1,20 @@
 import { getTranslationsSnapshot } from "gt-react";
-import * as i18nRuntime from "../../i18n/runtime";
+import { setLocale } from "gt-react";
 import { type ComponentProps } from "react";
-import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts";
-import { useProjects, useThreadShells } from "~/state/entities";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { useProjects, useVisibleThreadShells } from "~/state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
 import { useClientSettings, useEnvironmentIdentificationMode } from "~/hooks/useSettings";
 async function setup() {
   state.language = "en";
+  await setLocale("en");
   state.open.mockReset();
   await getTranslationsSnapshot("zh");
-  const chinese = { locale: "zh", formattingLocale: "zh-CN" };
-  const english = { locale: "en", formattingLocale: "en" };
-  vi.mocked(i18nRuntime.getI18nSnapshot).mockImplementation(() =>
-    state.language === "zh-CN" ? chinese : english,
-  );
   vi.mocked(useClientSettings).mockImplementation(((select: (settings: unknown) => unknown) =>
     select({ ...DEFAULT_CLIENT_SETTINGS, language: state.language })) as never);
   vi.mocked(useEnvironmentIdentificationMode).mockReturnValue("none");
   vi.mocked(useProjects).mockReturnValue([]);
-  vi.mocked(useThreadShells).mockReturnValue([]);
+  vi.mocked(useVisibleThreadShells).mockReturnValue([]);
   vi.mocked(useEnvironments).mockReturnValue({ environments: [] } as never);
   vi.mocked(usePrimaryEnvironmentId).mockReturnValue(null);
 }
@@ -30,7 +26,6 @@ import { ComposerPrimaryActions } from "./ComposerPrimaryActions";
 import { DraftHeroHeadline } from "./DraftHeroHeadline";
 
 const state = vi.hoisted(() => ({ language: "en", open: vi.fn() }));
-vi.mock("../../i18n/runtime", { spy: true });
 vi.mock("~/hooks/useSettings", { spy: true });
 vi.mock("../SidebarStageBackdrop", { spy: true });
 vi.mock("../../shortcutModifierState", () => ({ useShortcutModifierState: () => ({}) }));
@@ -75,6 +70,7 @@ it("switches the live hero language without losing the Add project action", asyn
   await show();
   expect(container.querySelector("h1")?.textContent).toBe("Add a project to start");
   state.language = "zh-CN";
+  await setLocale("zh");
   await show();
   expect(container.querySelector("h1")?.textContent).toBe("添加项目以开始");
   await show("Demo");
@@ -83,6 +79,7 @@ it("switches the live hero language without losing the Add project action", asyn
   await act(() => container.querySelector("button")!.click());
   expect(state.open).toHaveBeenCalledExactlyOnceWith({ open: "add-project", draftId: null });
   state.language = "en";
+  await setLocale("en");
   await show("Demo");
   expect(container.querySelector("h1")?.getAttribute("aria-label")).toBe(
     "What should we build in Demo?",
@@ -121,6 +118,7 @@ it("switches send/queue/disconnected copy in the mounted action and keeps permis
   await show();
   expect(container.querySelector("button")?.getAttribute("aria-label")).toBe("Queue message");
   state.language = "zh-CN";
+  await setLocale("zh");
   await show();
   expect(container.querySelector("button")?.getAttribute("aria-label")).toBe("将消息加入队列");
   await act(() => container.querySelector("button")!.click());

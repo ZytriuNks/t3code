@@ -1,18 +1,13 @@
 import * as NodeModule from "node:module";
-import { getTranslationsSnapshot, initializeGT, msg } from "gt-react";
+import { getGT, getMessages, initializeGT, msg, part, plural } from "gt-react/testing";
+import zh from "../i18n/translations/zh.json";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import composerSource from "./chat/ChatComposer.tsx?raw";
 import diffSource from "./DiffPanel.tsx?raw";
 import paletteSource from "./CommandPalette.tsx?raw";
 import branchSource from "./BranchToolbarBranchSelector.tsx?raw";
 import { DEFAULT_COMPOSER_PLACEHOLDER } from "../composerPlaceholder";
-import {
-  m,
-  setActiveLocale,
-  translate,
-  type MessageKey,
-  type MessageValues,
-} from "../i18n/messages";
+import { translate, type MessageKey, type MessageValues } from "../i18n/messages";
 import { toBranchActionErrorMessage } from "./BranchToolbar.logic";
 
 // 在 Node 中执行消费者自身的表达式，避免为纯文案分支引入 DOM 或复制实现。
@@ -36,20 +31,13 @@ function translator(language: "en" | "zh-CN") {
   return (key: MessageKey, values?: MessageValues) => translate(language, key, values);
 }
 
-async function loadChinese() {
-  await initializeGT({
-    defaultLocale: "en",
-    locales: ["en", "zh"],
-    loadTranslations: async (locale) =>
-      locale === "zh" ? (await import("../i18n/translations/zh.json")).default : {},
-  });
-  await getTranslationsSnapshot("zh");
+function selectLocale(language: "zh-CN" | "en") {
+  initializeGT({ defaultLocale: "en", locale: language === "zh-CN" ? "zh" : "en", translations: { zh } });
 }
 
-afterEach(() => setActiveLocale("en"));
+afterEach(() => selectLocale("en"));
 
 it("selects the production composer placeholder and disabled state in both languages", async () => {
-  await loadChinese();
   const placeholder = between(
     composerSource,
     "                    placeholder={",
@@ -60,7 +48,7 @@ it("selects the production composer placeholder and disabled state in both langu
   const disabled = between(
     composerSource.slice(composerSource.indexOf("                    placeholder={")),
     "                    disabled={",
-    "\n                  />",
+    "\n                    workspaceUnavailable=",
   )
     .trim()
     .replace(/}$/, "");
@@ -68,10 +56,11 @@ it("selects the production composer placeholder and disabled state in both langu
     ["en", "Choose an option above", "Ask anything. @ files, $ skills, / commands"],
     ["zh-CN", "请在上方选择一个选项", "输入消息…"],
   ] as const) {
-    setActiveLocale(language === "zh-CN" ? "zh" : "en");
+    selectLocale(language);
+    const m = await getMessages();
     const bindings = {
       t: translator(language),
-      gt: m,
+      gt: await getGT(),
       language,
       m,
       DEFAULT_COMPOSER_PLACEHOLDER,
@@ -106,7 +95,6 @@ it("selects the production composer placeholder and disabled state in both langu
 });
 
 it("selects production Diff scope labels with the selected turn number", async () => {
-  await loadChinese();
   const expression =
     "const selectedGitScopeLabel =" +
     between(diffSource, "  const selectedGitScopeLabel =", "  const reviewSectionTitle =") +
@@ -115,10 +103,10 @@ it("selects production Diff scope labels with the selected turn number", async (
     ["en", "Turn 3", "Uncommitted"],
     ["zh-CN", "第 3 轮", "未提交的更改"],
   ] as const) {
-    setActiveLocale(language === "zh-CN" ? "zh" : "en");
+    selectLocale(language);
     const bindings = {
       t: translator(language),
-      gt: m,
+      gt: await getGT(),
       toolCallSelection: null,
       selectedCommitSha: null,
       selectedRunId: "selected",
@@ -133,7 +121,6 @@ it("selects production Diff scope labels with the selected turn number", async (
 });
 
 it("uses current branch copy success and failure copy after a locale change", async () => {
-  await loadChinese();
   const callback = between(
     branchSource,
     "  const copyBranchName =",
@@ -146,10 +133,16 @@ it("uses current branch copy success and failure copy after a locale change", as
   ).trim();
   const write = vi.fn().mockResolvedValue(true);
   const toast = vi.fn();
-  const show = (language: "en" | "zh-CN") => {
-    setActiveLocale(language === "zh-CN" ? "zh" : "en");
+  const show = async (language: "en" | "zh-CN") => {
+    selectLocale(language);
+    const m = await getMessages();
     const bindings = {
       t: translator(language),
+      gt: await getGT(),
+      messages: m,
+      copy: translator(language),
+      part,
+      plural,
       msg,
       writeTextToClipboard: write,
       toastManager: { add: toast },
@@ -166,8 +159,8 @@ it("uses current branch copy success and failure copy after a locale change", as
       label: evaluate<string>(`return ${status}`, bindings),
     };
   };
-  expect(show("en").label).toBe("Showing 2 of 7 refs");
-  const chinese = show("zh-CN");
+  expect((await show("en")).label).toBe("Showing 2 of 7 refs");
+  const chinese = await show("zh-CN");
   expect(chinese.label).toBe("显示 7 个引用中的 2 个");
   chinese.copy("feature/keep-me");
   await vi.waitFor(() =>
@@ -190,7 +183,7 @@ it("uses current branch copy success and failure copy after a locale change", as
       description: "发生错误。",
     }),
   );
-  show("en").copy("feature/keep-me");
+  (await show("en")).copy("feature/keep-me");
   await vi.waitFor(() =>
     expect(toast).toHaveBeenLastCalledWith({
       type: "success",
@@ -201,7 +194,6 @@ it("uses current branch copy success and failure copy after a locale change", as
 });
 
 it("runs the production restart action in both languages with the same stop command", async () => {
-  await loadChinese();
   const block = between(
     paletteSource,
     'value: "action:restart-agent-session",',
@@ -218,12 +210,14 @@ it("runs the production restart action in both languages with the same stop comm
     ],
     ["zh-CN", "重启代理会话", "代理会话将重启", "你的下一条消息将重启智能体，当前对话会保留。"],
   ] as const) {
-    setActiveLocale(language === "zh-CN" ? "zh" : "en");
+    selectLocale(language);
     const stop = vi.fn().mockResolvedValue({ _tag: "Success" });
     const toast = vi.fn();
     const bindings = {
       t: translator(language),
-      gt: m,
+      copy: translator(language),
+      msg,
+      gt: await getGT(),
       thread: {
         environmentId: "remote",
         id: "thread",

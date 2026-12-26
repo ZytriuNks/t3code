@@ -7,14 +7,14 @@ import {
   EventId,
   MessageId,
   ProjectId,
-  ProviderInstanceId,
   ProviderThreadId,
   RunId,
   ThreadId,
   TurnItemId,
-  type OrchestrationV2AppThread,
-  type TerminalEvent,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
+import { type TerminalEvent } from "@t3tools/contracts/terminal";
 import type * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

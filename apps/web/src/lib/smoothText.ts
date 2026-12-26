@@ -1,4 +1,4 @@
-import type { SmoothOutputMode } from "@t3tools/contracts";
+import type { SmoothOutputMode } from "@t3tools/contracts/settings";
 
 const START_BUFFER_WINDOW_MS = 1_000;
 const BASE_GRAPHEMES_PER_SECOND = 48;

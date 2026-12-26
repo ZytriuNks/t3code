@@ -7,7 +7,7 @@ import { startAppLanguage, switchAppLanguage } from "../../../test/appLocale";
 import { render as renderScreen } from "../../../test/render";
 import { I18nProvider, useI18n } from "../../i18n/I18nProvider";
 import type { ComposerAccessibleCopy } from "../ComposerPromptEditorTiptap";
-import { importOpenVsxThemeExtension, searchOpenVsxThemes } from "../../openVsxThemes";
+import { importOpenVsxThemeExtension, searchOpenVsxThemes } from "@t3tools/shared/openVsxThemes";
 import {
   CUSTOM_THEMES_STORAGE_KEY,
   getCustomThemes,
@@ -17,7 +17,7 @@ import {
   THEME_FILE_VERSION,
   T3_CHAT_THEME,
 } from "../../themePalette";
-import { GhosttyTerminalSurface } from "../../terminal/ghostty/surface";
+import { GhosttyTerminalSurface } from "@t3tools/terminal-ghostty/surface";
 import { toastManager } from "../ui/toast";
 import { FontFamilyPicker } from "./FontFamilyPicker";
 import { PanelAnimationsPreview } from "./PanelAnimationsPreview";
@@ -29,7 +29,9 @@ import { useThemeEditorStore } from "./themeEditorStore";
 import "~/index.css";
 
 vi.mock("~/components/MorphIcon", () => ({ MorphIcon: () => null }));
-vi.mock("~/terminal/ghostty/surface", () => ({ GhosttyTerminalSurface: { create: vi.fn() } }));
+vi.mock("@t3tools/terminal-ghostty/surface", () => ({
+  GhosttyTerminalSurface: { create: vi.fn() },
+}));
 vi.mock("../ThreadTerminalDrawer", () => ({
   terminalThemeFromApp: () => ({ background: "#000000" }),
 }));
@@ -77,7 +79,7 @@ vi.mock("../ComposerPromptEditorTiptap", () => ({
   },
 }));
 vi.mock("../../hooks/useEnvironmentTheme", () => ({ useEnvironmentThemeDefinitions: () => [] }));
-vi.mock("../../openVsxThemes", () => ({
+vi.mock("@t3tools/shared/openVsxThemes", () => ({
   importOpenVsxThemeExtension: vi.fn(),
   searchOpenVsxThemes: vi.fn(),
 }));

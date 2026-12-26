@@ -1,4 +1,4 @@
-import { MessageId, RunId } from "@t3tools/contracts";
+import { MessageId, RunId } from "@t3tools/contracts/baseSchemas";
 import { type ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { act, fakeTimers } from "../../../test/render";

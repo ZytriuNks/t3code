@@ -1,12 +1,14 @@
 import {
   MAX_WEBHOOK_DELIVERY_AGE_MINUTES,
   MAX_WEBHOOK_FILTERS,
-  ScheduledTaskWebhookFilter,
+  ScheduledTaskUpsertWebhookFilter,
+  type ScheduledTaskWebhookFilter,
   type ScheduledTaskWebhookFilterOp,
-} from "@t3tools/contracts";
+  type ScheduledTaskSchedule,
+} from "@t3tools/contracts/scheduledTask";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 export const DEFAULT_WEBHOOK_PROMPT = "Handle this webhook:\n{{body}}";
@@ -18,6 +20,39 @@ export function parseMaxDeliveryAge(value: string): number | null | undefined {
   return Number.isInteger(minutes) && minutes > 0 && minutes <= MAX_WEBHOOK_DELIVERY_AGE_MINUTES
     ? minutes
     : undefined;
+}
+
+export interface WebhookDedupeDraft {
+  readonly replayKey: string;
+  readonly coalesceKey: string;
+  readonly coalesceWindowSeconds: string;
+  readonly savedReplayKey?: string;
+  readonly savedCoalesceKey?: string;
+  readonly savedCoalesceWindowSeconds?: string;
+}
+
+export function webhookDedupeDraft(
+  dedupe: Extract<ScheduledTaskSchedule, { type: "webhook" }>["dedupe"],
+): WebhookDedupeDraft {
+  const replayKey = dedupe?.replayKey ?? "";
+  const coalesceKey = dedupe?.coalesceKey ?? "";
+  const coalesceWindowSeconds = String(dedupe?.coalesceWindowSeconds ?? "");
+  return {
+    replayKey,
+    coalesceKey,
+    coalesceWindowSeconds,
+    savedReplayKey: replayKey,
+    savedCoalesceKey: coalesceKey,
+    savedCoalesceWindowSeconds: coalesceWindowSeconds,
+  };
+}
+
+export function webhookDedupeDraftChanged(draft: WebhookDedupeDraft): boolean {
+  return (
+    draft.replayKey !== (draft.savedReplayKey ?? "") ||
+    draft.coalesceKey !== (draft.savedCoalesceKey ?? "") ||
+    draft.coalesceWindowSeconds !== (draft.savedCoalesceWindowSeconds ?? "")
+  );
 }
 
 /**
@@ -70,7 +105,7 @@ export function webhookFilterDrafts(
   }));
 }
 
-const decodeFilter = Schema.decodeUnknownOption(ScheduledTaskWebhookFilter);
+const decodeFilter = Schema.decodeUnknownOption(ScheduledTaskUpsertWebhookFilter);
 
 export interface WebhookFilterErrorCopy {
   readonly tooManyFilters: (max: number) => string;
@@ -83,10 +118,10 @@ export interface WebhookFilterErrorCopy {
  */
 export function parseWebhookFilterDrafts(
   drafts: ReadonlyArray<WebhookFilterDraft>,
-  translate: WebhookFilterErrorCopy | M = mFallback,
+  translate: WebhookFilterErrorCopy | M = mSource,
 ): { readonly filters: ReadonlyArray<ScheduledTaskWebhookFilter> } | { readonly error: string } {
   const copy = typeof translate === "function" ? undefined : translate;
-  const resolve = typeof translate === "function" ? translate : mFallback;
+  const resolve = typeof translate === "function" ? translate : mSource;
   if (drafts.length > MAX_WEBHOOK_FILTERS) {
     return {
       error:
@@ -151,4 +186,17 @@ export function webhookFilterDraftsChanged(
         (filter.op !== "exists" && filter.value !== current[index]?.value),
     )
   );
+}
+
+/**
+ * A save leaves untouched filters and dedupe out for the server to keep, which it can only do
+ * while the task is still the webhook the form opened on. Once the schedule type changed on
+ * either side, nothing stored is the form's to inherit, so the save sends both whole, blanks
+ * included.
+ */
+export function cannotInheritWebhookSettings(
+  openedType: ScheduledTaskSchedule["type"] | undefined,
+  liveType: ScheduledTaskSchedule["type"] | undefined,
+): boolean {
+  return liveType !== undefined && !(openedType === "webhook" && liveType === "webhook");
 }

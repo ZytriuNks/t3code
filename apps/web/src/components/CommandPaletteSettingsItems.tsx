@@ -1,10 +1,15 @@
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { mFallback, useGT, useMessages } from "gt-react";
+import { composerRequiresModifier } from "@t3tools/client-runtime/composer-shortcut-context";
+import { useAtomValue } from "@effect/atom-react";
+import { mSource, useGT, useMessages } from "gt-react";
 import { SettingsIcon } from "lucide-react";
 
 import { useLegacySidebarEnabled } from "../hooks/useSettings";
 import { useI18n } from "../i18n/I18nProvider";
 import { EN_MESSAGES, type MessageKey } from "../i18n/messages";
+import { useClientSettings } from "../hooks/useSettings";
+import { shortcutContextForCommand } from "../keybindings";
+import { primaryServerKeybindingsAtom } from "../state/server";
 import { ITEM_ICON_CLASS, type CommandPaletteActionItem } from "./CommandPalette.logic";
 import {
   settingsForThisPlatform,
@@ -33,6 +38,10 @@ export function useCommandPaletteSettingsItems(
   const navigate = useNavigate();
   const pathname = useLocation({ select: (location) => location.pathname });
   const availableSettingsSearchItems = useAvailableSettingsSearchItems();
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const requiresModifier = useClientSettings((settings) =>
+    composerRequiresModifier(settings.sendShortcut, ""),
+  );
   if (!searching) return NO_SETTINGS_ITEMS;
   return settingsForThisPlatform(availableSettingsSearchItems).map((item) => {
     const keywordsKey = `settings.search.item.${item.id}.keywords`;
@@ -56,7 +65,7 @@ export function useCommandPaletteSettingsItems(
           SETTINGS_SECTION_LABELS[item.to],
           SETTINGS_NAV_LABELS[item.to],
           ...(item.searchTerms ?? []),
-        ].flatMap((term) => [messages(term), mFallback(term)]),
+        ].flatMap((term) => [messages(term), mSource(term)]),
       ],
       title,
       description: gt`Settings · ${{ section }}`,

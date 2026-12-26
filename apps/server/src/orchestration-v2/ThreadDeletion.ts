@@ -1,4 +1,7 @@
-import type { OrchestrationV2Command, OrchestrationV2ThreadProjection } from "@t3tools/contracts";
+import type {
+  OrchestrationV2Command,
+  OrchestrationV2ThreadProjection,
+} from "@t3tools/contracts/orchestrationV2";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -8,7 +11,15 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
   readonly command: Extract<OrchestrationV2Command, { readonly type: "thread.delete" }>;
   readonly projection: Pick<
     OrchestrationV2ThreadProjection,
-    "thread" | "runs" | "attempts" | "nodes" | "runtimeRequests" | "subagents" | "providerSessions"
+    | "thread"
+    | "runs"
+    | "attempts"
+    | "nodes"
+    | "providerTurns"
+    | "runtimeRequests"
+    | "subagents"
+    | "providerSessions"
+    | "providerThreads"
   >;
   readonly attachmentIds: ReadonlyArray<string>;
   readonly now: DateTime.Utc;
@@ -17,7 +28,7 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
   return yield* planThreadLifecycle({
     ...input,
     operationRootThreadId: input.command.threadId,
-    members: [{ ...input.projection, providerThreads: [], providerTurns: [], turnItems: [] }],
+    members: [{ ...input.projection, turnItems: [] }],
     bindings: [],
     attachmentIdsByThread: new Map([[input.command.threadId, input.attachmentIds]]),
   });

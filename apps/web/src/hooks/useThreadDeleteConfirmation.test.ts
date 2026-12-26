@@ -1,4 +1,5 @@
-import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import { translate, type MessageKey, type MessageValues } from "../i18n/messages";
 

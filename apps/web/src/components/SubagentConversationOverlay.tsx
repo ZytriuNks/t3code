@@ -1,11 +1,9 @@
 import { useGT } from "gt-react";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type {
-  OrchestrationV2ThreadProjection,
-  ScopedThreadRef,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useThreadShell } from "~/state/entities";
 import { observeResize } from "~/lib/observeResize";
 import { SubagentConversationPanel } from "./SubagentConversationPanel";

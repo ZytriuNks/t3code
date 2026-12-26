@@ -1,5 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
-import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts";
+import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts/ipc";
 import { AtomRegistry } from "effect/reactivity";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -49,7 +49,7 @@ vi.mock("./NotificationSettings", () => ({ NotificationSettings: () => null }));
 vi.mock("./CliCommandSettingsRow", () => ({ CliCommandSettingsRow: () => null }));
 vi.mock("./MobileAppSettingsRow", () => ({ MobileAppSettingsRow: () => null }));
 vi.mock("./BackgroundActivitySettings", () => ({ BackgroundActivitySettingsRow: () => null }));
-import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts";
+import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
 import { I18nProvider } from "../../i18n/I18nProvider";
 import {
   AboutSettingsPanel,

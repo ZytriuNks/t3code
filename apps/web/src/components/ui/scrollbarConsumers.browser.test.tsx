@@ -8,11 +8,11 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { Popover, PopoverPopup, PopoverTrigger } from "./popover";
 import { Textarea } from "./textarea";
 import { Command, CommandInput } from "./command";
-import { CommandPaletteVirtualizedResults } from "../CommandPaletteResults";
+import { CommandPaletteVirtualizedResults, createPaletteHighlight } from "../CommandPaletteResults";
 import { type CommandPaletteRow } from "../CommandPalette.logic";
 import { BranchPicker } from "../BranchPicker";
 import { ComboboxTrigger } from "./combobox";
-import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { ModelPickerContent } from "../chat/ModelPickerContent";
 
@@ -168,6 +168,8 @@ describe("shared scrollbar consumers", () => {
         <Command virtualized items={rows.map((row) => row.key)}>
           <CommandInput />
           <CommandPaletteVirtualizedResults
+            highlight={createPaletteHighlight()}
+            highlightsFirstRow
             rows={rows}
             listRef={listRef}
             isActionsOnly

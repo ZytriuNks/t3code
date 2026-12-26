@@ -1,4 +1,5 @@
-import { EnvironmentId, type AcpRegistrySearchAgent } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type AcpRegistrySearchAgent } from "@t3tools/contracts/acpRegistry";
 import { render } from "../../../test/render";
 import { startAppLanguage, switchAppLanguage } from "../../../test/appLocale";
 import { page } from "vite-plus/test/browser";

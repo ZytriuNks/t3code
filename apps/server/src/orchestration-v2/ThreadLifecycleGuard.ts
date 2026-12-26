@@ -1,11 +1,8 @@
+import { ProviderSessionId, RunAttemptId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  ProviderSessionId,
-  RunAttemptId,
-  RunId,
-  ThreadId,
   type OrchestrationV2Run,
   type OrchestrationV2AppThread,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

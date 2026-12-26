@@ -1,4 +1,4 @@
-import type { BrowserImportSource } from "@t3tools/contracts";
+import type { BrowserImportSource } from "@t3tools/contracts/browserImport";
 import type { ReactNode } from "react";
 import { render } from "../../../test/render";
 import { startAppLanguage } from "../../../test/appLocale";

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import { ThreadId, type OrchestrationV2AppThreadLineage } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type OrchestrationV2AppThreadLineage } from "@t3tools/contracts/orchestrationV2";
 
 import { isIndependentThread } from "./threadVisibility.ts";
 

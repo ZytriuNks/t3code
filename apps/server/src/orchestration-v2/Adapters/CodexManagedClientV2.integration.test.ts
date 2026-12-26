@@ -1,19 +1,21 @@
+import * as ServerSettings from "../../serverSettings.ts";
+import * as CodexSampleUsage from "../../usage/CodexSampleUsage.ts";
 import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { CodexSettings } from "@t3tools/contracts/settings";
 import {
-  CodexSettings,
   MessageId,
   NodeId,
   ProjectId,
-  ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
   RunAttemptId,
   RunId,
   ThreadId,
-  type OrchestrationV2ProviderThread,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type OrchestrationV2ProviderThread } from "@t3tools/contracts/orchestrationV2";
 import * as CodexClient from "effect-codex-app-server/client";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -26,11 +28,8 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { ServerConfig } from "../../config.ts";
-import {
-  CODEX_DRIVER_KIND,
-  makeCodexAdapterV2,
-  type CodexAppServerClientFactoryShape,
-} from "./CodexAdapterV2.ts";
+import { makeCodexAdapter } from "./CodexAdapter.ts";
+import { CODEX_DRIVER_KIND, type CodexAppServerClientFactoryShape } from "./CodexAdapterSupport.ts";
 
 const decodeCodexSettings = Schema.decodeEffect(CodexSettings);
 
@@ -110,7 +109,7 @@ it.effect(
         runtimeMode: "full-access" as const,
         interactionMode: "default" as const,
       };
-      const adapter = yield* makeCodexAdapterV2({
+      const adapter = yield* makeCodexAdapter({
         instanceId,
         settings,
         environment: {},
@@ -119,6 +118,9 @@ it.effect(
         fileSystem: yield* FileSystem.FileSystem,
         idAllocator: yield* IdAllocator.IdAllocatorV2,
         serverConfig: yield* ServerConfig,
+        sampleUsage: yield* CodexSampleUsage.CodexSampleUsage.pipe(
+          Effect.provide(CodexSampleUsage.layer),
+        ),
         resolveRuntime: Effect.sync(() => ({
           config: settings,
           environment: { FIXTURE_REVISION: revision },
@@ -154,7 +156,7 @@ it.effect(
         createdAt: now,
         updatedAt: now,
       };
-      const turn: ProviderAdapter.ProviderAdapterV2TurnInput = {
+      const turn: ProviderAdapter.ProviderAdapterTurnInput = {
         threadId,
         providerThread,
         modelSelection,
@@ -231,7 +233,8 @@ it.effect(
         Layer.mergeAll(
           NodeServices.layer,
           NodeCrypto.layer,
-          IdAllocator.layer,
+          IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
+          ServerSettings.layerTest(),
           McpProviderSessions.layer,
           ServerConfig.layerTest(process.cwd(), { prefix: "codex-managed-integration-" }).pipe(
             Layer.provide(NodeServices.layer),

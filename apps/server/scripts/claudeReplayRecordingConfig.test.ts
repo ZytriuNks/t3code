@@ -8,7 +8,7 @@ it("rejects a query mode that is incompatible with the selected scenario", () =>
       validateClaudeReplayRecordingSelection({
         scenario: "simple",
         configuredQueryMode: "streaming",
-        selectedQueryMode: "fork_session_merge_back_siblings",
+        selectedQueryMode: "resume_at_cursor",
         configuredPromptCount: 1,
         selectedPromptCount: 1,
       }),
@@ -20,9 +20,9 @@ it("rejects prompt overrides that do not preserve the scenario shape", () => {
   assert.throws(
     () =>
       validateClaudeReplayRecordingSelection({
-        scenario: "thread_merge_back_siblings",
-        configuredQueryMode: "fork_session_merge_back_siblings",
-        selectedQueryMode: "fork_session_merge_back_siblings",
+        scenario: "thread_rollback",
+        configuredQueryMode: "resume_at_cursor",
+        selectedQueryMode: "resume_at_cursor",
         configuredPromptCount: 6,
         selectedPromptCount: 1,
       }),
@@ -33,9 +33,9 @@ it("rejects prompt overrides that do not preserve the scenario shape", () => {
 it("accepts the configured scenario mode and prompt shape", () => {
   assert.doesNotThrow(() =>
     validateClaudeReplayRecordingSelection({
-      scenario: "thread_merge_back_siblings",
-      configuredQueryMode: "fork_session_merge_back_siblings",
-      selectedQueryMode: "fork_session_merge_back_siblings",
+      scenario: "thread_rollback",
+      configuredQueryMode: "resume_at_cursor",
+      selectedQueryMode: "resume_at_cursor",
       configuredPromptCount: 6,
       selectedPromptCount: 6,
     }),

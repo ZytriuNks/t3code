@@ -7,15 +7,16 @@ import {
   RunId,
   ProviderSessionId,
   ProviderThreadId,
-  ProviderDriverKind,
-  type OrchestrationV2Run,
-  type OrchestrationV2ProviderThread,
   ProjectId,
-  ProviderInstanceId,
   RunAttemptId,
   ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import {
+  type OrchestrationV2Run,
+  type OrchestrationV2ProviderThread,
   type OrchestrationV2AppThread,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
@@ -27,7 +28,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as ThreadDeletionRecords from "./ThreadDeletionRecords.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as EventStore from "./EventStore.ts";
@@ -489,7 +490,7 @@ it.effect(
         driver: ProviderDriverKind.make("codex"),
         providerInstanceId: instanceId,
         status: "ready" as const,
-        capabilities: CodexProviderCapabilitiesV2,
+        capabilities: CodexProviderCapabilities,
         runtimeMode: "full-access" as const,
         interactionMode: "default" as const,
         model: "fixture-model",

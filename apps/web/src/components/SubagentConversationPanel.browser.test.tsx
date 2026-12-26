@@ -11,14 +11,14 @@ import {
   NodeId,
   ProviderThreadId,
   ProviderTurnId,
-  ProviderDriverKind,
   RunAttemptId,
   RunId,
   MessageId,
   ThreadId,
-  type OrchestrationV2ThreadProjection,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import { type OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as DateTime from "effect/DateTime";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -213,7 +213,7 @@ vi.mock("@legendapp/list/react", () => ({
 import { SubagentConversationPanel } from "./SubagentConversationPanel";
 function setup() {
   const entityMocks = {
-    useThreadShells: () => state.shells,
+    useVisibleThreadShells: () => state.shells,
     useThreadRelationshipShells: (ref: ScopedThreadRef) =>
       state.shells
         .filter((shell) => shell.environmentId === ref.environmentId)
@@ -1037,7 +1037,6 @@ async function renderOverlayEntry(onNavigate = vi.fn()) {
           usage={{
             providerInstanceId: null,
             model: null,
-            providers: [],
             sources: [],
             contextWindow: null,
           }}

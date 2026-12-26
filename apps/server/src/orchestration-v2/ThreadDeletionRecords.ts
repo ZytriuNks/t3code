@@ -1,9 +1,6 @@
-import {
-  NativeSessionBinding,
-  OrchestrationV2ProviderThreadJson,
-  ThreadDeletionRecord,
-  ThreadId,
-} from "@t3tools/contracts";
+import { NativeSessionBinding, ThreadDeletionRecord } from "@t3tools/contracts/threadLifecycle";
+import { OrchestrationV2ProviderThreadJson } from "@t3tools/contracts/orchestrationV2";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

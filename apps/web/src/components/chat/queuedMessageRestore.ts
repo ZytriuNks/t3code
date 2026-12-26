@@ -1,5 +1,5 @@
 import { useComposerDraftStore, type ComposerThreadTarget } from "../../composerDraftStore";
-import type { ThreadContextRecord } from "@t3tools/contracts";
+import type { ThreadContextRecord } from "@t3tools/contracts/composerContext";
 
 /** Restore thread references from messages returned to the composer by Stop or Cancel. */
 export function restoreQueuedThreadContexts(

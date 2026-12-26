@@ -1,4 +1,5 @@
-import { type NativeSessionStorage as Storage, ProviderDriverKind } from "@t3tools/contracts";
+import { type NativeSessionStorage as Storage } from "@t3tools/contracts/threadLifecycle";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

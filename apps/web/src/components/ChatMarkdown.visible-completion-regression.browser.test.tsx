@@ -1,5 +1,5 @@
 import { createRef, StrictMode, type ReactNode } from "react";
-import { CheckpointRef, EnvironmentId, MessageId, RunId } from "@t3tools/contracts";
+import { CheckpointRef, EnvironmentId, MessageId, RunId } from "@t3tools/contracts/baseSchemas";
 import type { LegendListRef } from "@legendapp/list/react";
 import { act, fakeTimers, render as renderScreen, stubGlobal } from "../../test/render";
 import { describe, expect, it, vi } from "vite-plus/test";

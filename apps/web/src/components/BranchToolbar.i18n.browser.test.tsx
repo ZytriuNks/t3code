@@ -1,4 +1,4 @@
-import { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../test/render";
@@ -13,34 +13,22 @@ vi.mock("../hooks/useSettings", async (original) => {
       select({ ...actual.getClientSettings(), language: state.language }),
   };
 });
-import * as i18nRuntime from "../i18n/runtime";
+import { setLocale } from "gt-react";
 import { I18nProvider } from "../i18n/I18nProvider";
 import { BranchToolbarEnvironmentSelector } from "./BranchToolbarEnvironmentSelector";
 import { BranchToolbarEnvModeSelector } from "./BranchToolbarEnvModeSelector";
 
-vi.mock("../i18n/runtime", { spy: true });
 const environmentId = EnvironmentId.make("dev-box");
 const projectId = ProjectId.make("project");
 
-function setup(language: string) {
+async function setup(language: string) {
   state.language = language;
-  const snapshots = new Map<string, { locale: string; formattingLocale: undefined }>();
-  vi.mocked(i18nRuntime.getI18nSnapshot).mockImplementation(() => {
-    let snapshot = snapshots.get(state.language);
-    if (snapshot === undefined) {
-      snapshot = {
-        locale: state.language === "zh-CN" ? "zh" : state.language,
-        formattingLocale: undefined,
-      };
-      snapshots.set(state.language, snapshot);
-    }
-    return snapshot;
-  });
+  await setLocale(language === "zh-CN" ? "zh" : language);
 }
 
 describe("branch toolbar localization", () => {
   it("translates the environment selector while keeping environment names and actions", async () => {
-    setup("zh-CN");
+    await setup("zh-CN");
     const auto = vi.fn();
     const select = vi.fn();
     const view = () => (
@@ -64,7 +52,7 @@ describe("branch toolbar localization", () => {
     await expect.element(page.getByRole("option", { name: "自动均衡" })).toBeVisible();
     await expect.element(page.getByRole("option", { name: "Dev Box" })).toBeVisible();
     await userEvent.keyboard("{Escape}");
-    setup("en");
+    await setup("en");
     await screen.rerender(view());
     await screen.getByRole("combobox", { name: "Run on" }).click();
     await expect.element(page.getByRole("option", { name: "Dev Box" })).toBeVisible();
@@ -74,7 +62,7 @@ describe("branch toolbar localization", () => {
   });
 
   it("translates the workspace selector without changing its behavior values", async () => {
-    setup("zh-CN");
+    await setup("zh-CN");
     const select = vi.fn();
     const view = () => (
       <I18nProvider>
@@ -91,7 +79,7 @@ describe("branch toolbar localization", () => {
     await expect.element(page.getByRole("option", { name: "当前检出" })).toBeVisible();
     await expect.element(page.getByRole("option", { name: "新工作树" })).toBeVisible();
     await userEvent.keyboard("{Escape}");
-    setup("en");
+    await setup("en");
     await screen.rerender(view());
     await screen.getByRole("combobox", { name: "Workspace" }).click();
     await expect.element(page.getByRole("option", { name: "Current checkout" })).toBeVisible();
@@ -100,7 +88,7 @@ describe("branch toolbar localization", () => {
   });
 
   it("renders the environment and workspace selectors in German", async () => {
-    setup("de");
+    await setup("de");
     const environmentView = () => (
       <I18nProvider>
         <BranchToolbarEnvironmentSelector

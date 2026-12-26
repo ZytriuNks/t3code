@@ -1,4 +1,4 @@
-import { type ClientSettingsPatch } from "@t3tools/contracts";
+import { type ClientSettingsPatch } from "@t3tools/contracts/settings";
 import { render, stubGlobal } from "../../../test/render";
 import { startAppLanguage } from "../../../test/appLocale";
 import { page } from "vite-plus/test/browser";

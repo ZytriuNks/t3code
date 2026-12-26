@@ -33,7 +33,7 @@ it.effect("indexes direct subagent parents including deleted rows as a fork migr
     yield* ThreadOwnershipIndex;
     const rows = yield* sql`
       SELECT thread_id FROM orchestration_v2_projection_threads
-      WHERE json_extract(payload_json, '$.lineage.relationshipToParent') = 'subagent'
+      WHERE json_valid(payload_json) AND json_extract(payload_json, '$.lineage.relationshipToParent') = 'subagent'
         AND json_extract(payload_json, '$.lineage.parentThreadId') = 'R'
       ORDER BY thread_id
     `;
@@ -43,7 +43,7 @@ it.effect("indexes direct subagent parents including deleted rows as a fork migr
     );
     const plan = yield* sql<{ readonly detail: string }>`
       EXPLAIN QUERY PLAN SELECT thread_id FROM orchestration_v2_projection_threads
-      WHERE json_extract(payload_json, '$.lineage.relationshipToParent') = 'subagent'
+      WHERE json_valid(payload_json) AND json_extract(payload_json, '$.lineage.relationshipToParent') = 'subagent'
         AND json_extract(payload_json, '$.lineage.parentThreadId') = 'R'
     `;
     assert.isTrue(

@@ -9,13 +9,9 @@ import {
   deriveProviderSubagentStatus,
   deriveThreadActivityRun,
 } from "@t3tools/client-runtime/state/thread-execution";
-import {
-  isOrchestrationV2WorkActive,
-  type MessageId,
-  type RunId,
-  type ScopedThreadRef,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { isOrchestrationV2WorkActive } from "@t3tools/contracts/orchestrationV2";
+import { type MessageId, type RunId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useGT } from "gt-react";
 import { ArrowLeft, Maximize2, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";

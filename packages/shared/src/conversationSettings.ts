@@ -1,9 +1,9 @@
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type {
-  ProjectId,
   ProjectScopedServerSettingKey,
   ServerSettings,
   ServerSettingsPatch,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 
 import { clearProjectSettingsOverrides, resolveProjectSettings } from "./projectSettings.ts";
 

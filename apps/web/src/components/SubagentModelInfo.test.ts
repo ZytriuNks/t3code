@@ -1,11 +1,8 @@
-import {
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ModelSelection,
-  type OrchestrationV2Subagent,
-  type ProviderOptionSelection,
-  type ServerProvider,
-} from "@t3tools/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
+import { type OrchestrationV2Subagent } from "@t3tools/contracts/orchestrationV2";
+import { type ProviderOptionSelection } from "@t3tools/contracts/model";
+import { type ServerProvider } from "@t3tools/contracts/server";
 import { describe, expect, it } from "vite-plus/test";
 
 import { resolveSubagentModelInfo } from "./SubagentModelInfo";

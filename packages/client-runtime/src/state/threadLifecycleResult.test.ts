@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { CommandId, ThreadId } from "@t3tools/contracts";
+import { CommandId, ThreadId } from "@t3tools/contracts/baseSchemas";
 
 import { resolveThreadLifecycleNotice } from "./threadLifecycleResult.ts";
 

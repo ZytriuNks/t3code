@@ -3,12 +3,9 @@ import { assert, describe, it } from "@effect/vitest";
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { Platform as HostProcessPlatform } from "@t3tools/shared/hostProcess";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
-import {
-  ProviderInstanceId,
-  ProviderSessionId,
-  ThreadId,
-  type ProviderReplayEntry,
-} from "@t3tools/contracts";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ProviderSessionId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type ProviderReplayEntry } from "@t3tools/contracts/orchestrationV2";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -18,13 +15,12 @@ import * as Stream from "effect/Stream";
 import { vi } from "vite-plus/test";
 
 import { ClaudeExecutableFileCheck } from "../../provider/Drivers/ClaudeExecutable.ts";
+import { makeClaudeUserMessage, permissionResultFromDecision } from "./ClaudeAdapter.ts";
 import {
   CLAUDE_PROVIDER,
   ClaudeAgentSdkQueryRunnerError,
-  makeClaudeUserMessage,
-  permissionResultFromDecision,
   type ClaudeAgentSdkQueryOptions,
-} from "./ClaudeAdapterV2.ts";
+} from "./ClaudeAdapterSupport.ts";
 import {
   CLAUDE_AGENT_SDK_REPLAY_PROTOCOL,
   ClaudeOrchestratorReplayHarness,
@@ -36,7 +32,7 @@ import {
   recordInterruptedClaudeQuery,
   recordMessagesUntilTurnResultAndFinalize,
   resolveClaudeRecordingExecutablePath,
-} from "./ClaudeAdapterV2.testkit.ts";
+} from "./ClaudeAdapter.testkit.ts";
 import { makeProviderReplayGate } from "@t3tools/provider-testing/replayGate";
 import { readProviderReplayTranscript } from "@t3tools/provider-testing/replayTranscript";
 
@@ -130,7 +126,7 @@ function makeGatedReplaySession() {
   return { label, replayGate, runner, session };
 }
 
-describe("ClaudeAdapterV2 replay testkit", () => {
+describe("ClaudeAdapter replay testkit", () => {
   it.effect("holds a labeled inbound frame until its replay gate is released", () =>
     Effect.gen(function* () {
       const { label, replayGate, runner, session } = makeGatedReplaySession();

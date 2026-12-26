@@ -1,5 +1,5 @@
 import { createContext } from "react";
-import type { SmoothOutputMode, SmoothOutputLineMode } from "@t3tools/contracts";
+import type { SmoothOutputMode, SmoothOutputLineMode } from "@t3tools/contracts/settings";
 import type { SmoothTextResumeInput } from "../../lib/smoothTextPlayback";
 export const SmoothMarkdownContext = createContext({
   host: null as HTMLElement | null,

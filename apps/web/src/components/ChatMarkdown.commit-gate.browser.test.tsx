@@ -1,6 +1,6 @@
 import { startTransition, Suspense, useEffect, useRef, useState, type ComponentProps } from "react";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
-import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { act, fakeTimers, render as renderScreen, stubGlobal } from "../../test/render";
 import { describe, expect, it, vi } from "vite-plus/test";
 const parsing = vi.hoisted(() => ({ texts: [] as string[], projects: [] }));
@@ -1564,15 +1564,11 @@ describe("pre-commit reservation for visible word reflow", () => {
     fixture.presentationWrap = (body) =>
       body.querySelector("em [data-slot='context-chip']") !== null;
     await render(text, {
-      skills: [
-        { name: "foo", displayName: "Shared label", path: "/skills/foo/SKILL.md", enabled: true },
-      ],
+      skills: [{ name: "foo", displayName: "Shared label", path: "/skills/foo/SKILL.md" }],
     });
     const old = liveBody().innerHTML;
     await render(text, {
-      skills: [
-        { name: "bar", displayName: "Shared label", path: "/skills/bar/SKILL.md", enabled: true },
-      ],
+      skills: [{ name: "bar", displayName: "Shared label", path: "/skills/bar/SKILL.md" }],
     });
     expect(liveBody().innerHTML).toBe(old);
     await drain();
