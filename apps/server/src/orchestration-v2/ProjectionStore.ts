@@ -9788,6 +9788,25 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               AND json_extract(t.payload_json, '$.settledOverride') IS NULL
               AND json_extract(t.payload_json, '$.pinnedAt') IS NULL
               AND json_extract(t.payload_json, '$.autoSettleDisabledAt') IS NULL
+              -- Only subagents need a complete, live ownership path. An independent fork ends it.
+              AND (
+                json_extract(t.payload_json, '$.lineage.relationshipToParent') IS NOT 'subagent'
+                OR EXISTS (
+                  WITH RECURSIVE ownership(thread_id, parent_id, is_root) AS (
+                    SELECT t.thread_id, json_extract(t.payload_json, '$.lineage.parentThreadId'), 0
+                    UNION
+                    SELECT a.thread_id, json_extract(a.payload_json, '$.lineage.parentThreadId'),
+                      json_extract(a.payload_json, '$.lineage.relationshipToParent') IS NOT 'subagent'
+                    FROM ownership JOIN orchestration_v2_projection_threads a ON a.thread_id = ownership.parent_id
+                    WHERE NOT ownership.is_root AND a.project_id = t.project_id
+                      AND a.archived_at IS NULL AND a.deleted_at IS NULL
+                      AND NOT EXISTS (
+                        SELECT 1 FROM orchestration_v2_thread_deletions d WHERE d.thread_id = a.thread_id
+                      )
+                  )
+                  SELECT 1 FROM ownership WHERE is_root
+                )
+              )
               AND (
                 json_extract(t.payload_json, '$.lineage.relationshipToParent') IS NOT 'subagent'
                 OR NOT EXISTS (
@@ -10890,7 +10909,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           const rows = yield* sql<{ readonly present: number }>`
             SELECT EXISTS (
               SELECT 1 FROM orchestration_events
-              WHERE stream_id = ${threadId} AND event_type = 'provider-thread.updated'
+                INDEXED BY idx_orchestration_events_agent_stream_sequence
+              WHERE application_event_version = 2 AND aggregate_kind = 'thread'
+                AND stream_id = ${threadId} AND event_type = 'provider-thread.updated'
                 AND json_extract(payload_json, '$.nativeThreadRef') IS NOT NULL
               UNION ALL
               SELECT 1 FROM orchestration_v2_projection_provider_threads
@@ -10908,6 +10929,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       ),
       getProviderAttachmentSources: Effect.fn("ProjectionStore.getProviderAttachmentSources")(
         function* (threadId: ThreadId) {
+          // Every event index on stream_id is scoped to V2 thread events; without that predicate
+          // SQLite scans the whole event store on the writer for each session open and deletion.
           const rows = yield* sql<{
             readonly providerSessionId: ProviderSessionId;
             readonly lifecycleRevision: number | null;
@@ -10918,8 +10941,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               json_extract(metadata_json, '$.lifecycleSource.lifecycleRevision') AS lifecycleRevision,
               json_extract(metadata_json, '$.lifecycleSource.sourceToken') AS sourceToken,
               0 AS priority, sequence
-            FROM orchestration_events
-            WHERE stream_id = ${threadId} AND event_type = 'provider-thread.updated'
+            FROM orchestration_events INDEXED BY idx_orchestration_events_agent_stream_sequence
+            WHERE application_event_version = 2 AND aggregate_kind = 'thread'
+              AND stream_id = ${threadId} AND event_type = 'provider-thread.updated'
               AND json_extract(payload_json, '$.providerSessionId') IS NOT NULL
               AND json_extract(payload_json, '$.nativeThreadRef') IS NOT NULL
             UNION ALL
@@ -10932,8 +10956,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               json_extract(metadata_json, '$.lifecycleSource.lifecycleRevision') AS lifecycleRevision,
               json_extract(metadata_json, '$.lifecycleSource.sourceToken') AS sourceToken,
               0 AS priority, sequence
-            FROM orchestration_events
-            WHERE stream_id = ${threadId} AND event_type = 'provider-session.attached'
+            FROM orchestration_events INDEXED BY idx_orchestration_events_agent_stream_sequence
+            WHERE application_event_version = 2 AND aggregate_kind = 'thread'
+              AND stream_id = ${threadId} AND event_type = 'provider-session.attached'
               AND json_extract(payload_json, '$.id') IN (SELECT providerSessionId FROM nativeAttachments)
             UNION ALL
             SELECT * FROM nativeAttachments

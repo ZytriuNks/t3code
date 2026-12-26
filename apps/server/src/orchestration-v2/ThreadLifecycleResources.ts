@@ -194,6 +194,7 @@ const make = Effect.gen(function* () {
     const effects = yield* outbox.listByCommandId(commandId);
     // Older deletions used separate cascade command IDs. The parent command's committed
     // events identify the exact cascade and its members even when the command is replayed.
+    // Without the hint the V2 thread-event index wins and every status poll scans the store.
     const cascades = yield* sql<{ readonly id: string; readonly status: string }>`
       WITH deleted(thread_id, operation_root_id, cleanup_command_id, project_id, lineage) AS (
         SELECT stream_id,
@@ -201,7 +202,7 @@ const make = Effect.gen(function* () {
           json_extract(metadata_json, '$.deletionRecord.commandId'),
           json_extract(payload_json, '$.projectId'),
           json_extract(payload_json, '$.lineage')
-        FROM orchestration_events
+        FROM orchestration_events INDEXED BY idx_orch_events_command_id
         WHERE command_id = ${commandId} AND event_type = 'thread.deleted'
           AND aggregate_kind = 'thread' AND application_event_version = 2
           AND json_extract(metadata_json, '$.deletionRecord.threadId') = stream_id

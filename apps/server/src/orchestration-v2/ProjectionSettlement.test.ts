@@ -439,14 +439,17 @@ it.effect("sql: a subagent thread becomes a candidate once its parent is done", 
     assert.deepEqual(yield* ids(), [parent]);
 
     const parentThread = yield* store.getThread(parent);
-    for (const [type, overrides] of [
-      ["thread.settled", { settledOverride: "settled", settledAt: now }],
-      ["thread.archived", { archivedAt: now }],
-      ["thread.deleted", { deletedAt: now }],
+    // Lifecycle guards refuse writes below an archived or deleted ancestor, so only settling
+    // the parent releases its child.
+    for (const [type, overrides, expected] of [
+      ["thread.settled", { settledOverride: "settled", settledAt: now }, [child]],
+      ["thread.archived", { archivedAt: now }, []],
+      ["thread.deleted", { deletedAt: now }, []],
     ] satisfies ReadonlyArray<
       readonly [
         "thread.settled" | "thread.archived" | "thread.deleted",
         Partial<OrchestrationV2AppThread>,
+        ReadonlyArray<ThreadId>,
       ]
     >) {
       yield* store.apply({
@@ -456,16 +459,29 @@ it.effect("sql: a subagent thread becomes a candidate once its parent is done", 
         occurredAt: now,
         payload: { ...parentThread, ...overrides, updatedAt: now },
       });
-      assert.deepEqual(yield* ids(), [child]);
+      assert.deepEqual(yield* ids(), expected);
     }
-    const orphan = yield* createThread("orphan", {
+    const missing = ThreadId.make("missing-parent");
+    yield* createThread("orphan", {
+      lineage: { parentThreadId: missing, relationshipToParent: "subagent", rootThreadId: missing },
+    });
+    assert.deepEqual(yield* ids(), []);
+    const intermediate = yield* createThread("settled-orphan", {
+      lineage: { parentThreadId: missing, relationshipToParent: "subagent", rootThreadId: missing },
+      settledOverride: "settled",
+      settledAt: now,
+    });
+    yield* createThread("grandchild", {
       lineage: {
-        parentThreadId: ThreadId.make("missing-parent"),
+        parentThreadId: intermediate,
         relationshipToParent: "subagent",
-        rootThreadId: parent,
+        rootThreadId: missing,
       },
     });
-    assert.deepEqual(new Set(yield* ids()), new Set([child, orphan]));
+    const fork = yield* createThread("independent-fork", {
+      lineage: { parentThreadId: parent, relationshipToParent: "fork", rootThreadId: parent },
+    });
+    assert.deepEqual(yield* ids(), [fork]);
   }).pipe(Effect.provide(layerSql)),
 );
 
