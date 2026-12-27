@@ -72,7 +72,7 @@ function structReader(
   const readFields = () =>
     ast.propertySignatures.map(({ name, type }) => ({
       name: String(name),
-      // A key with an encoding can have a decoding default, which only the codec fills in.
+      // 有解码默认值的可选字段也必须经字段编解码器处理，不能直接略过。
       optional: type.context?.isOptional === true && type.encoding === undefined,
       read: fieldReaders?.[String(name)] ?? readerFor(type),
     }));
@@ -86,14 +86,11 @@ function structReader(
     let count = 0;
     for (const { name, optional, read } of fields) {
       const encoded = value[name];
-      if (encoded === undefined) {
-        if (optional) continue;
-        return undefined;
-      }
+      if (encoded === undefined && optional) continue;
       const field = read?.(encoded);
       if (field === undefined) return undefined;
       if (field !== encoded) decoded[name] = field;
-      count++;
+      if (encoded !== undefined) count++;
     }
     // The codec decides what to do with keys the schema does not name.
     return count === Object.keys(value).length ? decoded : undefined;

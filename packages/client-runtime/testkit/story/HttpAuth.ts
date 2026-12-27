@@ -69,7 +69,7 @@ const AUTH = {
 } satisfies AuthSessionState["auth"];
 const THREAD = {
   snapshotSequence: 2,
-  projection: v2Projection,
+  projection: { ...v2Projection, thread: { ...v2Projection.thread, lifecycleRevision: 0 } },
 } satisfies OrchestrationV2ThreadDetailSnapshot;
 const TRANSCRIPT = {
   threadId: v2Projection.thread.id,
@@ -188,7 +188,7 @@ const LOADER_BY_KIND: Record<LoaderKind, LoaderDef> = {
     method: "GET",
     path: BOUNDED_PATH,
     expected: FIXTURES.BOUNDED_THREAD,
-    wire: encodeBoundedSnapshot(FIXTURES.BOUNDED_THREAD),
+    wire: encodeBoundedSnapshot({ ...FIXTURES.BOUNDED_THREAD, projection: v2Projection }),
     load: (i, o) =>
       fetchEnvironmentBoundedThreadSnapshot({ ...i, threadId: o?.threadId ?? THREAD_ID }),
   },

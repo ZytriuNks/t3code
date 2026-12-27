@@ -226,12 +226,15 @@ describe("stored shell cache decoding", () => {
   it.effect("reads common cached rows without running the row schema for each one", () =>
     Effect.gen(function* () {
       const parsed = JSON.parse(JSON.stringify(encodedShell(64)));
+      parsed.snapshot.threads[1].lifecycleRevision = 7;
       const trim = vi.spyOn(String.prototype, "trim");
       const { stored, trims } = yield* decodeStoredShellRows(parsed).pipe(
         Effect.map((stored) => ({ stored, trims: trim.mock.calls.length })),
         Effect.ensuring(Effect.sync(() => trim.mockRestore())),
       );
       expect(stored.snapshot.threads).toHaveLength(64);
+      expect(stored.snapshot.threads[0]?.lifecycleRevision).toBe(0);
+      expect(stored.snapshot.threads[1]?.lifecycleRevision).toBe(7);
       expect(trims, "schema id normalizations across 64 rows").toBeLessThan(64);
     }),
   );
@@ -278,6 +281,10 @@ describe("stored shell cache decoding", () => {
         { createdAt: "2026-07-29T12:00:00Z" },
         { createdAt: "2026-13-01T00:00:00.000Z" },
         { itemCount: -1 },
+        { lifecycleRevision: 7 },
+        { lifecycleRevision: -1 },
+        { lifecycleRevision: 1.5 },
+        { lifecycleRevision: "0" },
         { status: "sleeping" },
         { lineage: { ...lineage, sideChat: true } },
         { opens: { openedAt: "soon" } },
