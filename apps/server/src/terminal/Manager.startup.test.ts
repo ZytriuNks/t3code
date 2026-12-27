@@ -14,17 +14,14 @@ import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
 import { expect } from "vite-plus/test";
 import * as ProcessRunner from "../processRunner.ts";
-import * as ThreadLifecycleResources from "../orchestration-v2/ThreadLifecycleResources.ts";
+import { layerForResourceThreads } from "../../testkit/PersistenceLayers.ts";
 import { makeWithOptions } from "./Manager.ts";
 
 const node = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
 const services = Layer.mergeAll(
   node,
   ProcessRunner.layer.pipe(Layer.provide(node)),
-  Layer.mock(ThreadLifecycleResources.ThreadLifecycleResources)({
-    assertCanCreate: () => Effect.void,
-    withCreateCommit: (_threadId, commit) => commit,
-  }),
+  layerForResourceThreads("thread"),
 );
 
 function fakePtyProcess(): PtyProcess {

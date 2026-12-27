@@ -9,7 +9,7 @@ import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../../../config.ts";
 import * as Preview from "../../../preview/Manager.ts";
-import * as ThreadLifecycleResources from "../../../orchestration-v2/ThreadLifecycleResources.ts";
+import { layerForResourceThreads } from "../../../../testkit/PersistenceLayers.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as McpToolAccessTestkit from "../../McpToolAccess.testkit.ts";
@@ -34,19 +34,16 @@ it.effect("list and close require the preview capability before closing a tab", 
       capabilities: new Set(capabilities),
       issuedAt: 0,
     });
-    const manager = yield* Preview.make.pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          Layer.mock(ThreadLifecycleResources.ThreadLifecycleResources)({
-            withCreateCommit: (_threadId, commit) => commit,
-          }),
-          ServerConfig.layerTest(process.cwd(), { prefix: "t3-preview-controls-" }).pipe(
-            Layer.provide(NodeServices.layer),
-          ),
-          NodeCrypto.layer,
+    const services = yield* Layer.build(
+      Layer.mergeAll(
+        layerForResourceThreads(threadId),
+        ServerConfig.layerTest(process.cwd(), { prefix: "t3-preview-controls-" }).pipe(
+          Layer.provide(NodeServices.layer),
         ),
+        NodeCrypto.layer,
       ),
     );
+    const manager = yield* Preview.make.pipe(Effect.provide(services));
     const tab = yield* manager.open({ threadId, url: "http://localhost:3000" });
     const layerBase = Layer.mergeAll(
       PreviewAutomationBroker.layer.pipe(

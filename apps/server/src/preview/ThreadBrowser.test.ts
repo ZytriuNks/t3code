@@ -8,18 +8,14 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 
 import * as ServerConfig from "../config.ts";
-import * as ThreadLifecycleResources from "../orchestration-v2/ThreadLifecycleResources.ts";
+import { layerForResourceThreads } from "../../testkit/PersistenceLayers.ts";
 import * as PreviewManager from "./Manager.ts";
 import * as ThreadBrowser from "./ThreadBrowser.ts";
 
 const layerFor = (mode: ServerConfig.RuntimeMode) =>
   ThreadBrowser.layer.pipe(
     Layer.provideMerge(PreviewManager.layer),
-    Layer.provide(
-      Layer.mock(ThreadLifecycleResources.ThreadLifecycleResources)({
-        withCreateCommit: (_threadId, commit) => commit,
-      }),
-    ),
+    Layer.provide(layerForResourceThreads("thread-1")),
     Layer.provideMerge(
       Layer.effect(
         ServerConfig.ServerConfig,

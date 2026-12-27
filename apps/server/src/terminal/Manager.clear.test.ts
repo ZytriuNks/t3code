@@ -12,7 +12,7 @@ import * as Stream from "effect/Stream";
 import { expect, vi } from "vite-plus/test";
 
 import * as ProcessRunner from "../processRunner.ts";
-import * as ThreadLifecycleResources from "../orchestration-v2/ThreadLifecycleResources.ts";
+import { layerForResourceThreads } from "../../testkit/PersistenceLayers.ts";
 import { makeWithOptions } from "./Manager.ts";
 
 const node = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
@@ -21,10 +21,7 @@ it.layer(
   Layer.mergeAll(
     node,
     ProcessRunner.layer.pipe(Layer.provide(node)),
-    Layer.mock(ThreadLifecycleResources.ThreadLifecycleResources)({
-      assertCanCreate: () => Effect.void,
-      withCreateCommit: (_threadId, commit) => commit,
-    }),
+    layerForResourceThreads("thread-1"),
   ),
   {
     excludeTestServices: true,

@@ -108,7 +108,7 @@ import * as ProjectionStore from "../src/orchestration-v2/ProjectionStore.ts";
 import * as ProcessRunner from "../src/processRunner.ts";
 import * as PullRequestHttp from "../src/pullRequest/http.ts";
 import * as ServerLifecycleEvents from "../src/serverLifecycleEvents.ts";
-import * as ThreadLifecycleResources from "../src/orchestration-v2/ThreadLifecycleResources.ts";
+import { layerForResourceThreads } from "../testkit/PersistenceLayers.ts";
 import * as TerminalManager from "../src/terminal/Manager.ts";
 import * as VcsStatusBroadcaster from "../src/vcs/VcsStatusBroadcaster.ts";
 import * as Ws from "../src/ws.ts";
@@ -921,6 +921,9 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
       let vcsRefStamp = "refs-rev-0";
 
       const ptyAdapter = new InMemoryPtyAdapter();
+      const terminalContext = yield* Layer.build(
+        Layer.merge(layerForResourceThreads(TERMINAL_THREAD_ID), ProcessRunner.layer),
+      );
       const terminalManager = yield* TerminalManager.makeWithOptions({
         logsDir: terminalLogsDir,
         historyLineLimit: 2_000,
@@ -929,13 +932,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         processKillGraceMs: 1,
       }).pipe(
         Effect.provideService(SpawnExecutableResolution, (command) => command),
-        Effect.provide(
-          Layer.mock(ThreadLifecycleResources.ThreadLifecycleResources)({
-            assertCanCreate: () => Effect.void,
-            withCreateCommit: (_threadId, commit) => commit,
-          }),
-        ),
-        Effect.provide(ProcessRunner.layer),
+        Effect.provide(terminalContext),
       );
 
       const telemetryNowMs = DateTime.toEpochMillis(FIXED_TIME);

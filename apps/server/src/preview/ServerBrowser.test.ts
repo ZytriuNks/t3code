@@ -38,7 +38,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as Broker from "../mcp/PreviewAutomationBroker.ts";
 import * as DesktopChannel from "./DesktopBrowserChannel.ts";
 import * as Manager from "./Manager.ts";
-import * as ThreadLifecycleResources from "../orchestration-v2/ThreadLifecycleResources.ts";
+import { layerForResourceThreads } from "../../testkit/PersistenceLayers.ts";
 import * as PreviewAgentActivity from "./PreviewAgentActivity.ts";
 import * as ServerBrowser from "./ServerBrowser.ts";
 import * as ServerBrowserPage from "./ServerBrowserPage.ts";
@@ -426,11 +426,7 @@ const asSession = (providerSessionId: string) => ({
 const dependencies = Layer.mergeAll(
   Broker.layer,
   Manager.layer.pipe(
-    Layer.provide(
-      Layer.mock(ThreadLifecycleResources.ThreadLifecycleResources)({
-        withCreateCommit: (_threadId, commit) => commit,
-      }),
-    ),
+    Layer.provide(layerForResourceThreads(testThread.threadId, "empty-browser-thread")),
   ),
   Layer.succeed(ServerEnvironment.ServerEnvironment, {
     getEnvironmentId: Effect.succeed(scope.environmentId),

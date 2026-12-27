@@ -10,7 +10,7 @@ import { expect } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
 import * as PreviewManager from "./Manager.ts";
-import * as ThreadLifecycleResources from "../orchestration-v2/ThreadLifecycleResources.ts";
+import { layerForResourceThreads } from "../../testkit/PersistenceLayers.ts";
 
 const DRAIN_LIMIT = 100;
 
@@ -19,8 +19,15 @@ interface EventCollector {
 }
 
 /** The shared live layer retains state between tests; counts need unique thread ids. */
-let nextThreadId = 0;
-const freshThreadId = () => ThreadId.make(`thread-${++nextThreadId}`);
+const threads = {
+  open: ThreadId.make("open"),
+  reveal: ThreadId.make("reveal"),
+  order: ThreadId.make("order"),
+  resize: ThreadId.make("resize"),
+  control: ThreadId.make("control"),
+  failed: ThreadId.make("failed"),
+  close: ThreadId.make("close"),
+};
 
 /** Subscribe synchronously before publishing so the forked consumer cannot miss events. */
 const collectEvents = Effect.gen(function* () {
@@ -33,11 +40,7 @@ const collectEvents = Effect.gen(function* () {
 }).pipe(Effect.withSpan("preview.test.collectEvents"));
 
 const layer = PreviewManager.layer.pipe(
-  Layer.provide(
-    Layer.mock(ThreadLifecycleResources.ThreadLifecycleResources)({
-      withCreateCommit: (_threadId, commit) => commit,
-    }),
-  ),
+  Layer.provide(layerForResourceThreads(...Object.values(threads))),
   Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-preview-manager-" })),
   Layer.provide(NodeCrypto.layer),
   Layer.provide(NodeServices.layer),
@@ -46,7 +49,7 @@ const layer = PreviewManager.layer.pipe(
 it.layer(layer)("PreviewManager", (it) => {
   it.effect("opens a session and emits opened with normalized URL", () =>
     Effect.gen(function* () {
-      const threadId = freshThreadId();
+      const threadId = threads.open;
       const manager = yield* PreviewManager.PreviewManager;
       const collector = yield* collectEvents;
 
@@ -68,7 +71,7 @@ it.layer(layer)("PreviewManager", (it) => {
 
   it.effect("reissues presentation requests without replaying them on navigation", () =>
     Effect.gen(function* () {
-      const threadId = freshThreadId();
+      const threadId = threads.reveal;
       const manager = yield* PreviewManager.PreviewManager;
       const collector = yield* collectEvents;
       const opened = yield* manager.open({ threadId, runtime: "server", reveal: false });
@@ -101,7 +104,7 @@ it.layer(layer)("PreviewManager", (it) => {
 
   it.effect("orders list snapshots and events with one monotonic revision", () =>
     Effect.gen(function* () {
-      const threadId = freshThreadId();
+      const threadId = threads.order;
       const manager = yield* PreviewManager.PreviewManager;
       const collector = yield* collectEvents;
       const before = yield* manager.list({ threadId });
@@ -129,7 +132,7 @@ it.layer(layer)("PreviewManager", (it) => {
 
   it.effect("resizes a tab and preserves its viewport across navigation reports", () =>
     Effect.gen(function* () {
-      const threadId = freshThreadId();
+      const threadId = threads.resize;
       const manager = yield* PreviewManager.PreviewManager;
       const collector = yield* collectEvents;
       const opened = yield* manager.open({ threadId, url: "http://localhost:5173" });
@@ -160,7 +163,7 @@ it.layer(layer)("PreviewManager", (it) => {
     "rejects client status reports for server tabs without changing state or emitting events",
     () =>
       Effect.gen(function* () {
-        const threadId = freshThreadId();
+        const threadId = threads.control;
         const manager = yield* PreviewManager.PreviewManager;
         const opened = yield* manager.open({ threadId, runtime: "server", reveal: false });
         const collector = yield* collectEvents;
@@ -198,7 +201,7 @@ it.layer(layer)("PreviewManager", (it) => {
 
   it.effect("failed events carry the current Back/Forward availability", () =>
     Effect.gen(function* () {
-      const threadId = freshThreadId();
+      const threadId = threads.failed;
       const manager = yield* PreviewManager.PreviewManager;
       const opened = yield* manager.open({ threadId, url: "http://localhost:5173" });
       const collector = yield* collectEvents;
@@ -225,7 +228,7 @@ it.layer(layer)("PreviewManager", (it) => {
 
   it.effect("close with explicit tabId removes only that tab", () =>
     Effect.gen(function* () {
-      const threadId = freshThreadId();
+      const threadId = threads.close;
       const manager = yield* PreviewManager.PreviewManager;
       const a = yield* manager.open({ threadId, url: "http://localhost:5173" });
       const b = yield* manager.open({ threadId, url: "http://localhost:3000" });

@@ -1,4 +1,4 @@
-import * as ThreadLifecycleResources from "../orchestration-v2/ThreadLifecycleResources.ts";
+import { layerForResourceThreads } from "../../testkit/PersistenceLayers.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
@@ -18,10 +18,7 @@ const node = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
 const services = Layer.mergeAll(
   node,
   ProcessRunner.layer.pipe(Layer.provide(node)),
-  Layer.mock(ThreadLifecycleResources.ThreadLifecycleResources)({
-    assertCanCreate: () => Effect.void,
-    withCreateCommit: (_input, effect) => effect,
-  }),
+  layerForResourceThreads("initial", "churn", "marker", "later"),
 );
 
 const createManager = Effect.gen(function* () {

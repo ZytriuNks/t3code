@@ -36,7 +36,7 @@ import * as TurnItemPositionStore from "../orchestration-v2/TurnItemPositionStor
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import * as ThreadLifecycleResources from "../orchestration-v2/ThreadLifecycleResources.ts";
+import { layerForResourceThreads } from "../../testkit/PersistenceLayers.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as ProjectEnrichmentService from "./ProjectEnrichmentService.ts";
@@ -141,6 +141,14 @@ const makeHarness = Effect.fn(function* (options: {
       }),
   };
 
+  const terminalContext = yield* Layer.build(
+    Layer.mergeAll(
+      Layer.succeedContext(nodeContext),
+      layerForResourceThreads(threadId),
+      ProcessRunner.layer.pipe(Layer.provide(Layer.succeedContext(nodeContext))),
+      Layer.succeed(SpawnExecutableResolution, (command) => command),
+    ),
+  );
   const realManager = yield* TerminalManager.makeWithOptions({
     logsDir,
     ptyAdapter,
@@ -149,19 +157,7 @@ const makeHarness = Effect.fn(function* (options: {
     foregroundProcessGroup: (pid) => Effect.succeed(pid),
     canonicalInput: () => Effect.succeed(false),
     processKillGraceMs: 1,
-  }).pipe(
-    Effect.provide(
-      Layer.mergeAll(
-        Layer.succeedContext(nodeContext),
-        Layer.mock(ThreadLifecycleResources.ThreadLifecycleResources)({
-          assertCanCreate: () => Effect.void,
-          withCreateCommit: (_threadId, commit) => commit,
-        }),
-        ProcessRunner.layer.pipe(Layer.provide(Layer.succeedContext(nodeContext))),
-        Layer.succeed(SpawnExecutableResolution, (command) => command),
-      ),
-    ),
-  );
+  }).pipe(Effect.provide(terminalContext));
 
   const waitForTerminalEvent = <A extends TerminalEvent>(
     predicate: (event: TerminalEvent) => event is A,
@@ -577,12 +573,13 @@ const runObservedSetup = Effect.fnUntraced(function* (
               "-NoProfile",
               "-NonInteractive",
               "-Command",
-              shellInput.replaceAll("\r", "\n"),
+              // Redirected pwsh output can otherwise use the host OEM code page instead of UTF-8.
+              `[Console]::OutputEncoding = [Text.Encoding]::UTF8; ${shellInput.replaceAll("\r", "\n")}`,
             ]
           : ["--noprofile", "--norc", "-c", shellInput.replaceAll("\r", "\n")],
         {
           cwd,
-          env: { PATH: env.PATH },
+          env: { PATH: env.PATH, PATHEXT: env.PATHEXT },
         },
       ),
     );

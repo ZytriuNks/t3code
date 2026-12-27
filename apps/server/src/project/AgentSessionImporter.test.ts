@@ -1657,7 +1657,7 @@ it.effect("repeated imports reach linked-worktree sessions behind the scan budge
                 },
               },
             }),
-            Layer.mock(ProjectStore.ProjectStoreV2)({ listShells: () => Effect.succeed([]) }),
+            ProjectStore.layer,
             Layer.succeed(
               ProviderSessionRuntime.ProviderSessionRuntimeRepository,
               yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository,
