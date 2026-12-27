@@ -1170,13 +1170,13 @@ const layerBase: Layer.Layer<
           binding.providerInstanceId !== run.providerInstanceId
         )
           return [];
-        // Stop can cancel a wedged restart before its interrupt returns. Only a dispatched
-        // interrupt for this turn, committed with the replacement's stop, can finish it.
+        // The original soft interrupt can finish after Stop commits but before its hard
+        // interrupt is claimed. Match the committed Stop and the exact replacement, not lease timing.
         if (stopped) {
           const [interrupt] = yield* sql`
             SELECT 1 FROM orchestration_v2_effect_outbox AS stop
             WHERE stop.thread_id = ${guard.threadId} AND stop.effect_type = 'provider-turn.interrupt'
-              AND stop.status IN ('running', 'succeeded')
+              AND stop.status IN ('pending', 'running', 'succeeded')
               AND json_extract(stop.payload_json, '$.providerThreadId') = ${providerThread.id}
               AND json_extract(stop.payload_json, '$.providerTurnId') = ${providerTurn.id}
               AND json_extract(stop.payload_json, '$.providerSessionId') = ${input.restartTerminalSessionId}
