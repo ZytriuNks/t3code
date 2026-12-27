@@ -494,10 +494,16 @@ it.live(
         const path = yield* Path.Path;
         const ran = path.join(tmp, "ran");
         yield* fs.writeFileString(
+          path.join(repo, "layout.cjs"),
+          `const { T3_WORKTREE_BRANCH, T3_WORKTREE_PROJECT_PATH } = process.env;
+require("node:fs").appendFileSync(process.argv[2], "create\\n");
+require("node:child_process").execFileSync("git", ["worktree", "add", "-q", "-b", T3_WORKTREE_BRANCH, T3_WORKTREE_PROJECT_PATH]);`,
+        );
+        yield* fs.writeFileString(
           path.join(repo, "t3.json"),
           JSON.stringify({
             worktreeLayout: {
-              create: `echo create >> "${ran}" && git worktree add -q -b "$T3_WORKTREE_BRANCH" "$T3_WORKTREE_PROJECT_PATH"`,
+              create: `node layout.cjs "${ran}"`,
             },
           }),
         );
