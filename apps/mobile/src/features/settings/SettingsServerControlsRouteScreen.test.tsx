@@ -1,6 +1,10 @@
 import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import { DEFAULT_SERVER_SETTINGS, type ServerSettingsPatch } from "@t3tools/contracts/settings";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  type ServerSettings,
+  type ServerSettingsPatch,
+} from "@t3tools/contracts/settings";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type { ReactNode } from "react";
 import { act } from "react";
@@ -16,6 +20,7 @@ const { Children, mocks } = vi.hoisted(() => ({
     targets: [] as ReturnType<typeof environment>[],
     readOnly: new Set<string>(),
     projectSelected: false,
+    checkouts: new Map<string, string[]>(),
   },
 }));
 
@@ -54,7 +59,7 @@ vi.mock("./components/SourceControlProvidersSection", () => ({
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({}) }));
 vi.mock("../../state/session", () => ({
-  readEnvironmentScope: () => true,
+  readEnvironmentScope: (id: string) => !mocks.readOnly.has(id),
   useEnvironmentsWithScope: () =>
     new Set(
       mocks.targets
@@ -99,8 +104,28 @@ vi.mock("./components/SettingsEnvironmentFilterHeader", () => ({
   }),
 }));
 vi.mock("./components/DatabaseStorageNotice", () => ({ DatabaseStorageNotice: () => null }));
-vi.mock("./components/SettingsSection", () => ({ SettingsSection: Children }));
-vi.mock("../../components/ui/ListChoiceRow", () => ({ ListChoiceRow: () => null }));
+vi.mock("./components/SettingsSection", () => ({
+  SettingsSection: ({ title, children }: { title?: string; children?: ReactNode }) => (
+    <section data-section={title}>{children}</section>
+  ),
+}));
+vi.mock("../../components/ui/ListChoiceRow", () => ({
+  ListChoiceRow: ({
+    label,
+    disabled,
+    selected,
+    onPress,
+  }: {
+    label: string;
+    disabled?: boolean;
+    selected: boolean;
+    onPress: () => void;
+  }) => (
+    <button data-choice={label} aria-pressed={selected} disabled={disabled} onClick={onPress}>
+      {label}
+    </button>
+  ),
+}));
 vi.mock("./components/SettingsSwitchRow", () => ({
   SettingsSwitchRow: ({
     label,
@@ -127,7 +152,7 @@ vi.mock("./components/SettingsRow", () => ({ SettingsRow: () => null }));
 vi.mock("./components/BranchNamingSettings", () => ({
   BranchNamingSettings: (props: { onChange: (patch: ServerSettingsPatch) => void }) => {
     mocks.branchNaming.onChange = props.onChange;
-    return null;
+    return <div>Branch naming settings</div>;
   },
 }));
 vi.mock("./settings-environment-filter", () => ({
@@ -138,7 +163,7 @@ vi.mock("./settings-environment-filter", () => ({
         key: "project",
         label: "Project",
         members: mocks.targets.flatMap(({ environmentId }) =>
-          ["project", "second-checkout"].map((id) => ({
+          (mocks.checkouts.get(environmentId) ?? ["project", "second-checkout"]).map((id) => ({
             project: { environmentId, id, workspaceRoot: `/work/${id}` },
           })),
         ),
@@ -149,11 +174,13 @@ vi.mock("./settings-environment-filter", () => ({
 }));
 
 import {
+  SettingsEnvironmentMaintenanceRouteScreen,
+  SettingsEnvironmentSourceControlRouteScreen,
   SettingsThreadsRouteScreen,
   SettingsWorktreesRouteScreen,
 } from "./SettingsServerControlsRouteScreen";
 
-function environment(environmentId: string, label: string) {
+function environment(environmentId: string, label: string, settings: Partial<ServerSettings> = {}) {
   return {
     environmentId,
     label,
@@ -163,9 +190,14 @@ function environment(environmentId: string, label: string) {
         ...DEFAULT_SERVER_SETTINGS,
         defaultAutoPull: false,
         sidebarAutoSettleOnMerge: false,
+        ...settings,
       },
       environment: {
-        capabilities: { projectSettingsOverrides: true, threadAutoSettlement: true },
+        capabilities: {
+          projectSettingsOverrides: true,
+          threadAutoSettlement: true,
+          threadRestartContinuation: true,
+        },
       },
     },
   };
@@ -180,6 +212,7 @@ beforeEach(() => {
   root = createRoot(container);
   mocks.targets = [environment("local", "Local")];
   mocks.projectSelected = false;
+  mocks.checkouts.clear();
   mocks.readOnly = new Set();
   mocks.alert.mockReset();
   mocks.updateSettings.mockReset();
@@ -188,6 +221,156 @@ beforeEach(() => {
 
 afterEach(() => {
   act(() => root.unmount());
+});
+
+describe("threads page response and layout settings", () => {
+  const server = (settings: Partial<ServerSettings> = {}) =>
+    environment("server", "Server", settings);
+  const projectId = ProjectId.make("project");
+  const laptopProjectId = ProjectId.make("laptop-project");
+  const selectProject = () => {
+    mocks.projectSelected = true;
+    mocks.checkouts.set("server", [projectId]);
+    mocks.checkouts.set("laptop", [laptopProjectId]);
+  };
+  const renderThreads = () => act(() => root.render(<SettingsThreadsRouteScreen />));
+
+  it("offers realtime and smooth output next to the finished-turn modes", () => {
+    mocks.targets = [server()];
+    renderThreads();
+    const labels = [
+      ...container.querySelectorAll(
+        '[data-section="Response streaming"] [data-choice], [data-section="Conversation structure"] [data-choice]',
+      ),
+    ].map((row) => row.getAttribute("data-choice"));
+    expect(labels).toEqual([
+      "After the turn",
+      "Finished paragraphs",
+      "Real-time output",
+      "Smooth output",
+      "Current layout",
+      "Restructured",
+    ]);
+  });
+
+  it("writes smooth output with the restructured layout it needs", async () => {
+    mocks.targets = [server()];
+    renderThreads();
+    await act(async () => button("Smooth output").click());
+    expect(mocks.updateSettings).toHaveBeenCalledExactlyOnceWith({
+      environmentId: "server",
+      input: { patch: { responseStreamingMode: "smooth", conversationStructure: "restructured" } },
+    });
+  });
+
+  it("leaves smooth output when the current layout is chosen", async () => {
+    mocks.targets = [
+      server({ conversationStructure: "restructured", responseStreamingMode: "smooth" }),
+    ];
+    renderThreads();
+    await act(async () => button("Current layout").click());
+    expect(mocks.updateSettings).toHaveBeenCalledExactlyOnceWith({
+      environmentId: "server",
+      input: { patch: { conversationStructure: "default", responseStreamingMode: "realtime" } },
+    });
+  });
+
+  it("writes the layout per selected checkout at project scope", async () => {
+    mocks.targets = [server(), environment("laptop", "Laptop")];
+    selectProject();
+    renderThreads();
+    await act(async () => button("Smooth output").click());
+    const layout = { responseStreamingMode: "smooth", conversationStructure: "restructured" };
+    expect(mocks.updateSettings.mock.calls).toEqual([
+      [
+        {
+          environmentId: "server",
+          input: { patch: { projectSettingsOverrides: { [projectId]: layout } } },
+        },
+      ],
+      [
+        {
+          environmentId: "laptop",
+          input: { patch: { projectSettingsOverrides: { [laptopProjectId]: layout } } },
+        },
+      ],
+    ]);
+  });
+
+  it("uses defaults to clear every layout and smooth output override key", async () => {
+    mocks.targets = [
+      server({
+        projectSettingsOverrides: {
+          [projectId]: {
+            smoothTextYieldDurationMs: 250,
+            smoothTextFadeDurationMs: 120,
+            footnotesAutoCollapse: true,
+            conversationStructure: "restructured",
+            responseStreamingMode: "smooth",
+            defaultAutoPull: true,
+          },
+        },
+      }),
+    ];
+    selectProject();
+    renderThreads();
+    const reset = button("Use defaults");
+    expect(reset.disabled).toBe(false);
+    await act(async () => reset.click());
+    expect(mocks.updateSettings).toHaveBeenCalledExactlyOnceWith({
+      environmentId: "server",
+      input: { patch: { projectSettingsOverrides: { [projectId]: { defaultAutoPull: true } } } },
+    });
+  });
+
+  it("still detects the layout reset when only a smooth tuning key is overridden", () => {
+    mocks.targets = [
+      server({ projectSettingsOverrides: { [projectId]: { smoothTextYieldDurationMs: 250 } } }),
+    ];
+    selectProject();
+    renderThreads();
+    expect(button("Use defaults").disabled).toBe(false);
+  });
+
+  it("disables the choices without the settings write scope", async () => {
+    mocks.readOnly.add("server");
+    mocks.targets = [server()];
+    renderThreads();
+    const realtime = button("Real-time output");
+    expect(realtime.disabled).toBe(true);
+    await act(async () => realtime.click());
+    expect(mocks.updateSettings).not.toHaveBeenCalled();
+  });
+
+  it("refuses environment-wide keys at project scope", () => {
+    mocks.targets = [server()];
+    selectProject();
+    act(() => root.render(<SettingsEnvironmentMaintenanceRouteScreen />));
+    expect(button("Check provider updates").disabled).toBe(true);
+  });
+});
+
+function button(label: string) {
+  const control = [...container.querySelectorAll("button")].find(
+    (candidate) => candidate.textContent === label,
+  );
+  expect(control, `button ${label}`).toBeDefined();
+  return control!;
+}
+
+describe("source control page", () => {
+  it("keeps the agent credit controls", () => {
+    act(() => root.render(<SettingsEnvironmentSourceControlRouteScreen />));
+    expect(button("Remove agent credits when merging")).toBeDefined();
+  });
+});
+
+describe("worktrees page", () => {
+  it("keeps the upstream branch naming and start-from-remote controls", () => {
+    act(() => root.render(<SettingsWorktreesRouteScreen />));
+    expect(container.textContent).toContain("Branch naming settings");
+    expect(button("Start from remote")).toBeDefined();
+  });
 });
 
 describe("SettingsServerControlsRouteScreen", () => {
