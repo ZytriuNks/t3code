@@ -63,7 +63,9 @@ describe("authorized client copy", () => {
       .toBeVisible();
     await switchAppLanguage("zh-CN");
     await expect.element(screen.getByRole("heading", { name: "配对链接" })).toBeVisible();
-    await expect.element(screen.getByRole("button", { name: "撤销授权", exact: true })).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "撤销授权", exact: true }))
+      .toBeVisible();
     await expect
       .element(screen.getByRole("button", { name: "复制链接", exact: true }))
       .toBeVisible();

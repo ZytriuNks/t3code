@@ -1,3 +1,4 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Electron's preload paths use the host's native separators.
 import * as NodePath from "node:path";
 import * as NodeEvents from "node:events";
 import * as NodeServices from "@effect/platform-node/NodeServices";

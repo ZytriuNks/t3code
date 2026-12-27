@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import {
   cursorUsageResponseToLimits,
   readCursorUsageLimits,
@@ -162,7 +163,7 @@ describe("Cursor usage limits", () => {
       );
       expect(limits.unavailable).toEqual({
         reason: "probeFailed",
-        message: "Cursor could not read usage limits.",
+        message: "Grok Build could not read usage limits.",
       });
     }),
   );

@@ -29,7 +29,9 @@ import * as AcpRegistrySupport from "./AcpRegistrySupport.ts";
 import { prefersHttpMcpTransport } from "./mcpTransport.ts";
 import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
 
-// @effect-diagnostics nodeBuiltinImport:off -- Test fixtures select native executable and path conventions.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- The Windows fixture needs a directory junction rather than a privileged symlink.
+import * as NodeFSP from "node:fs/promises";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Test fixtures select native executable and path conventions.
 import * as NodePath from "node:path";
 
 const nativePlatform = Context.get(Context.empty(), HostProcess.Platform);
@@ -154,7 +156,8 @@ const makeFakeNpmToolchain = Effect.fn("AcpRegistrySupport.test.makeFakeNpmToolc
   return {
     environment: {
       ...hostEnv,
-      PATH: `${toolchainBin}${NodePath.delimiter}${hostEnv.PATH ?? ""}`,
+      PATH: isWindows ? toolchainBin : `${toolchainBin}${NodePath.delimiter}${hostEnv.PATH ?? ""}`,
+      npm_config_offline: "true",
       FAKE_NPM_LOG: logPath,
       FAKE_NPM_PREFIX: path.join(rootDirectory, "external-npm-global"),
       FAKE_NPM_MANIFEST: encodeUnknownJson({
@@ -177,7 +180,7 @@ const makeFakeUvToolchain = Effect.fn("AcpRegistrySupport.test.makeFakeUvToolcha
   const path = yield* Path.Path;
   const toolchainBin = path.join(rootDirectory, "fake-uv", "bin");
   const globalBin = path.join(rootDirectory, "tools", "example-agent", "1.2.3", "python", "bin");
-  const executablePath = path.join(globalBin, `fast-agent${commandSuffix}`);
+  const executablePath = path.join(globalBin, `fast-agent${isWindows ? ".cmd" : ""}`);
   const uvPath = path.join(toolchainBin, `uv${commandSuffix}`);
   const logPath = path.join(rootDirectory, "uv.log");
   yield* fileSystem.makeDirectory(toolchainBin, { recursive: true });
@@ -391,17 +394,25 @@ describe("AcpRegistrySupport", () => {
       );
       expect(resolved.agent).toBeUndefined();
 
+      const targetCommand = `dsh wrapper${isWindows ? ".exe" : ""}`;
       yield* fileSystem.makeDirectory(`${cacheDir}/target/nested`, { recursive: true });
       yield* fileSystem.writeFileString(
-        `${cacheDir}/target/dsh wrapper`,
+        `${cacheDir}/target/${targetCommand}`,
         "#!/bin/sh\necho target\n",
       );
-      yield* fileSystem.chmod(`${cacheDir}/target/dsh wrapper`, 0o755);
-      yield* fileSystem.symlink(`${cacheDir}/target/nested`, `${cacheDir}/link`);
-      const symlinkCommand = `${cacheDir}/link/../dsh wrapper`;
+      yield* fileSystem.chmod(`${cacheDir}/target/${targetCommand}`, 0o755);
+      // Win32 collapses '..' before following a junction; keep that segment inside the target.
+      yield* Effect.promise(() =>
+        NodeFSP.symlink(
+          `${cacheDir}/target${isWindows ? "" : "/nested"}`,
+          `${cacheDir}/link`,
+          isWindows ? "junction" : "dir",
+        ),
+      );
+      const linkPath = `link/${isWindows ? "nested/" : ""}../${targetCommand}`;
       for (const command of [
-        symlinkCommand,
-        `${(yield* Path.Path).relative(process.cwd(), cacheDir)}/link/../dsh wrapper`,
+        `${cacheDir}/${linkPath}`,
+        `${(yield* Path.Path).relative(process.cwd(), cacheDir)}/${linkPath}`,
       ]) {
         const throughSymlink = yield* resolver.resolve(
           decodeAcpRegistrySettings({ source: "local", commandPath: command }),
@@ -680,7 +691,7 @@ describe("AcpRegistrySupport", () => {
       yield* fileSystem.remove(toolchain.executablePath);
       const userEnvironment = {
         ...toolchain.environment,
-        PATH: `${userBin}:${toolchain.environment.PATH}`,
+        PATH: `${userBin}${NodePath.delimiter}${toolchain.environment.PATH}`,
       };
       const repaired = yield* resolver.resolve(settings(), "/workspace", userEnvironment);
       expect(repaired.spawn.command).toBe(toolchain.executablePath);
@@ -862,7 +873,12 @@ describe("AcpRegistrySupport", () => {
         Effect.provideService(
           ChildProcessSpawner.ChildProcessSpawner,
           ChildProcessSpawner.make((command) => {
-            if (command._tag === "StandardCommand" && command.command === toolchain.npmPath) {
+            if (
+              command._tag === "StandardCommand" &&
+              (command.command === toolchain.npmPath ||
+                (command.options.shell === true &&
+                  command.command.toLowerCase().includes(toolchain.npmPath.toLowerCase())))
+            ) {
               npmEnvironments.push({ ...command.options.env });
             }
             return realSpawner.spawn(command);
@@ -974,8 +990,8 @@ describe("AcpRegistrySupport", () => {
       yield* AcpRegistrySupport.acpRegistryManagedBinaryDirectories({
         cacheDir,
         toolsDir: `${cacheDir}/tools`,
-        platform: "linux",
-        architecture: "x64",
+        platform: nativePlatform,
+        architecture: nativeArchitecture,
       });
       yield* resolveVersion(running, "4.0.0").pipe(Effect.scoped);
       expect(yield* installedVersions).toEqual(["3.0.0", "4.0.0"]);
@@ -1136,7 +1152,7 @@ describe("AcpRegistrySupport", () => {
       });
       const resolved = yield* resolver.resolve(settings(), "/workspace", {});
       expect(resolved.spawn.command).toContain(
-        "/tools/example-agent/1.2.4/linux-x86_64/bin/example-agent",
+        NodePath.join("tools", "example-agent", "1.2.4", nativeTarget, "bin", "example-agent"),
       );
       expect(yield* fileSystem.readFileString(resolved.spawn.command)).toBe(
         "#!/bin/sh\necho 1.2.4\n",

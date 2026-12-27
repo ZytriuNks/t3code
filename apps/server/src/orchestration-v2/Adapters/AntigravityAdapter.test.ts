@@ -1,7 +1,7 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Tests use native junctions, a loopback HTTP server and sqlite step logs.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-// oxlint-disable effecttsgo/node-builtin-import -- Tests run the native status fixture on a loopback HTTP server and sqlite step logs.
 import * as NodeHttp from "node:http";
 import * as NodeSqlite from "node:sqlite";
 
@@ -1311,9 +1311,14 @@ describe("AntigravityAdapter workspace changes", () => {
         yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-ag-links-" }),
         "linked",
       );
-      yield* fileSystem.symlink(linkTarget.folder, linkedFolder);
-      const escapingLink = path.join(added.folder, "escape.txt");
-      yield* fileSystem.symlink(unrelated.file, escapingLink);
+      yield* Effect.promise(() =>
+        NodeFSP.symlink(
+          linkTarget.folder,
+          linkedFolder,
+          HostProcess.Platform.defaultValue() === "win32" ? "junction" : "dir",
+        ),
+      );
+      const escapingLink = yield* linkFile(unrelated.file, path.join(added.folder, "escape.txt"));
 
       const workspacePolicy = (
         extraRoots: ReadonlyArray<string>,

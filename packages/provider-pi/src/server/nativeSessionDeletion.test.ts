@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the symlink regression needs an explicit junction type on Windows.
+// oxlint-disable effecttsgo/node-builtin-import -- The symlink regression needs an explicit junction type on Windows.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeFSP from "node:fs/promises";
 import * as HostProcess from "@t3tools/shared/HostProcess";

@@ -436,7 +436,6 @@ describe("smooth Markdown inline buffering", () => {
       ).join(" ") + " [pending][destination";
     const originalPush = Array.prototype.push;
     let intervalVisits = 0;
-    // oxlint-disable-next-line no-extend-native -- Observe real interval reads without a mock's own push calls.
     Array.prototype.push = function (this: unknown[], ...items: unknown[]) {
       return originalPush.apply(
         this,
@@ -456,7 +455,6 @@ describe("smooth Markdown inline buffering", () => {
     try {
       result = parse(source);
     } finally {
-      // oxlint-disable-next-line no-extend-native -- Restore the native immediately after this synchronous probe.
       Array.prototype.push = originalPush;
     }
     expect(plain(result!)).toContain("label 399");

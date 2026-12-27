@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the Windows launch and reveal smoke tests use Node process and filesystem APIs.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- The Windows launch and reveal smoke tests run a native process.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -1586,7 +1586,7 @@ it.effect.each([
             return "opener" in testCase ? testCase.opener : "failed";
           },
           spawnResult: (command) => {
-            if (command.command === "C:\\Windows\\System32\\tasklist.exe") {
+            if (command.command === "C:\\t3-fixture-windows\\System32\\tasklist.exe") {
               const session = "session" in testCase ? testCase.session : 1;
               return { stdout: `"node.exe","4724","Services","${session}","60,464 K"\r\n` };
             }
@@ -1619,7 +1619,12 @@ it.effect.each([
     assert.deepEqual(
       verbatim,
       testCase.reveal === "explorer"
-        ? [["C:\\Windows\\explorer.exe", ['/select,"C:\\Users\\t3\\my project\\a,b.ts"']]]
+        ? [
+            [
+              "C:\\t3-fixture-windows\\explorer.exe",
+              ['/select,"C:\\Users\\t3\\my project\\a,b.ts"'],
+            ],
+          ]
         : [],
     );
     assert.deepEqual(folderOpens, "opener" in testCase ? ["C:\\Users\\t3\\my project"] : []);
@@ -1633,9 +1638,6 @@ it.effect.each([
       }
     } else if (testCase.reveal !== "powershell") {
       assert.isTrue(Exit.isSuccess(exit));
-      assert.deepEqual(verbatim, [
-        ["C:\\t3-fixture-windows\\explorer.exe", ['/select,"C:\\Users\\t3\\my project\\a,b.ts"']],
-      ]);
     } else {
       assert.deepEqual(verbatim, []);
       // PowerShell is absent from the fixture system root.
@@ -2686,8 +2688,10 @@ it.effect.each([
   ({ editor, installPath }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-editor-versioned-" });
+      const path = yield* Path.Path.pipe(Effect.provide(Path.layer));
+      const home = (yield* fs.makeTempDirectoryScoped({
+        prefix: "t3-editor-versioned-",
+      })).replaceAll("\\", "/");
       const executable = path.join(home, installPath);
       yield* fs.makeDirectory(path.dirname(executable), { recursive: true });
       yield* fs.writeFileString(executable, "#!/bin/sh\n");
@@ -2706,6 +2710,7 @@ it.effect.each([
         Effect.provide(
           layerTest({
             platform: "darwin",
+            path,
             env: { HOME: home, PATH: path.join(home, "empty") },
             onSpawn: (command) => {
               spawned = command;

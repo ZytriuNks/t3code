@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Vitest's unit project stubs stylesheet imports, including ?raw.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Vitest's unit project stubs stylesheet imports, including ?raw.
 import * as NodeFS from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 

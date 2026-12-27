@@ -159,8 +159,9 @@ Resource cleanup can remain pending or fail after the archive or deletion is
 saved. Pending or failed cleanup can block new work after restoration until
 cleanup succeeds.
 
-Deleting a thread keeps its T3 history and deletion record. T3 deletion also
-queues asynchronous cleanup of an isolated Pi transcript. Successful deletion
+Deleting a thread records the deletion and queues background cleanup. T3 can
+remove conversation data that no surviving fork needs. It also queues
+asynchronous cleanup of an isolated Pi transcript. Successful deletion
 and pending cleanup are silent. If cleanup fails, T3 warns after the cleanup
 attempts finish. A live session, shared file, or unresolved identity can block
 cleanup. Other providers' transcripts are kept. Archiving keeps the Pi transcript,
@@ -168,9 +169,11 @@ history, and attachments.
 Existing forks retain their inherited history and referenced attachments, and
 can continue after the source is deleted. Historical subagent cards do not
 become the fork's live agents; links to deleted source subagents may be
-unavailable. You cannot create a new fork from, or merge back into, a deleted
-source. Upgrade older servers before relying on lifecycle changes to cover a
+unavailable. You can fork again from a response still visible in a surviving
+fork, but you cannot open a side chat with the deleted source or merge back
+into it. Upgrade older servers before relying on lifecycle changes to cover a
 whole subagent tree.
+
 ## Pop a thread out into its own window (beta)
 
 In the desktop app, enable **Settings → Labs → Thread pop-out windows**. Then choose **Pop out into window** from the thread's title menu, its right-click menu in the sidebar, or the command palette. You can also bind a key to `thread.popout`. The thread opens in its own window, so you can keep it on another screen while you work in the main window.

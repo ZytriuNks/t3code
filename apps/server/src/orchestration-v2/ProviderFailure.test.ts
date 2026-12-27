@@ -11,6 +11,7 @@ import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 
 import {
   makeProviderFailure,
@@ -227,5 +228,5 @@ it.effect("keys terminal failure items by provider turn across retries and fallb
     assert.notEqual(firstAttempt.id, retriedAttempt.id);
     assert.equal(firstAttempt.id, ingestorFallback.id);
     assert.equal(firstAttempt.ordinal, 101);
-  }).pipe(Effect.provide(idAllocatorLayer), Effect.provide(NodeCrypto.layerSecureRandom)),
+  }).pipe(Effect.provide(idAllocatorLayer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)))),
 );

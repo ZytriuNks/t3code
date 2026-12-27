@@ -1,6 +1,6 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off - Pi 配置探测的同步文件边界与生产实现保持一致。
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Pi 配置探测的同步文件边界与生产实现保持一致。
 import * as NodeFS from "node:fs";
-// @effect-diagnostics-next-line nodeBuiltinImport:off - Pi 扩展使用原生路径规则。
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Pi 扩展使用原生路径规则。
 import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";

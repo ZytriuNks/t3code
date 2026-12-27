@@ -1,4 +1,4 @@
-import { pathToFileURL } from "node:url";
+import * as NodeURL from "node:url";
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch-in-effect -- Hosted handoff test uses a real localhost listener without an OpenAI account.
 import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";
@@ -313,7 +313,7 @@ describe("DesktopClerk", () => {
 
       assert.deepEqual(received, [
         launchPair,
-        pathToFileURL("/tmp/page.html").href,
+        NodeURL.pathToFileURL("/tmp/page.html").href,
         first,
         second,
         later,

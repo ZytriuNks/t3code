@@ -32,7 +32,11 @@ function translator(language: "en" | "zh-CN") {
 }
 
 function selectLocale(language: "zh-CN" | "en") {
-  initializeGT({ defaultLocale: "en", locale: language === "zh-CN" ? "zh" : "en", translations: { zh } });
+  initializeGT({
+    defaultLocale: "en",
+    locale: language === "zh-CN" ? "zh" : "en",
+    translations: { zh },
+  });
 }
 
 afterEach(() => selectLocale("en"));

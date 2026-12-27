@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect FileSystem does not expose Windows junction creation.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect FileSystem does not expose Windows junction creation.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
