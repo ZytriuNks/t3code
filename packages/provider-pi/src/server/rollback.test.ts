@@ -12,6 +12,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
 
 import {
@@ -40,12 +41,11 @@ it.effect.each([
     const repro =
       scenario === "a checkpoint recorded before upgrading, followed by a session switch";
     const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
-    const [oldFile, currentFile, previousForkFile, forkedFile] = [
-      `${dir}/old.jsonl`,
-      `${dir}/current.jsonl`,
-      `${dir}/previous-fork.jsonl`,
-      `${dir}/forked.jsonl`,
-    ];
+    const path = yield* Path.Path;
+    const oldFile = path.join(dir, "old.jsonl");
+    const currentFile = path.join(dir, "current.jsonl");
+    const previousForkFile = path.join(dir, "previous-fork.jsonl");
+    const forkedFile = path.join(dir, "forked.jsonl");
     const oldEntries = [
       sessionMessage("u1", null, "user", 10),
       sessionMessage("a1", "u1", "assistant", 15),
@@ -176,7 +176,9 @@ it.effect.each([
 it.effect("rolls back a session whose full Pi listing is too large to read over RPC", () =>
   Effect.gen(function* () {
     const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
-    const [currentFile, forkedFile] = [`${dir}/current.jsonl`, `${dir}/forked.jsonl`];
+    const path = yield* Path.Path;
+    const currentFile = path.join(dir, "current.jsonl");
+    const forkedFile = path.join(dir, "forked.jsonl");
     const tree = yield* makeSessionTreeFake({
       initialFile: currentFile,
       forkFile: forkedFile,

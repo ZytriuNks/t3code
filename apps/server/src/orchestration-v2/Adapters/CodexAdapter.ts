@@ -2696,7 +2696,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
     storage.resolve({ driver: CODEX_PROVIDER, nativeId, storageRoot: sharedHome });
   // Codex restarts a thread's MCP servers on each resume, and an idle thread or app-server
   // is released after minutes, so a server that keeps failing would repeat its notice.
-  const shownMcpStartupFailures = new Map<string, Map<string, string>>();
 
   const skillNamesByCwd = adapterOptions.skillNamesByCwd ?? new Map<string, ReadonlySet<string>>();
   // Lets promotion find a loaded thread's skills without I/O.

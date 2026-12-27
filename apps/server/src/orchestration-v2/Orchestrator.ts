@@ -943,12 +943,20 @@ function pendingThreadTitleGenerationEffect(
   kind:
     | { readonly type: "initial"; readonly messageId: MessageId }
     | { readonly type: "regenerate" },
+  sourceRun?: OrchestrationV2Run,
 ): PendingOrchestrationEffectV2 {
   return {
     id: `effect:${commandId}:thread-title.generate`,
     commandId,
     threadId,
-    request: { type: "thread-title.generate", kind },
+    request: {
+      type: "thread-title.generate",
+      kind,
+      ...(sourceRun && {
+        lifecycleRevision: sourceRun.lifecycleRevision ?? 0,
+        lifecycleSourceToken: sourceRun.lifecycleSourceToken,
+      }),
+    },
   };
 }
 
@@ -4328,7 +4336,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   ) {
     if (run.status !== "completed" || run.ordinal !== 1) return;
     const commandId = CommandId.make(`command:voice-thread-title:${run.id}`);
-    const effect = pendingThreadTitleGenerationEffect(commandId, threadId, { type: "regenerate" });
+    const effect = pendingThreadTitleGenerationEffect(
+      commandId,
+      threadId,
+      { type: "regenerate" },
+      run,
+    );
     if (Option.isSome(yield* effectOutbox.get(effect.id))) return;
     const { thread, messages } = yield* projectionStore.getThreadRecords(threadId, ["messages"], {
       messageIds: [run.userMessageId],
@@ -4375,6 +4388,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         },
       ],
       [effect],
+      { sourceRun: run },
     );
   });
 
@@ -7391,13 +7405,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         threadId: command.targetThreadId,
       });
     }
-
-    if (sourceProjection.thread.deletedAt !== null)
-      return yield* new OrchestratorCommandRejectedError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: "Cannot create a fork from a deleted source.",
-      });
 
     // A side chat may open during the parent's first turn; it starts from a digest instead.
     if (

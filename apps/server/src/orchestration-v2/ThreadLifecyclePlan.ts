@@ -10,7 +10,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Pure hashing gives canonical deletion groups stable outbox ids without filesystem access.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Pure hashing gives canonical deletion groups stable outbox ids without filesystem access.
 import * as NodeCrypto from "node:crypto";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as EffectOutbox from "./EffectOutbox.ts";

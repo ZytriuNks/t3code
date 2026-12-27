@@ -1293,7 +1293,7 @@ const make = Effect.gen(function* () {
             )
             AND cleanup.effect_type IN (
               'provider-thread.delete', 'provider-session.detach', 'terminal.cleanup', 'preview.cleanup',
-              'scheduled-tasks.cleanup', 'scheduled-tasks.suspend', 'attachment.cleanup'
+              'scheduled-tasks.cleanup', 'scheduled-tasks.suspend', 'attachment.cleanup', 'thread-content.purge'
             )
             AND (
               json_type(cleanup.payload_json, '$.lifecycle') = 'object'

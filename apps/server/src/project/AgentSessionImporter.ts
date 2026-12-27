@@ -44,6 +44,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as AgentSessionScanner from "./AgentSessionScanner.ts";
 import * as ProjectService from "./ProjectService.ts";
 
+const isThreadNotFound = Schema.is(ProjectionStoreThreadNotFoundError);
 const IMPORT_EVENT_PREFIX = "agent-session-import:v2";
 // Keeps each IN (?) query below SQLite's 32,766 bound-parameter limit.
 const THREAD_METADATA_BATCH_SIZE = 10_000;
@@ -241,10 +242,10 @@ const make = Effect.gen(function* () {
     }
     const findImportedThread = (threadId: ThreadId) =>
       orchestrator.getThreadRecords(threadId, ["providerThreads"]).pipe(
-        Effect.map(Option.some),
+        Effect.asSome,
         Effect.catch((cause) =>
-          Schema.is(ProjectionStoreThreadNotFoundError)(cause.cause)
-            ? Effect.succeed(Option.none())
+          isThreadNotFound(cause.cause)
+            ? Effect.succeedNone
             : Effect.fail(new AgentSessionScanError({ operation: "read-projects", cause })),
         ),
       );

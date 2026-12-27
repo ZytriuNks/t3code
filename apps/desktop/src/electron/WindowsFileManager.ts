@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- This native adapter owns a persistent, bidirectional helper pipe.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- This native adapter owns a persistent, bidirectional helper pipe.
 import * as NodeChildProcess from "node:child_process";
 import {
   Environment as HostProcessEnvironment,
@@ -124,7 +124,7 @@ function lookupWindow(folderPath: string, selectedPath?: string): Promise<string
           pending = undefined;
           reject(new Error("Explorer window lookup unavailable."));
         };
-        // @effect-diagnostics-next-line globalTimers:off -- Bound a native pipe request outside the Effect scheduler.
+        // oxlint-disable-next-line effecttsgo/global-timers -- Bound a native pipe request outside the Effect scheduler.
         const timer = setTimeout(() => {
           fail();
           stopWindowsFileManager();

@@ -506,7 +506,7 @@ describe("PiAdapter", () => {
       if (result._tag !== "Success") return;
       assert.equal(
         result.success.providerThread.nativeThreadRef?.nativeId,
-        "/fake/rolled-back-session.jsonl",
+        (yield* Path.Path).resolve("/fake/rolled-back-session.jsonl"),
       );
 
       const turn = yield* thread.startTurn("Hello pi");
@@ -860,12 +860,13 @@ describe("PiAdapter", () => {
         assert.notInclude(replacement.lastSpawn().args, "--session");
         assert.include(replacement.lastSpawn().args, "--extension");
         const switched = replacement.requestsOf("switch_session")[0];
+        const sessionFile = (yield* Path.Path).resolve(FAKE_SESSION_FILE);
         if (providerThread.nativeThreadRef === null) {
           assert.isUndefined(switched);
-          assert.notEqual(resumed.nativeThreadRef?.nativeId, FAKE_SESSION_FILE);
+          assert.notEqual(resumed.nativeThreadRef?.nativeId, sessionFile);
         } else {
-          assert.equal(switched?.sessionPath, FAKE_SESSION_FILE);
-          assert.equal(resumed.nativeThreadRef?.nativeId, FAKE_SESSION_FILE);
+          assert.equal(switched?.sessionPath, sessionFile);
+          assert.equal(resumed.nativeThreadRef?.nativeId, sessionFile);
         }
         const thread = yield* harness.ensureThread({ existingProviderThread: resumed });
         assert.equal((yield* finishTurn(thread, replacement)).status, "completed");
@@ -879,7 +880,8 @@ describe("PiAdapter", () => {
       const host = yield* ProviderHost.ProviderHost;
       const fs = yield* FileSystem.FileSystem;
       const forkFake = yield* makeFakePi();
-      const forkFile = "/fake/forked-into-worktree.jsonl";
+      const path = yield* Path.Path;
+      const forkFile = path.resolve("/fake/forked-into-worktree.jsonl");
       const { fake, harness, thread } = yield* openPi({
         forkFake,
         // A relative --session-dir makes Pi report a cwd-relative file; another cwd must not reread it.
@@ -893,7 +895,7 @@ describe("PiAdapter", () => {
 
       const dir = yield* fs.makeTempDirectoryScoped();
       const sessionAt = Effect.fn("PiTest.sessionAt")(function* (sessionCwd: string) {
-        const file = `${dir}/${sessionCwd.length}.jsonl`;
+        const file = path.join(dir, `${sessionCwd.length}.jsonl`);
         yield* fs.writeFileString(
           file,
           `${JSON.stringify({ type: "session", version: 3, id: "s", cwd: sessionCwd })}\n{}\n`,
@@ -1595,7 +1597,9 @@ describe("PiAdapter", () => {
     ({ historical }) =>
       Effect.gen(function* () {
         const forkFake = yield* makeFakePi();
-        const forkFile = "/fake/forked.jsonl";
+        const path = yield* Path.Path;
+        const forkFile = path.resolve("/fake/forked.jsonl");
+        const sourceFile = path.resolve(FAKE_SESSION_FILE);
         const { fake, harness, thread } = yield* openPi({ forkFake });
         const source = thread.currentProviderThread();
         const turns = historical
@@ -1618,10 +1622,10 @@ describe("PiAdapter", () => {
         assert.equal(forked.appThreadId, target);
         assert.equal(forked.nativeThreadRef?.nativeId, forkFile);
         assert.notEqual(forked.id, source.id);
-        assert.equal(source.nativeThreadRef?.nativeId, FAKE_SESSION_FILE);
+        assert.equal(source.nativeThreadRef?.nativeId, sourceFile);
 
         const args = forkFake.lastSpawn().args;
-        assert.equal(args[args.indexOf("--fork") + 1], FAKE_SESSION_FILE);
+        assert.equal(args[args.indexOf("--fork") + 1], sourceFile);
         for (const flag of ["--no-extensions", "--no-tools", "--offline"])
           assert.include(args, flag);
         assert.notInclude(args, "--no-session");
@@ -2745,11 +2749,10 @@ describe("PiAdapter", () => {
     (scenario) =>
       Effect.gen(function* () {
         const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
-        const [original, switched, priorFork] = [
-          `${dir}/z-original.jsonl`,
-          `${dir}/current.jsonl`,
-          `${dir}/fork.jsonl`,
-        ];
+        const path = yield* Path.Path;
+        const original = path.join(dir, "z-original.jsonl");
+        const switched = path.join(dir, "current.jsonl");
+        const priorFork = path.join(dir, "fork.jsonl");
         const retained = TURN_ONE_ENTRIES;
         const labelled = scenario === "label before the discarded prompt";
         const conflicting = scenario === "conflicting prior fork";
@@ -2854,7 +2857,7 @@ describe("PiAdapter", () => {
         const { fake, thread } = yield* openPi();
         const providerThread = thread.currentProviderThread();
         const sessionFile = providerThread.nativeThreadRef!.nativeId!;
-        const forkFile = "/fake/rewound.jsonl";
+        const forkFile = (yield* Path.Path).resolve("/fake/rewound.jsonl");
         const mk = (
           ord: number,
           ref: OrchestrationV2ProviderTurn["nativeTurnRef"],
@@ -2946,7 +2949,7 @@ describe("PiAdapter", () => {
       assert.equal(fake.requestsOf("fork")[0]?.entryId, "u2");
       assert.equal(
         restored.providerThread.nativeThreadRef?.nativeId,
-        "/fake/rolled-back-session.jsonl",
+        (yield* Path.Path).resolve("/fake/rolled-back-session.jsonl"),
       );
     }),
   );
@@ -3716,7 +3719,7 @@ describe("PiAdapter", () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const dir = yield* fs.makeTempDirectoryScoped();
-      const sessionFile = `${dir}/live.jsonl`;
+      const sessionFile = (yield* Path.Path).join(dir, "live.jsonl");
       // Pi is mid-append: the torn last line must stay out of the copy and the live file.
       const live = [
         JSON.stringify({ type: "session", version: 3, id: "s", cwd: dir }),

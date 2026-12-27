@@ -1258,7 +1258,6 @@ export const layer: Layer.Layer<
                   ),
                 ),
               ),
-              // oxlint-disable-next-line effecttsgo/flat-map-conditional-to-filter-or-fail -- The predicate narrows the captured event for the subagent update.
               Effect.flatMap((storedEvents) => {
                 const event = input.event;
                 if (storedEvents.length === 0 || event.type !== "subagent.updated")

@@ -1,8 +1,8 @@
-// @effect-diagnostics nodeBuiltinImport:off
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as EffectAcpErrors from "effect-acp/errors";
 import type * as EffectAcpSchema from "effect-acp/compat";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- ACP file requests use the host's absolute-path and directory rules.
 import * as NodePath from "node:path";
 import {
   acpClientReadDisposition,

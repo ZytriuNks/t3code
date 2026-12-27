@@ -385,7 +385,7 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
           return Deferred.succeed(exitDeferred, Number(code));
         }),
     }),
-    Effect.forkIn(scope),
+    Effect.forkIn(scope, { startImmediately: true }),
   );
 
   yield* Effect.gen(function* () {

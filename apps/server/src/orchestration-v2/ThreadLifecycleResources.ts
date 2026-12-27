@@ -1,4 +1,4 @@
-import { CommandId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { CommandId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ThreadLifecycleResourceBlockedError } from "@t3tools/contracts/threadLifecycleResources";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -128,41 +128,60 @@ const make = Effect.gen(function* () {
       );
       const candidates = [...new Set(attachmentIds.flat())];
       if (candidates.length === 0) return [];
-      // A source edge protects its entire history, including lazy fork hydration and pending transfers.
+      // ProjectionStore already excludes the run ranges shown by live forks. Only trust
+      // that boundary if every hop back to the source is a confirmed run fork.
       const dependencies = yield* sql<{
         readonly source_id: string | null;
         readonly known: number;
+        readonly bounded: number;
       }>`
-        WITH RECURSIVE edges(source_id, target_id) AS (
-          SELECT json_extract(payload_json, '$.forkedFrom.threadId'), thread_id
+        WITH RECURSIVE edges(source_id, target_id, is_fork) AS (
+          SELECT json_extract(payload_json, '$.forkedFrom.threadId'), thread_id, 1
           FROM orchestration_v2_projection_threads WHERE json_type(payload_json, '$.forkedFrom') = 'object'
           UNION
-          SELECT json_extract(payload_json, '$.lineage.parentThreadId'), thread_id
+          SELECT json_extract(payload_json, '$.lineage.parentThreadId'), thread_id, 1
           FROM orchestration_v2_projection_threads WHERE json_extract(payload_json, '$.lineage.relationshipToParent') = 'fork'
           UNION
-          SELECT source_thread_id, target_thread_id FROM orchestration_v2_projection_context_transfers
-        ), readers(thread_id) AS (
-          SELECT thread_id FROM orchestration_v2_projection_threads
+          SELECT source_thread_id, target_thread_id, type = 'fork' FROM orchestration_v2_projection_context_transfers
+        ), run_forks(source_id, target_id) AS (
+          SELECT transfer.source_thread_id, fork.thread_id
+          FROM orchestration_v2_projection_context_transfers transfer
+          JOIN orchestration_v2_projection_threads fork ON fork.thread_id = transfer.target_thread_id
+          JOIN orchestration_v2_projection_runs run ON run.thread_id = transfer.source_thread_id
+            AND run.run_id = json_extract(fork.payload_json, '$.forkedFrom.runId')
+          WHERE transfer.type = 'fork' AND json_extract(fork.payload_json, '$.forkedFrom.type') = 'run'
+            AND json_extract(fork.payload_json, '$.forkedFrom.threadId') = transfer.source_thread_id
+            AND json_extract(fork.payload_json, '$.lineage.sideChat') IS NOT 1
+        ), readers(thread_id, inherited, bounded) AS (
+          SELECT thread_id, 0, 1 FROM orchestration_v2_projection_threads
           WHERE deleted_at IS NULL AND NOT ${sql.in("thread_id", threadIds)}
           UNION
-          SELECT target_thread_id FROM orchestration_v2_projection_context_transfers
+          SELECT target_thread_id, 0, 0 FROM orchestration_v2_projection_context_transfers transfer
           WHERE status = 'pending' AND NOT ${sql.in("target_thread_id", threadIds)}
+            AND (transfer.type <> 'fork' OR NOT EXISTS (
+              SELECT 1 FROM orchestration_v2_projection_threads t WHERE t.thread_id = transfer.target_thread_id
+            ))
           UNION
-          SELECT edges.source_id FROM readers JOIN edges ON edges.target_id = readers.thread_id
+          SELECT edges.source_id, 1, readers.bounded AND edges.is_fork AND run_forks.target_id IS NOT NULL
+          FROM readers JOIN edges ON edges.target_id = readers.thread_id
+          LEFT JOIN run_forks ON run_forks.source_id = edges.source_id AND run_forks.target_id = edges.target_id
         )
-        SELECT DISTINCT edges.source_id, source.thread_id IS NOT NULL AS known
-        FROM readers JOIN edges ON edges.target_id = readers.thread_id
-        LEFT JOIN orchestration_v2_projection_threads source ON source.thread_id = edges.source_id
+        SELECT readers.thread_id AS source_id, source.thread_id IS NOT NULL AS known, readers.bounded
+        FROM readers LEFT JOIN orchestration_v2_projection_threads source ON source.thread_id = readers.thread_id
+        WHERE inherited = 1
       `;
       // Unknown provenance is not proof that the candidate has no surviving reader.
       if (dependencies.some((edge) => edge.source_id === null || edge.known === 0)) return [];
-      const protectedSources = new Set(dependencies.map((edge) => edge.source_id!));
+      const protectedIds = [...new Set(dependencies.map((edge) => edge.source_id!))];
+      const unbounded = new Set(
+        dependencies.filter((edge) => !edge.bounded).map((edge) => edge.source_id),
+      );
       const retained = new Set<string>();
-      for (const source of threadIds.filter((id) => protectedSources.has(id)))
-        for (const id of yield* store.getThreadAttachmentIds(ThreadId.make(source)))
-          retained.add(id);
+      for (const [index, id] of threadIds.entries()) {
+        if (unbounded.has(id))
+          for (const candidate of attachmentIds[index]!) retained.add(candidate);
+      }
       // A deleted intermediate source still exposes both messages and tool output to its surviving readers.
-      const protectedIds = [...protectedSources];
       const encodedCandidates = encodeIds(candidates);
       const referenced = yield* sql<{ readonly id: string }>`
         SELECT DISTINCT json_extract(attachment.value, '$.id') AS id

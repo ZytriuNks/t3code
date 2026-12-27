@@ -1,7 +1,7 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off - Pi's extension config uses its native JSON layout.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Pi's extension config uses its native JSON layout.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
-// @effect-diagnostics-next-line nodeBuiltinImport:off - Pi's agent directory follows its native path rules.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Pi's agent directory follows its native path rules.
 import * as NodePath from "node:path";
 
 import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";

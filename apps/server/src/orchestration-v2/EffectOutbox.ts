@@ -809,7 +809,8 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
             WHERE ${sql.in("cleanup.thread_id", threadIds)}
               AND cleanup.status <> 'succeeded'
               AND cleanup.effect_type IN ('provider-thread.delete', 'provider-session.detach', 'terminal.cleanup',
-                'preview.cleanup', 'scheduled-tasks.cleanup', 'scheduled-tasks.suspend', 'attachment.cleanup')
+                'preview.cleanup', 'scheduled-tasks.cleanup', 'scheduled-tasks.suspend', 'attachment.cleanup',
+                'thread-content.purge')
               AND (json_type(cleanup.payload_json, '$.lifecycle') = 'object'
                 OR EXISTS (
                   SELECT 1 FROM orchestration_command_receipts receipt

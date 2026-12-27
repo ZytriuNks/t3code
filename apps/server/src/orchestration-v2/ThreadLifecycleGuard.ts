@@ -8,7 +8,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Pure synchronous hashing keeps persisted source identity independent of runtime services.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Pure synchronous hashing keeps persisted source identity independent of runtime services.
 import * as NodeCrypto from "node:crypto";
 
 export interface LifecycleSource {

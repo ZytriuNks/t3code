@@ -535,7 +535,11 @@ it.effect.each([
         attachments: [],
         createdBy: "user",
         creationSource: "web",
-        dispatchMode: { type: "defer_start" },
+        // A failed local setup advances the queue. A missing worktree holds it for recovery.
+        dispatchMode: {
+          type: "defer_start",
+          workspaceStrategy: { type: "worktree", baseRef: "main" },
+        },
       });
       const queued = yield* orchestrator.dispatch({
         type: "message.dispatch",
@@ -609,6 +613,10 @@ it.effect.each([
           },
         });
       }
+      const beforeAction = (yield* store.getThreadRecords(threadId, ["runs"])).runs.find(
+        (run) => run.id === runId,
+      );
+      assert.equal(beforeAction?.status, "queued");
       if (action === "queue-cancel") {
         const cancelled = yield* orchestrator.dispatch({
           type: "queued-run.cancel",
@@ -4957,6 +4965,8 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         assert.deepEqual(Option.getOrUndefined(effect)?.request, {
           type: "thread-title.generate",
           kind: { type: "regenerate" },
+          lifecycleRevision: run.lifecycleRevision,
+          lifecycleSourceToken: run.lifecycleSourceToken,
         });
       }),
   );
@@ -7088,6 +7098,44 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         createdBy: "user",
         creationSource: "web",
       });
+      const delegated = scenario === "auto-settle" || scenario === "auto-settle-disabled";
+      if (delegated) {
+        // A run captures its full ownership path at dispatch, before it can hit a limit.
+        const parentThreadId = ThreadId.make(`recovery:parent:${scenario}`);
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make(`recovery:create-parent:${scenario}`),
+          threadId: parentThreadId,
+          projectId,
+          title: "Delegating parent",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const { thread } = yield* orchestrator.getThreadProjection(threadId);
+        yield* events.write({
+          events: [
+            {
+              id: EventId.make(`recovery:lineage:${scenario}`),
+              type: "thread.metadata-updated",
+              threadId,
+              occurredAt: yield* DateTime.now,
+              payload: {
+                ...thread,
+                lineage: {
+                  parentThreadId,
+                  rootThreadId: parentThreadId,
+                  relationshipToParent: "subagent",
+                },
+              },
+            },
+          ],
+        });
+      }
       yield* orchestrator.dispatch({
         type: "message.dispatch",
         commandId: CommandId.make(`recovery:message:${scenario}`),
@@ -7145,46 +7193,12 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
           },
         ],
       });
-      const delegated = scenario === "auto-settle" || scenario === "auto-settle-disabled";
       if (delegated) {
         const settings = yield* ServerSettings.ServerSettingsService;
         yield* settings.updateSettings({ autoResumeLimitedThreads: scenario === "auto-settle" });
         yield* Effect.addFinalizer(() =>
           settings.updateSettings({ autoResumeLimitedThreads: false }).pipe(Effect.ignore),
         );
-        const parentThreadId = ThreadId.make(`recovery:parent:${scenario}`);
-        yield* orchestrator.dispatch({
-          type: "thread.create",
-          commandId: CommandId.make(`recovery:create-parent:${scenario}`),
-          threadId: parentThreadId,
-          projectId,
-          title: "Delegating parent",
-          modelSelection,
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          branch: null,
-          worktreePath: null,
-          createdBy: "user",
-          creationSource: "web",
-        });
-        yield* events.write({
-          events: [
-            {
-              id: EventId.make(`recovery:lineage:${scenario}`),
-              type: "thread.metadata-updated",
-              threadId,
-              occurredAt: now,
-              payload: {
-                ...projection.thread,
-                lineage: {
-                  parentThreadId,
-                  rootThreadId: parentThreadId,
-                  relationshipToParent: "subagent",
-                },
-              },
-            },
-          ],
-        });
         const result = yield* orchestrator
           .dispatch({
             type: "thread.auto-settle",
@@ -7814,8 +7828,7 @@ it.effect.each(["exclusive", "exclusive-failed", "shared", "shared-placeholder"]
         const store = yield* ProjectionStore.ProjectionStoreV2;
         const sink = yield* EventSink.EventSinkV2;
         const ids = yield* IdAllocator.IdAllocatorV2.pipe(
-          Effect.provide(IdAllocator.layer),
-          Effect.provide(NodeCrypto.layerSecureRandom),
+          Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom))),
         );
         const threadId = ThreadId.make(`session-only:${mode}:A`);
         const otherId = ThreadId.make(`session-only:${mode}:B`);
@@ -8144,8 +8157,7 @@ it.effect("lifecycle archive retries a failed retirement receipt with a new inte
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
       const sink = yield* EventSink.EventSinkV2;
       const ids = yield* IdAllocator.IdAllocatorV2.pipe(
-        Effect.provide(IdAllocator.layer),
-        Effect.provide(NodeCrypto.layerSecureRandom),
+        Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom))),
       );
       const threadId = ThreadId.make("timeout-archive:A");
       const projectId = ProjectId.make("timeout-archive:project");
@@ -8443,8 +8455,7 @@ it.effect.each(["stopped", "error", "detached"] as const)(
       });
       const fresh = yield* orchestrator.resolveLifecycleSource(threadId);
       const ids = yield* IdAllocator.IdAllocatorV2.pipe(
-        Effect.provide(IdAllocator.layer),
-        Effect.provide(NodeCrypto.layerSecureRandom),
+        Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom))),
       );
       const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
       assert.equal(

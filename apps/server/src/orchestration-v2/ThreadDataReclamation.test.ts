@@ -202,7 +202,11 @@ const seedSubagentOwnership = Effect.fn("test.seedSubagentOwnership")(function* 
 const seedLifecycleCleanup = Effect.fn("test.seedLifecycleCleanup")(function* (input: {
   readonly threadId: string;
   readonly status: "pending" | "running" | "failed" | "cancelled";
-  readonly effectType?: "attachment.cleanup" | "provider-thread.delete" | "provider-session.detach";
+  readonly effectType?:
+    | "attachment.cleanup"
+    | "provider-thread.delete"
+    | "provider-session.detach"
+    | "thread-content.purge";
 }) {
   const sql = yield* SqlClient.SqlClient;
   const commandId = `${input.effectType === "provider-session.detach" ? "retire" : "delete"}:${input.threadId}`;
@@ -228,7 +232,9 @@ const seedLifecycleCleanup = Effect.fn("test.seedLifecycleCleanup")(function* (i
             retirementRevision: 1,
             retirementSourceToken: "source",
           }
-        : { lifecycle };
+        : input.effectType === "thread-content.purge"
+          ? { type: input.effectType }
+          : { lifecycle };
   yield* sql`
     INSERT INTO orchestration_v2_effect_outbox (
       effect_id, command_id, thread_id, effect_type, payload_json, status,
@@ -816,11 +822,13 @@ it.effect.each(["ordinary-fork", "side-chat", "malformed-side-chat"] as const)(
 
 it.effect("reclaim blocks pending running failed and cancelled lifecycle cleanup", () =>
   Effect.gen(function* () {
-    for (const effectType of [
+    const types = [
       "attachment.cleanup",
       "provider-thread.delete",
       "provider-session.detach",
-    ] as const) {
+      "thread-content.purge",
+    ] as const;
+    for (const effectType of types) {
       for (const status of ["pending", "running", "failed", "cancelled"] as const) {
         const threadId = `thread:cleanup:${effectType}:${status}`;
         yield* seedDeletedThread({ threadId });
@@ -835,11 +843,7 @@ it.effect("reclaim blocks pending running failed and cancelled lifecycle cleanup
 
     assert.deepEqual(after, before);
     assert.equal(result.reclaimedThreadCount, 0);
-    for (const effectType of [
-      "attachment.cleanup",
-      "provider-thread.delete",
-      "provider-session.detach",
-    ] as const) {
+    for (const effectType of types) {
       for (const status of ["pending", "running", "failed", "cancelled"] as const) {
         expectBlockers(result, `thread:cleanup:${effectType}:${status}`, ["lifecycle_cleanup"]);
       }

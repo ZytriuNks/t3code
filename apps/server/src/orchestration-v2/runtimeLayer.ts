@@ -380,13 +380,8 @@ const layerEffectExecutorProvided = EffectWorker.layerExecutor.pipe(
       layerCheckpointRollbackServiceProvided,
       layerProviderSessionManagerProvided,
       ProviderThreadLifecycleService.layer.pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            ProjectionStore.layer,
-            ThreadLifecycleGuard.layer,
-            layerProviderSessionManagerProvided,
-          ),
-        ),
+        Layer.provide(Layer.merge(ThreadLifecycleGuard.layer, layerProviderSessionManagerProvided)),
+        Layer.provide(ProjectionStore.layer),
       ),
       layerProviderTurnControlServiceProvided,
       layerProviderTurnStartServiceProvided,
