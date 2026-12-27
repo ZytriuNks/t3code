@@ -34,7 +34,7 @@ function ScrollArea({
   viewportTabIndex,
   focusRing = true,
   scrollbarVariant,
-  windowEdge = scrollbarVariant === "page",
+  windowEdge,
   ...props
 }: ScrollAreaPrimitive.Root.Props & {
   /**
@@ -110,7 +110,7 @@ function ScrollArea({
               triangles={scrollbarVariant === "page"}
               autoHide={scrollbarVariant === "compact"}
               thumbInset={scrollbarVariant === "compact" ? "gutter" : "edge"}
-              embedded={!windowEdge}
+              embedded={!(windowEdge ?? scrollbarVariant === "page")}
             />
           ) : (
             <ScrollBar orientation="vertical" />

@@ -10,7 +10,7 @@ export function ScrollFrame({
   children,
   className,
   variant = "compact",
-  windowEdge = variant === "page",
+  windowEdge,
 }: {
   children: ReactNode;
   className?: string;
@@ -47,7 +47,7 @@ export function ScrollFrame({
         triangles={variant === "page"}
         autoHide={variant === "compact"}
         thumbInset={variant === "compact" ? "gutter" : "edge"}
-        embedded={!windowEdge}
+        embedded={!(windowEdge ?? variant === "page")}
       />
       <OverlayScrollbar scrollable={scrollable} orientation="horizontal" autoHide embedded />
     </div>

@@ -113,10 +113,11 @@ function OverlayScrollbar({
   width,
   thumbInset = "edge",
   embedded = false,
-  scrollFade = thumbInset === "gutter",
+  scrollFade: fade,
   className,
 }: OverlayScrollbarProps) {
   const gt = useGT();
+  const scrollFade = fade ?? thumbInset === "gutter";
   const horizontal = orientation === "horizontal";
   const showTriangles = triangles && !horizontal;
   const laneRef = useRef<HTMLDivElement | null>(null);

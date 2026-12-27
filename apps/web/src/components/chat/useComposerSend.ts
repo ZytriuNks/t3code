@@ -511,7 +511,7 @@ export function useComposerSend(input: ComposerSendInput) {
     const createdAt = new Date().toISOString();
     sendInFlightRef.current = true;
     beginLocalDispatch({ preparingWorktree: false });
-    try {
+    const launch = async () => {
       const result = await startThreadTurn({
         environmentId,
         input: {
@@ -547,18 +547,21 @@ export function useComposerSend(input: ComposerSendInput) {
           params: buildThreadRouteParams(scopeThreadRef(environmentId, threadId)),
         });
       }
-    } catch (error) {
-      toastManager.add(
-        stackedThreadToast({
-          type: "error",
-          title: m(msg("Could not start implementation thread")),
-          description: thrownErrorMessage(error, m) ?? m(msg("Failed to send message.")),
-        }),
-      );
-    } finally {
-      sendInFlightRef.current = false;
-      if (currentRouteThreadKeyRef.current === routeThreadKey) resetLocalDispatch();
-    }
+    };
+    await launch()
+      .catch((error: unknown) => {
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: m(msg("Could not start implementation thread")),
+            description: thrownErrorMessage(error, m) ?? m(msg("Failed to send message.")),
+          }),
+        );
+      })
+      .finally(() => {
+        sendInFlightRef.current = false;
+        if (currentRouteThreadKeyRef.current === routeThreadKey) resetLocalDispatch();
+      });
   };
   // A send awaits uploads before it declines, so it reads the approvals pending by then.
   const pendingApprovalsRef = useRef(pendingApprovals);

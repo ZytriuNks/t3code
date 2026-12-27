@@ -48,6 +48,14 @@ export class SmoothScrollLayoutBoundary extends Component<{
   }
 }
 
+function finishLayout(update: () => void, release: () => void) {
+  try {
+    update();
+  } finally {
+    release();
+  }
+}
+
 /** Keeps the real scroll edge pinned while the text frame animates its height. */
 export function useSmoothScroll({
   element,
@@ -91,6 +99,9 @@ export function useSmoothScroll({
     let readThisFrame = false;
     let following = false;
     let layoutDepth = 0;
+    const releaseLayout = () => {
+      layoutDepth--;
+    };
     let viewportHeight = 0;
     let trackedWidth = element.clientWidth;
     let trackedHeight = element.clientHeight;
@@ -398,19 +409,15 @@ export function useSmoothScroll({
       beginLayout() {
         if (!isFollowing()) return null;
         layoutDepth++;
-        return (follow = true) => {
-          try {
-            if (!cancelled) {
-              if (!follow) lastPinnedTop = element.scrollTop;
-              else if (hasLayoutRequest) {
-                lastPinnedTop = element.scrollTop;
-                layoutRequest();
-              } else pin();
-            }
-          } finally {
-            layoutDepth--;
-          }
-        };
+        return (follow = true) =>
+          finishLayout(() => {
+            if (cancelled) return;
+            if (!follow) lastPinnedTop = element.scrollTop;
+            else if (hasLayoutRequest) {
+              lastPinnedTop = element.scrollTop;
+              layoutRequest();
+            } else pin();
+          }, releaseLayout);
       },
     };
     const frameLayouts: boolean[] = [];
@@ -424,15 +431,14 @@ export function useSmoothScroll({
         return;
       }
       const owned = phase === "after" && frameLayouts.pop() === true;
-      try {
-        if (owned && element.scrollTop !== lastPinnedTop) {
+      if (!owned) return followGrowth(event);
+      finishLayout(() => {
+        if (element.scrollTop !== lastPinnedTop) {
           lastPinnedTop = element.scrollTop;
           readThisFrame = false;
         }
         followGrowth(event);
-      } finally {
-        if (owned) layoutDepth--;
-      }
+      }, releaseLayout);
     };
     controllerRef.current = handle;
     controlRef.current = handle;

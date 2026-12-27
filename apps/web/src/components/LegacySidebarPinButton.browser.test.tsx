@@ -3,16 +3,12 @@ import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
 import { act, render } from "../../test/render";
 import { LegacySidebarPinButton } from "./LegacySidebarPinButton";
+import { toastManager } from "./ui/toast";
 
-const mocks = vi.hoisted(() => ({ toast: vi.fn() }));
-vi.mock("./ui/toast", () => ({
-  toastManager: { add: mocks.toast },
-  stackedThreadToast: (value: unknown) => value,
-}));
 const threadRef = scopeThreadRef(EnvironmentId.make("remote"), ThreadId.make("thread"));
 const success = () => AsyncResult.success(undefined);
 
@@ -82,7 +78,7 @@ it("blocks duplicate clicks while a pin request is pending", async () => {
 });
 
 it("keeps a pin on cancellation or failure and permits a retry", async () => {
-  mocks.toast.mockReset();
+  using toast = vi.spyOn(toastManager, "add").mockReturnValue("pin-failure");
   let attempt = 0;
   await using screen = await render(
     <LegacySidebarPinButton
@@ -98,11 +94,11 @@ it("keeps a pin on cancellation or failure and permits a retry", async () => {
   const button = screen.getByRole("button");
   await button.click();
   await expect.element(button).toHaveAttribute("aria-pressed", "true");
-  expect(mocks.toast).not.toHaveBeenCalled();
+  expect(toast).not.toHaveBeenCalled();
   await button.click();
   await expect.element(button).toHaveAttribute("aria-pressed", "true");
   await expect.element(button).toBeEnabled();
-  expect(mocks.toast).toHaveBeenCalledWith(
+  expect(toast).toHaveBeenCalledWith(
     expect.objectContaining({ type: "error", description: "offline" }),
   );
 });

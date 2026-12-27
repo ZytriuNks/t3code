@@ -42,26 +42,23 @@ export function LegacySidebarPinButton(props: {
               if (pendingRef.current) return;
               pendingRef.current = true;
               setPending(true);
-              try {
-                const settled = await settlePromise(() =>
-                  props.pinned
-                    ? props.confirmAndUnpinThread(props.threadRef)
-                    : props.pinThread(props.threadRef),
+              const settled = await settlePromise(() =>
+                props.pinned
+                  ? props.confirmAndUnpinThread(props.threadRef)
+                  : props.pinThread(props.threadRef),
+              );
+              pendingRef.current = false;
+              setPending(false);
+              const result = settled._tag === "Success" ? settled.value : settled;
+              const failureMessage = getLegacySidebarPinFailureMessage(result);
+              if (failureMessage !== null) {
+                toastManager.add(
+                  stackedThreadToast({
+                    type: "error",
+                    title: props.pinned ? gt`Failed to unpin thread` : gt`Failed to pin thread`,
+                    description: failureMessage,
+                  }),
                 );
-                const result = settled._tag === "Success" ? settled.value : settled;
-                const failureMessage = getLegacySidebarPinFailureMessage(result);
-                if (failureMessage !== null) {
-                  toastManager.add(
-                    stackedThreadToast({
-                      type: "error",
-                      title: props.pinned ? gt`Failed to unpin thread` : gt`Failed to pin thread`,
-                      description: failureMessage,
-                    }),
-                  );
-                }
-              } finally {
-                pendingRef.current = false;
-                setPending(false);
               }
             }}
           />
