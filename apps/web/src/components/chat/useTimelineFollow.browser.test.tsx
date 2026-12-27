@@ -30,6 +30,7 @@ async function setup() {
   const list = {
     getScrollableNode: () => scroll,
     getState: () => listState,
+    cancelScroll: vi.fn(),
     scrollToItem: vi.fn().mockResolvedValue(undefined),
     scrollToEnd: vi.fn().mockResolvedValue(undefined),
   };
@@ -95,6 +96,17 @@ async function setup() {
   });
   const wheel = (deltaY: number) =>
     act(() => scroll.dispatchEvent(new WheelEvent("wheel", { deltaY, bubbles: true })));
+  const pressScrollbar = () =>
+    act(() =>
+      scroll.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          pointerType: "mouse",
+          button: 0,
+          clientX: scroll.getBoundingClientRect().right - 2,
+        }),
+      ),
+    );
   const report = (atEnd: boolean) => act(() => controller().onIsAtEndChangeStable(atEnd));
   const detach = async () => {
     await wheel(-100);
@@ -111,6 +123,7 @@ async function setup() {
     threadKey,
     viewport,
     smoothRequest,
+    pressScrollbar,
     wheel,
     report,
     detach,
@@ -127,13 +140,28 @@ describe("timeline follow entry points", () => {
     expect(f.publication.anchor).toBe("sent");
   });
 
+  it("keeps reading when the layout shrinks after an incomplete downward scroll", async () => {
+    await using f = await setup();
+    await f.detach();
+    await f.wheel(50);
+    f.scroll.scrollTop = f.listState.scroll = 550;
+    await f.report(false);
+    (f.scroll.firstElementChild as HTMLElement).style.height = "600px";
+    f.listState.contentLength = 600;
+    f.listState.scroll = f.scroll.scrollTop;
+    await f.report(true);
+    // LegendList reports both the native scroll and the content-size change.
+    await f.report(true);
+    expect(f.publication.anchor).toBe("sent");
+    await expect.element(f.screen.getByTestId("follow-state")).toHaveTextContent("reading");
+  });
+
   it.each(["scrollbar", "command"] as const)(
     "clears stale downward intent on a manual %s detach",
     async (kind) => {
       await using f = await setup();
       await f.wheel(100);
-      if (kind === "scrollbar")
-        await act(() => f.scroll.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })));
+      if (kind === "scrollbar") await f.pressScrollbar();
       else await act(() => f.viewport.navigate({ releasesFollow: true }));
       await f.report(false);
       await f.report(true);
@@ -141,13 +169,27 @@ describe("timeline follow entry points", () => {
     },
   );
 
-  it.each(["wheel", "keyboard", "page"] as const)(
+  it("re-arms when a reader drags the native scrollbar down to the end", async () => {
+    await using f = await setup();
+    await f.detach();
+    f.scroll.scrollTop = 500;
+    await f.pressScrollbar();
+    f.scroll.scrollTop = f.listState.scroll = 800;
+    await act(() => f.scroll.dispatchEvent(new Event("scroll")));
+    await f.report(true);
+    expect(f.publication.anchor).toBeNull();
+    await expect.element(f.screen.getByTestId("follow-state")).toHaveTextContent("following");
+  });
+
+  it.each(["wheel", "keyboard", "page", "overlay scrollbar"] as const)(
     "re-arms after deliberate downward %s navigation",
     async (kind) => {
       await using f = await setup();
       await f.detach();
       await f.report(true);
       if (kind === "wheel") await f.wheel(100);
+      else if (kind === "overlay scrollbar")
+        await act(() => f.viewport.navigate({ releasesFollow: true, direction: "down" }));
       else if (kind === "keyboard")
         await act(() =>
           document.body.dispatchEvent(

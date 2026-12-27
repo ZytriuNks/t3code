@@ -76,6 +76,8 @@ function createVisitScrollState(
     // thread switches. LegendList fires scroll events with isAtEnd=false while
     // initialScrollAtEnd is settling; hiding is always immediate.
     showScrollDebouncer: new Debouncer(() => showScrollToBottom(visit), { wait: 150 }),
+    towardEnd: false,
+    lastTop: null as number | null,
     positionedAnchor: null as MessageId | null,
     settledAnchor: null as MessageId | null,
     releaseAnchorScrollHold: null as (() => void) | null,
@@ -302,9 +304,6 @@ export function useTimelineFollow(input: TimelineFollowInput) {
   const anchorPending =
     timelineAnchorMessageId !== null && laidOutAnchor !== timelineAnchorMessageId;
   const viewportRef = useRef<TimelineViewport | null>(null);
-  // The latest gesture direction. Layout shrinkage can clamp a reader to the end;
-  // only a downward navigation may re-arm follow from there.
-  const scrollIntentRef = useRef<"toward-end" | "away-from-end" | null>(null);
   const timelineOverflowsRef = useRef(false);
   const liveTimelineFooterHeightRef = useRef(0);
   const anchorIndexRef = useRef<number | null>(null);
@@ -406,9 +405,10 @@ export function useTimelineFollow(input: TimelineFollowInput) {
   const handlePageScrollStart = useStableCallback((key: PageScrollKey) => {
     if ((key === "PageUp" && timelineRealContentOverflowsViewport()) || !isTimelineAtLogicalEnd()) {
       // Through the viewport, so a running position restore stops too.
-      viewportRef.current?.navigate({ releasesFollow: true });
-      // The command carries no direction; a page toward the end may still re-arm follow.
-      scrollIntentRef.current = key === "PageUp" ? "away-from-end" : "toward-end";
+      viewportRef.current?.navigate({
+        releasesFollow: true,
+        direction: key === "PageUp" ? "up" : "down",
+      });
     }
   });
   const onComposerPageScrollKeyUp = (key: string) => {
@@ -424,8 +424,10 @@ export function useTimelineFollow(input: TimelineFollowInput) {
     // Stops a running position restore; follow itself is re-armed below.
     viewportRef.current?.navigate({ releasesFollow: false });
     followStore.dispatch(visit, { type: "followEnd" });
-    scrollIntentRef.current = null;
-    visitScroll().showScrollDebouncer.cancel();
+    const scroll = visitScroll();
+    scroll.towardEnd = false;
+    scroll.lastTop = null;
+    scroll.showScrollDebouncer.cancel();
     setShowScrollToBottom(false);
     setTimelineAnchor(releaseChatTimelineAnchor);
   };
@@ -557,10 +559,10 @@ export function useTimelineFollow(input: TimelineFollowInput) {
       contentScrollsUp: timelineRealContentOverflowsViewport,
       awayFromEnd,
     });
-    if (navigation.source === "wheel" || navigation.source === "key") {
-      scrollIntentRef.current = navigation.direction === "down" ? "toward-end" : "away-from-end";
-    } else if (releases) {
-      scrollIntentRef.current = "away-from-end";
+    if (releases || "direction" in navigation) {
+      const scroll = visitScroll();
+      scroll.towardEnd = "direction" in navigation && navigation.direction === "down";
+      scroll.lastTop = viewportRef.current?.scrollNode.scrollTop ?? null;
     }
     if (releases) releaseFollowForNavigation();
   };
@@ -693,14 +695,22 @@ export function useTimelineFollow(input: TimelineFollowInput) {
       setShowScrollToBottom(false);
       return;
     }
-    // Reaching the end always re-arms follow: a restored free position starts there, and a
-    // native scrollbar drag carries no direction of its own.
+    // A layout clamp moves the offset up or leaves it unchanged. Native scrollbars and
+    // touch can return to the end without a directional wheel or key event.
+    if (readFollow().mode === "released") {
+      const top = viewportRef.current?.scrollNode.scrollTop ?? 0;
+      const previous = scroll.lastTop ?? top;
+      const movedDown = top > previous || (top === previous && scroll.towardEnd);
+      scroll.lastTop = top;
+      scroll.towardEnd = false;
+      if (isAtEnd && !movedDown) return;
+    }
     const { before, after } = followStore.dispatch(visit, {
       type: isAtEnd ? "reachedEnd" : "leftEnd",
     });
     if (after === before) return;
     if (after.mode === "following") {
-      scrollIntentRef.current = null;
+      scroll.lastTop = null;
       setTimelineAnchor(releaseChatTimelineAnchor);
       scroll.showScrollDebouncer.cancel();
       setShowScrollToBottom(false);
@@ -760,8 +770,10 @@ export function useTimelineFollow(input: TimelineFollowInput) {
       });
     } else timelineSendMotion.cancel();
     followStore.dispatch(visit, { type: "followEnd" });
-    scrollIntentRef.current = null;
-    visitScroll().showScrollDebouncer.cancel();
+    const scroll = visitScroll();
+    scroll.towardEnd = false;
+    scroll.lastTop = null;
+    scroll.showScrollDebouncer.cancel();
     setShowScrollToBottom(false);
     setTimelineAnchor({ threadKey, messageId });
   };

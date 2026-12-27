@@ -2829,7 +2829,12 @@ const ConversationTimeline = memo(function ConversationTimeline({
                       scrollable={timelineScrollableNode}
                       triangles
                       onStep={handleScrollbarStep}
-                      onScrollStart={navigateTimeline}
+                      onScrollStart={(direction) =>
+                        viewportRef.current?.navigate({
+                          releasesFollow: true,
+                          direction: direction > 0 ? "down" : "up",
+                        })
+                      }
                     />
                     {timelineScrollNode ? (
                       <TimelineMinimap
