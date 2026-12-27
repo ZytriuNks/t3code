@@ -1,32 +1,22 @@
-import { expect, it, vi } from "vite-plus/test";
+import { expect, it } from "vite-plus/test";
 import { act, render } from "../../test/render";
-
-const settingsState = vi.hoisted(() => ({
-  language: "zh-CN",
-  changed: () => {},
-}));
-vi.mock("../hooks/useSettings", () => ({
-  getClientSettings: () => settingsState,
-  subscribeClientSettings: (listener: () => void) => {
-    settingsState.changed = listener;
-  },
-  useClientSettings: <T,>(selector: (settings: typeof settingsState) => T) =>
-    selector(settingsState),
-  updateClientSettings: vi.fn(),
-}));
-
+import { startAppLanguage, switchAppLanguage } from "../../test/appLocale";
+import { useCommandPaletteSettingsItems } from "../components/CommandPaletteSettingsItems";
 import { I18nProvider, useI18n } from "./I18nProvider";
-import { startI18n, whenLocaleReady } from "./runtime";
 
 function Probe() {
   const { language, t } = useI18n();
-  return <span>{`${language}:${t("settings.language.title")}`}</span>;
+  const item = useCommandPaletteSettingsItems(true)[0];
+  return (
+    <>
+      <span>{`${language}:${t("settings.language.title")}`}</span>
+      <span>{item?.description}</span>
+    </>
+  );
 }
 
 it("updates translated copy and the document language with the client preference", async () => {
-  settingsState.language = "zh-CN";
-  startI18n();
-  await whenLocaleReady();
+  await startAppLanguage("zh-CN");
   await using screen = await render(
     <I18nProvider>
       <Probe />
@@ -35,12 +25,10 @@ it("updates translated copy and the document language with the client preference
   );
   await expect.element(screen.getByText("zh-CN:语言")).toBeVisible();
   expect(document.documentElement.lang).toBe("zh");
+  expect(screen.container.textContent).toMatch(/设置 · \S+/u);
 
-  await act(async () => {
-    settingsState.language = "en";
-    settingsState.changed();
-    await whenLocaleReady();
-  });
+  await act(() => switchAppLanguage("en"));
   await expect.element(screen.getByText("en:Language")).toBeVisible();
   expect(document.documentElement.lang).toBe("en");
+  expect(screen.container.textContent).toMatch(/Settings · \S+/u);
 });
