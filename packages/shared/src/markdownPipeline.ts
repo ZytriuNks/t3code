@@ -174,13 +174,9 @@ function needsHtmlParser(node: MarkdownImageHastNode, scope: HtmlScope): boolean
 const TOP_SCOPE: HtmlScope = { anchor: false, paragraph: false, heading: false };
 
 /** rehype-raw reparses the whole tree through an HTML parser, which most trees can skip. */
-function rehypeRawWhenPresent(this: Processor) {
-  const transform = rehypeRaw.call(this) as unknown as (
-    tree: MarkdownImageHastNode,
-    file: unknown,
-  ) => unknown;
-  return (tree: MarkdownImageHastNode, file: unknown) =>
-    needsHtmlParser(tree, TOP_SCOPE) ? transform(tree, file) : undefined;
+export function rehypeRawWhenPresent(): ReturnType<typeof rehypeRaw> {
+  const transform = rehypeRaw();
+  return (tree, file) => (needsHtmlParser(tree, TOP_SCOPE) ? transform(tree, file) : tree);
 }
 
 export const CHAT_MARKDOWN_REHYPE_PLUGINS: PluggableList = [

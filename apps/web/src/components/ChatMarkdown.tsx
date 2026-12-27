@@ -42,10 +42,10 @@ import {
   remarkAssistantInsights,
   CHAT_MARKDOWN_REMARK_PLUGINS_WITH_BREAKS,
   CHAT_MARKDOWN_REHYPE_PLUGINS as SHARED_MARKDOWN_REHYPE_PLUGINS,
+  rehypeRawWhenPresent,
   CHAT_MARKDOWN_SANITIZE_SCHEMA as SHARED_MARKDOWN_SANITIZE_SCHEMA,
 } from "@t3tools/shared/markdownPipeline";
 
-import rehypeRaw from "rehype-raw";
 import rehypeSanitize from "rehype-sanitize";
 import { chatMarkdownImageSource } from "@t3tools/shared/markdownHast";
 import { useAtomValue } from "@effect/atom-react";
@@ -553,7 +553,7 @@ const CHAT_MARKDOWN_REHYPE_PLUGINS = [
   [rehypeSanitize, CHAT_MARKDOWN_SANITIZE_SCHEMA],
 ] satisfies NonNullable<ReactMarkdownOptions["rehypePlugins"]>;
 const SMOOTH_MARKDOWN_REHYPE_PLUGINS = CHAT_MARKDOWN_REHYPE_PLUGINS.map((plugin) =>
-  plugin === rehypeRaw ? rehypeRawIfPresent : plugin,
+  plugin === rehypeRawWhenPresent ? rehypeRawIfPresent : plugin,
 );
 const LITERAL_MARKDOWN_REHYPE_PLUGINS = [rehypePreserveSmoothSourceMeta];
 
@@ -1903,6 +1903,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
   },
   a: function MarkdownAnchor({ node, href, children, title: _title, ...props }) {
     const m = useMessages();
+    const gt = useGT();
     if (
       node?.properties?.dataFootnoteRef !== undefined ||
       node?.properties?.dataFootnoteBackref !== undefined
@@ -1922,7 +1923,6 @@ const CHAT_MARKDOWN_COMPONENTS = {
         </a>
       );
     }
-    const gt = useGT();
     const {
       canOperateHost,
       canOperatePreview,

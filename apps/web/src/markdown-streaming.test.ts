@@ -313,6 +313,7 @@ describe("streamed Markdown HTML parsing", () => {
     "```html\n<div>literal</div>\n```",
     "![Picture](https://example.com/image.png)\n\n[Link](https://example.com)",
     '<div><p>Raw **literal** text</p><img src="https://example.com/image.png"></div>',
+    "[note[^x]](https://example.com)\n\n[^x]: text",
     "Text <em>inline HTML</em> and <!-- hidden comment --> tail.",
     "<table><tr><td>One<td>Two</table>",
     '<script>alert(1)</script><img src="x" onerror="alert(1)">',

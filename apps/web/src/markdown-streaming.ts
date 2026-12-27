@@ -1,6 +1,6 @@
 import type { Root, RootContent } from "mdast";
 import type { Plugin } from "unified";
-import rehypeRaw from "rehype-raw";
+import { rehypeRawWhenPresent } from "@t3tools/shared/markdownPipeline";
 
 interface TextSourcePart {
   from: number;
@@ -80,27 +80,17 @@ function takeTextParts(node: RootContent) {
   return parts;
 }
 
-/** Ordinary streamed Markdown needs no second pass through the HTML parser. */
-export function rehypeRawIfPresent(): ReturnType<typeof rehypeRaw> {
-  const parseRaw = rehypeRaw();
-  type HtmlTree = Parameters<typeof parseRaw>[0];
-  const containsRaw = (node: HtmlTree | HtmlTree["children"][number]): boolean =>
-    node.type === "raw" || ("children" in node && node.children.some(containsRaw));
+export function rehypeRawIfPresent(): ReturnType<typeof rehypeRawWhenPresent> {
+  const parse = rehypeRawWhenPresent();
   return (tree, file) => {
-    if (!containsRaw(tree)) return tree;
-    // Generated footnotes belong to the document, even while an authored HTML
-    // details/section tag is still open. The HTML parser must not move their
-    // React owner into that temporary container and restart its display queue.
+    // 未闭合的 HTML 容器不能接管生成的脚注，否则 React 会重挂载播放队列。
     const footnotes = tree.children.filter(
       (node) => node.type === "element" && node.properties.dataFootnotes !== undefined,
     );
-    if (footnotes.length > 0)
-      tree.children = tree.children.filter((node) => !footnotes.includes(node));
-    const parsed = parseRaw(tree, file);
-    const footnoteRoot = { ...tree, children: footnotes };
-    parsed.children.push(
-      ...(containsRaw(footnoteRoot) ? parseRaw(footnoteRoot, file).children : footnotes),
-    );
+    if (footnotes.length === 0) return parse(tree, file);
+    tree.children = tree.children.filter((node) => !footnotes.includes(node));
+    const parsed = parse(tree, file);
+    parsed.children.push(...parse({ ...tree, children: footnotes }, file).children);
     return parsed;
   };
 }
