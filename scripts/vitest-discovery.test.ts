@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - uses real Vitest discovery in an isolated fixture without running its tests.
+// oxlint-disable effecttsgo/node-builtin-import -- uses real Vitest discovery in an isolated fixture without running its tests.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -21,6 +21,9 @@ it("routes current server and root tests while excluding nested Claude worktree 
       "vite.config.ts",
       "infra/task-cache/src/remoteCache.ts",
       "scripts/lib/cached-tests.ts",
+      "scripts/lib/cli-test-files.ts",
+      "packages/shared/src/testing/workerLimit.ts",
+      "oxlint-plugin-t3code/legacy-mock-soup-allowlist.json",
     ]) {
       write(file, NodeFS.readFileSync(NodePath.join(root, file), "utf8"));
     }
@@ -28,6 +31,7 @@ it("routes current server and root tests while excluding nested Claude worktree 
     for (const dir of [
       "apps/desktop",
       "apps/mobile",
+      "apps/mobile-nitro",
       "apps/server",
       "apps/web",
       "packages/client-runtime",

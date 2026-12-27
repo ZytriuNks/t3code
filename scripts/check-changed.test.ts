@@ -15,7 +15,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as PlatformError from "effect/PlatformError";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as TestClock from "effect/testing/TestClock";
 
 import {
@@ -306,9 +307,9 @@ function launcherFixture() {
   // Select the Windows launcher without changing the Effect runtime's host platform.
   write(
     "scripts/check-changed.ts",
-    NodeFS.readFileSync(NodePath.join(import.meta.dirname, "check-changed.ts"), "utf8").replace(
-      "vitePlusCommand(args, platform)",
-      'vitePlusCommand(args, "win32")',
+    NodeFS.readFileSync(NodePath.join(import.meta.dirname, "check-changed.ts"), "utf8").replaceAll(
+      "yield* HostProcess.Platform",
+      '"win32"',
     ),
   );
   for (const name of ["effect", "@effect/platform-node", "@t3tools/shared"]) {
@@ -387,6 +388,28 @@ it("invalidates cached checks for same-size tracked binary edits", () => {
   expect(run()).toContain("cache: hit");
   project.write(project.source, "a\0c");
   expect(run()).toContain("cache: updated");
+});
+
+it("keeps every file and propagates batch failures across Windows command-line limits", () => {
+  using project = launcherFixture();
+  const files = Array.from(
+    { length: 360 },
+    (_, index) => `packages/example/space & 目录/${index}-${"a".repeat(72)}.test.ts`,
+  );
+  for (const file of files) project.write(file, "export {};\n");
+  const result = project.run("test", ["--concurrency", "1"]);
+  expect(result.status).toBe(1);
+  const calls = project.calls();
+  for (const step of ["fmt", "test"]) {
+    const batches = calls.filter(({ args }) => args[0] === step);
+    expect(batches.length).toBeGreaterThan(1);
+    for (const { args } of batches) expect(args.join(" ").length).toBeLessThan(32767);
+    expect(
+      batches.flatMap(({ args }) => args.filter((file) => file.endsWith(".test.ts"))).sort(),
+    ).toEqual(files.sort());
+  }
+  expect(result.stdout).toContain("FAIL  test (360 files)");
+  expect(result.stdout).toContain("pass  format");
 });
 
 it("checks changed source paths through the Windows launcher", () => {

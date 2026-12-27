@@ -545,7 +545,34 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
     );
 
-  const command = (name: string, args: ReadonlyArray<string>) => ({ name, run: vp(args) });
+  const command = (
+    name: string,
+    args: ReadonlyArray<string>,
+    paths: ReadonlyArray<string> = [],
+  ) => {
+    // CreateProcess limits the entire command line to 32,767 UTF-16 units. Reserve
+    // space for Node, Vite+, flags and quoting. A batch is still part of one timed step.
+    const batches: string[][] = [[]];
+    let size = 0;
+    for (const file of paths) {
+      const length = file.length + 3;
+      if (platform === "win32" && size > 0 && size + length > 24_000) {
+        batches.push([]);
+        size = 0;
+      }
+      batches.at(-1)!.push(file);
+      size += length;
+    }
+    return {
+      name,
+      run: Effect.forEach(batches, (batch) => vp([...args, ...batch]), { concurrency: 1 }).pipe(
+        Effect.map((results) => ({
+          ok: results.every((result) => result.ok),
+          output: results.map((result) => result.output).join("\n"),
+        })),
+      ),
+    };
+  };
 
   // Format changed files before taking the cache baseline and building the check plan so any
   // concurrent edit during formatting is still checked by every step before caching.
@@ -558,7 +585,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     const initialPresent = yield* collectPresentFiles(files, root);
     if (initialPresent.length > 0) {
       const formatted = yield* runSteps(
-        [command("format", ["fmt", "--no-error-on-unmatched-pattern", ...initialPresent])],
+        [command("format", ["fmt", "--no-error-on-unmatched-pattern"], initialPresent)],
         { concurrency: 1, timeoutSeconds, compact: input.compact },
       );
       if (formatted.every((result) => result.outcome === "pass")) {
@@ -711,21 +738,17 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   const steps: Array<Step<never>> = [
     ...(runPatchCheck ? [{ name: "unused patches", run: checkPatches }] : []),
     ...(preResults.length === 0 && present.length > 0
-      ? [command("format", ["fmt", "--check", "--no-error-on-unmatched-pattern", ...present])]
+      ? [command("format", ["fmt", "--check", "--no-error-on-unmatched-pattern"], present)]
       : []),
     ...(code.length > 0 || affected.length > 0
       ? [
           {
             // Lint rules, type errors and the Effect rules, which only this build of Oxlint has.
-            ...command("check", [
-              "exec",
-              "effect-tsgo",
-              "vp",
+            ...command(
               "check",
-              "--no-fmt",
-              "--no-error-on-unmatched-pattern",
-              ...checkPaths,
-            ]),
+              ["exec", "effect-tsgo", "vp", "check", "--no-fmt", "--no-error-on-unmatched-pattern"],
+              checkPaths,
+            ),
             weight: concurrency,
           },
         ]
@@ -745,25 +768,17 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     ...(vitestTests.length > 0
       ? [
           {
-            ...command(`test (${vitestTests.length} files)`, [
-              "test",
-              "run",
-              "--passWithNoTests",
-              ...vitestTests,
-            ]),
+            ...command(
+              `test (${vitestTests.length} files)`,
+              ["test", "run", "--passWithNoTests"],
+              vitestTests,
+            ),
             serial: true,
           },
         ]
       : []),
     ...(nodeTests.length > 0
-      ? [
-          command(`node --test (${nodeTests.length} files)`, [
-            "exec",
-            "node",
-            "--test",
-            ...nodeTests,
-          ]),
-        ]
+      ? [command(`node --test (${nodeTests.length} files)`, ["exec", "node", "--test"], nodeTests)]
       : []),
     ...(compilerApps.length > 0
       ? [
