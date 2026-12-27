@@ -1,100 +1,195 @@
-import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { RegistryContext } from "@effect/atom-react";
+import { EMPTY_ENVIRONMENT_THREAD_STATE } from "@t3tools/client-runtime/state/threads";
+import { AuthOrchestrationOperateScope, type AuthSessionState } from "@t3tools/contracts/auth";
+import { EnvironmentId, NodeId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { type ModelSelection } from "@t3tools/contracts/modelSelection";
 import { type ProviderOptionDescriptor } from "@t3tools/contracts/model";
-import { type OrchestrationV2ContextTransfer } from "@t3tools/contracts/orchestrationV2";
+import {
+  OrchestrationV2StopWorkflowError,
+  type OrchestrationV2ContextTransfer,
+  type OrchestrationV2ThreadProjection,
+  type OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
-import { useNavigate } from "@tanstack/react-router";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import type { ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
-import { act, render } from "../../../test/render";
+import { act, render as renderScreen, stubGlobal } from "../../../test/render";
+import { makeThreadFixture, makeThreadProjectionFixture } from "../../test-fixtures";
+import { environmentSession } from "../../state/session";
+import { orchestrationEnvironment } from "../../state/orchestration";
+import { providersByEnvironmentIgnoringCheckedAtAtom, serverEnvironment } from "../../state/server";
+import { environmentThreadStateAtom, threadEnvironment } from "../../state/threads";
+import { toastManager } from "../ui/toast";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
 import { SubagentTooltipContent } from "./SubagentTooltipContent";
 import "~/index.css";
 
-const state = vi.hoisted(() => ({
-  projection: null as unknown,
-  navigate: vi.fn(),
-  shells: [] as unknown[],
-  archived: [] as unknown[],
-  projects: [] as unknown[],
-  configs: new Map<string, unknown>(),
-  command: vi.fn(),
-  workflowCommand: vi.fn(),
-  toast: vi.fn(),
-}));
-vi.mock("@tanstack/react-router", { spy: true });
-vi.mock("../../state/entities", () => ({
-  useQuietThreadShell: () => null,
-  useHiddenThreadKeys: () => new Set(),
-  useAnyEnvironmentHiding: () => false,
-  useReopenedRemoteTasks: () => new Set(),
-  useQuietThreadProjection: (ref: { threadId: string } | null) => {
-    const projection = state.projection as { thread: { id: string } } | null;
-    return ref && projection?.thread.id === ref.threadId ? { projection } : null;
-  },
-  useThreadProjection: (ref: { threadId: string } | null) => {
-    const projection = state.projection as { thread: { id: string } } | null;
-    return { projection: ref && projection?.thread.id === ref.threadId ? projection : null };
-  },
-  useThreadRelationshipShells: (ref: { environmentId: string }) =>
-    (state.shells as { environmentId: string; source: unknown }[])
-      .filter((shell) => shell.environmentId === ref.environmentId)
-      .map((shell) => shell.source),
-  useProjects: () => state.projects,
-}));
-vi.mock("../../state/environments", () => ({
-  useEnvironment: () => null,
-  useEnvironmentProviders: () =>
-    new Map(
-      [...state.configs].map(([id, value]) => [id, (value as { providers: unknown[] }).providers]),
+function setup(environment = "test") {
+  const environmentId = EnvironmentId.make(environment);
+  const state = {
+    projection: null as unknown,
+    shells: [] as unknown[],
+    archived: [] as unknown[],
+    projects: [] as unknown[],
+    configs: new Map<string, unknown>(),
+    canOperate: true,
+    command: vi.fn(),
+    workflowCommand: vi.fn(
+      (_target: unknown): Effect.Effect<void, OrchestrationV2StopWorkflowError> => Effect.void,
     ),
-  useEnvironments: () => ({ environments: [] }),
-  usePrimaryEnvironment: () => null,
-  usePrimaryEnvironmentId: () => null,
-}));
-vi.mock("../../lib/archivedThreadsState", () => ({
-  useArchivedThreadSnapshots: () => ({ snapshots: state.archived }),
-}));
-vi.mock("../../state/use-atom-command", () => ({
-  useAtomCommand: (command: { label: string }) =>
-    command.label === "stop-workflow" ? state.workflowCommand : state.command,
-}));
-vi.mock("../../state/threads", () => ({
-  threadEnvironment: {
-    mergeBack: { label: "merge" },
-    stopSession: { label: "detach" },
-    interruptTurn: { label: "interrupt" },
-  },
-}));
-vi.mock("../../state/orchestration", async () => {
-  const { Atom } = await import("effect/reactivity");
-  const granted = Atom.make(true);
-  return {
-    orchestrationEnvironment: {
-      stopWorkflow: { label: "stop-workflow", permissionAtom: () => granted },
-      threadTitles: () => null,
-    },
-    threadTitlesRead: {},
+    navigate: vi.fn(),
+    toast: vi.fn(),
   };
-});
-vi.mock("../ui/toast", () => ({ toastManager: { add: state.toast } }));
-function setup() {
-  vi.mocked(useNavigate).mockReturnValue(state.navigate);
-  state.projection = null;
-  state.shells = [];
-  state.archived = [];
-  state.projects = [];
-  state.configs.clear();
-  state.navigate.mockReset();
+  function registry() {
+    const raw = state.projection as OrchestrationV2ThreadProjection | null;
+    const base = makeThreadProjectionFixture();
+    const projection = raw && {
+      ...base,
+      ...raw,
+      thread: {
+        ...base.thread,
+        ...raw.thread,
+        lineage: { ...base.thread.lineage, ...raw.thread.lineage },
+      },
+    };
+    const sources = state.shells as { environmentId: string; source: OrchestrationV2ThreadShell }[];
+    const shell = (source: OrchestrationV2ThreadShell) => ({
+      ...makeThreadFixture({ environmentId, id: source.id }).source,
+      ...source,
+    });
+    const shells = sources
+      .filter((entry) => entry.environmentId === environmentId)
+      .map((entry) => shell(entry.source));
+    const archived = (
+      state.archived as {
+        environmentId: string;
+        snapshot: { threads: OrchestrationV2ThreadShell[] };
+      }[]
+    ).find((entry) => entry.environmentId === environmentId);
+    const config = state.configs.get(environmentId) as { providers: ServerProvider[] } | undefined;
+    const seed = <A,>(atom: Atom.Atom<A>, value: A) =>
+      Atom.initialValue(atom, value, { skipInitialRun: true });
+    return AtomRegistry.make({
+      initialValues: [
+        ...(projection
+          ? [
+              seed(
+                environmentThreadStateAtom(environmentId, projection.thread.id),
+                AsyncResult.success({
+                  ...EMPTY_ENVIRONMENT_THREAD_STATE,
+                  status: "live" as const,
+                  data: Option.some(projection),
+                }),
+              ),
+            ]
+          : []),
+        seed(threadEnvironment.snapshotAtom(environmentId), {
+          schemaVersion: 1,
+          snapshotSequence: 1,
+          projects: [],
+          threads: shells,
+          archivedThreads: [],
+        }),
+        seed(
+          orchestrationEnvironment.archivedShellSnapshot({ environmentId, input: {} }),
+          AsyncResult.success({
+            schemaVersion: 1,
+            snapshotSequence: 0,
+            projects: [],
+            threads: archived?.snapshot.threads.map(shell) ?? [],
+          }),
+        ),
+        seed(
+          providersByEnvironmentIgnoringCheckedAtAtom,
+          new Map([[environmentId, config?.providers ?? []]]),
+        ),
+        seed(serverEnvironment.settingsValueAtom(environmentId), DEFAULT_SERVER_SETTINGS),
+        seed(
+          environmentSession.sessionStateAtom(environmentId),
+          AsyncResult.success<AuthSessionState>({
+            authenticated: true,
+            scopes: state.canOperate ? [AuthOrchestrationOperateScope] : [],
+            auth: {
+              policy: "remote-reachable",
+              bootstrapMethods: ["one-time-token"],
+              sessionMethods: ["bearer-access-token"],
+              sessionCookieName: "t3_session",
+            },
+          }),
+        ),
+      ],
+    });
+  }
   useRightPanelStore.setState({
     byThreadKey: {},
     threadPanelVisibilityByThreadKey: {},
     userActionRevisionByThreadKey: {},
     closeRevisionByThreadKey: {},
   });
-  state.command.mockReset().mockResolvedValue({ _tag: "Success" });
-  state.workflowCommand.mockReset().mockResolvedValue({ _tag: "Success" });
-  state.toast.mockReset();
+  async function render(ui: ReactNode) {
+    await using stack = new AsyncDisposableStack();
+    stack.use(
+      stubGlobal("desktopBridge", {
+        getLocalEnvironmentEnabled: () => false,
+        getLocalEnvironmentBootstraps: () => [],
+      }),
+    );
+    const unexpectedCommand = (_registry: AtomRegistry.AtomRegistry, target: unknown) => {
+      state.command(target);
+      return Effect.interrupt;
+    };
+    stack.use(vi.spyOn(threadEnvironment.stopSession, "run").mockImplementation(unexpectedCommand));
+    stack.use(vi.spyOn(threadEnvironment.mergeBack, "run").mockImplementation(unexpectedCommand));
+    stack.use(
+      vi.spyOn(threadEnvironment.interruptTurn, "run").mockImplementation((_registry, target) => {
+        state.command(target);
+        return Effect.succeed({ sequence: 1 });
+      }),
+    );
+    stack.use(
+      vi
+        .spyOn(orchestrationEnvironment.stopWorkflow, "run")
+        .mockImplementation((_registry, target) => state.workflowCommand(target)),
+    );
+    stack.use(
+      vi.spyOn(toastManager, "add").mockImplementation((toast) => {
+        state.toast(toast);
+        return "test-toast";
+      }),
+    );
+    let current = registry();
+    stack.defer(() => current.dispose());
+    const wrap = (node: ReactNode) => <RegistryContext value={current}>{node}</RegistryContext>;
+    const screen = stack.use(await renderScreen(wrap(ui)));
+    stack.use(
+      vi.spyOn(screen.router!, "navigate").mockImplementation(async (options) => {
+        state.navigate(options);
+      }),
+    );
+    const owned = stack.move();
+    return {
+      ...screen,
+      async rerender(next: ReactNode) {
+        const previous = current;
+        current = registry();
+        try {
+          await screen.rerender(wrap(next));
+        } finally {
+          previous.dispose();
+        }
+      },
+      [Symbol.asyncDispose]: () => owned.disposeAsync(),
+    };
+  }
+  return { state, render };
 }
 const panel = (
   thread = "parent",
@@ -109,7 +204,7 @@ const panel = (
 );
 
 it("opens child previews while retaining the parent conversation route", async () => {
-  setup();
+  const { state, render } = setup("remote");
   const environmentId = EnvironmentId.make("remote");
   const parent = {
     id: ThreadId.make("parent"),
@@ -169,7 +264,7 @@ it("opens child previews while retaining the parent conversation route", async (
 });
 
 it("opens an archived child and disables a deleted child despite a stale archive snapshot", async () => {
-  setup();
+  const { state, render } = setup("remote");
   const parent = {
     id: "parent",
     title: "Archived parent",
@@ -224,7 +319,7 @@ it("opens an archived child and disables a deleted child despite a stale archive
 });
 
 it("does not turn a fork's inherited subagent history into live child controls", async () => {
-  setup();
+  const { state, render } = setup("remote");
   state.projection = {
     thread: { id: "fork", lineage: { parentThreadId: "source", relationshipToParent: "fork" } },
     runs: [],
@@ -262,7 +357,7 @@ it("does not turn a fork's inherited subagent history into live child controls",
 });
 
 it("waits for workflow stop acknowledgement and reports a rejected stop", async () => {
-  setup();
+  const { state, render } = setup("remote");
   const coordinator = {
     id: "workflow",
     threadId: "parent",
@@ -323,13 +418,8 @@ it("waits for workflow stop acknowledgement and reports a rejected stop", async 
   await using screen = await render(panel("parent", "remote"));
   await screen.getByRole("button", { name: "Expand Checkout review", exact: true }).click();
   const stop = screen.getByRole("button", { name: "Stop workflow Checkout review", exact: true });
-  let acknowledge!: (result: { _tag: string }) => void;
-  state.workflowCommand.mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        acknowledge = resolve;
-      }),
-  );
+  const acknowledgement = Promise.withResolvers<void>();
+  state.workflowCommand.mockReturnValueOnce(Effect.promise(() => acknowledgement.promise));
   await stop.click();
   expect(state.workflowCommand).toHaveBeenCalledExactlyOnceWith({
     environmentId: "remote",
@@ -342,12 +432,20 @@ it("waits for workflow stop acknowledgement and reports a rejected stop", async 
   await expect
     .element(screen.getByRole("heading", { name: "Lineage · 2 running", exact: true }))
     .toBeVisible();
-  await act(() => acknowledge({ _tag: "Success" }));
+  await act(() => acknowledgement.resolve());
   await expect.element(stop).toBeEnabled();
   await expect
     .element(screen.getByRole("heading", { name: "Lineage · 2 running", exact: true }))
     .toBeVisible();
-  state.workflowCommand.mockResolvedValueOnce({ _tag: "Failure" });
+  state.workflowCommand.mockReturnValueOnce(
+    Effect.fail(
+      new OrchestrationV2StopWorkflowError({
+        threadId: ThreadId.make("parent"),
+        subagentId: NodeId.make("workflow"),
+        reason: "stop-failed",
+      }),
+    ),
+  );
   await stop.click();
   await vi.waitFor(() =>
     expect(state.toast).toHaveBeenCalledExactlyOnceWith({
@@ -356,6 +454,10 @@ it("waits for workflow stop acknowledgement and reports a rejected stop", async 
     }),
   );
   await expect.element(stop).toBeEnabled();
+  state.canOperate = false;
+  await screen.rerender(panel("parent", "remote"));
+  await expect.element(stop).not.toBeInTheDocument();
+  expect(state.workflowCommand).toHaveBeenCalledTimes(2);
   expect(state.command).not.toHaveBeenCalled();
   expect(state.navigate).not.toHaveBeenCalled();
 });
@@ -368,7 +470,7 @@ it.each([
   ["codex", "provider_native", "running"],
   ["claudeAgent", "app_owned", "running"],
 ])("does not offer workflow stop for %s %s %s", async (driver, origin, status) => {
-  setup();
+  const { state, render } = setup("remote");
   state.projection = {
     thread: { id: "parent", lineage: { relationshipToParent: null } },
     runs: [],
@@ -416,7 +518,7 @@ it.each([
 });
 
 it("opens every workflow member in the correct environment and keeps manual phase expansion", async () => {
-  setup();
+  const { state, render } = setup("remote");
   state.configs.set("remote", {
     providers: [
       {
@@ -558,7 +660,7 @@ it("opens every workflow member in the correct environment and keeps manual phas
 });
 
 it("groups and counts workflows by the workflow status rather than coordinator activity", async () => {
-  setup();
+  const { state, render } = setup();
   const coordinator = {
     id: "workflow",
     threadId: "parent",
@@ -659,7 +761,7 @@ it.each([
 ])(
   "offers individual Stop for supported $origin $driver subagents with run $runId",
   async ({ driver, origin, runId, canStop }) => {
-    setup();
+    const { state, render } = setup();
     const parent = {
       id: "parent",
       lineage: { relationshipToParent: null },
@@ -731,7 +833,7 @@ it.each([
 );
 
 it("refreshes settled child details and pages previous agents without losing the failure count", async () => {
-  setup();
+  const { state, render } = setup();
   const agent = {
     id: "agent-1",
     threadId: "parent",
@@ -832,12 +934,20 @@ it("refreshes settled child details and pages previous agents without losing the
   );
   expect(text()).toContain("1 failed");
   expect(text()).not.toContain("Old agent 7");
+  expect(text()).toContain("Checker");
+  expect(text()).toContain("Show 3 more");
+  state.shells = [];
+  await screen.rerender(panel);
+  expect(text()).not.toContain("Checker");
+  expect(text()).toContain("1 failed");
+  expect(text()).not.toContain("Old agent 7");
+  expect(text()).toContain("Show 2 more");
   await screen.getByRole("button", { name: "Show 2 more", exact: true }).click();
   expect(text()).toContain("Old agent 7");
 });
 
 it("shows model, effort, speed and workspace details without inventing missing native metadata", async () => {
-  setup();
+  const { state, render } = setup();
   const parent = {
     id: "parent",
     projectId: "main",
@@ -1287,7 +1397,7 @@ it("shows model, effort, speed and workspace details without inventing missing n
 });
 
 it("shows the parent's own status as parent and child activity change", async () => {
-  setup();
+  const { state, render } = setup();
   const environmentId = EnvironmentId.make("test");
   const parent = {
     id: "parent",
@@ -1341,7 +1451,7 @@ it("shows the parent's own status as parent and child activity change", async ()
 it.each(["source", "target"])(
   "shows transfer lifecycle states when viewing the %s thread",
   async (currentThreadId) => {
-    setup();
+    const { state, render } = setup();
     const environmentId = EnvironmentId.make("test");
     const threads = ["source", "target"].map((id) => ({
       id,

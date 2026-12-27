@@ -88,7 +88,10 @@ vi.mock(import("../../state/environments"), () => ({
     id !== null && id === state.connectedEnvironment
       ? { label: "Linked machine", connection: { phase: "connected" } }
       : null) as never,
-  useEnvironmentProviders: () => state.providers,
+  useEnvironmentConnected: (id) => id !== null && id === state.connectedEnvironment,
+  useEnvironmentLabel: (id) =>
+    id !== null && id === state.connectedEnvironment ? "Linked machine" : null,
+  useEnvironmentProvidersIgnoringCheckedAt: () => state.providers,
   useEnvironments: (() => ({ environments: [] })) as never,
   usePrimaryEnvironment: (() => null) as never,
   usePrimaryEnvironmentId: (() => null) as never,
