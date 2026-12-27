@@ -78,14 +78,15 @@ const readRefs: CheckoutInput["readRefs"] = (request) =>
           current: head.trim() === `refs/heads/${name}`,
           isDefault: name === "main",
           isRemote: false,
-          worktreePath: path || null,
+          worktreePath: path ? NodePath.normalize(path) : null,
           ...(upstreamRef ? { upstreamRef } : {}),
         };
       })
       .filter((ref) => ref.name.includes(input.query ?? ""));
     const cursor = input.cursor ?? 0;
     return {
-      isAtRepositoryRoot: (await NodeFSP.realpath(input.cwd)) === rootPath.trim(),
+      isAtRepositoryRoot:
+        NodePath.relative(rootPath.trim(), await NodeFSP.realpath(input.cwd)) === "",
       refs: refs.slice(cursor, cursor + REF_PAGE_SIZE),
       isRepo: true,
       hasPrimaryRemote: false,

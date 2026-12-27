@@ -2,12 +2,21 @@
 /// <reference types="node" />
 
 import { assert, it } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { nativeFingerprint } from "./native-fingerprint.ts";
+
+function linkDirectory(target: string, link: string) {
+  if (HostProcess.Platform.defaultValue() === "win32") {
+    NodeFS.symlinkSync(NodePath.resolve(NodePath.dirname(link), target), link, "junction");
+  } else {
+    NodeFS.symlinkSync(target, link, "dir");
+  }
+}
 
 it("changes only for the platform whose native inputs changed", () => {
   const repo = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "nitro-fingerprint-"));
@@ -27,7 +36,7 @@ it("changes only for the platform whose native inputs changed", () => {
     write("apps/mobile-nitro/Modules/Kit/src/Kit.nitro.ts", "one");
     // A module that links a source kept in apps/mobile, as T3Terminal does.
     write("apps/mobile/modules/terminal/Terminal.swift", "one");
-    NodeFS.symlinkSync(
+    linkDirectory(
       "../../../mobile/modules/terminal",
       NodePath.join(repo, "apps/mobile-nitro/Modules/Kit/core"),
     );
@@ -81,11 +90,11 @@ it("ignores git-ignored files inside symlinked directories and follows nested li
     write("apps/mobile/modules/terminal/Terminal.swift", "one");
     write("apps/mobile/modules/shared/Shared.swift", "one");
     NodeFS.mkdirSync(NodePath.join(repo, "apps/mobile-nitro/Modules/Kit"), { recursive: true });
-    NodeFS.symlinkSync(
+    linkDirectory(
       "../../../mobile/modules/terminal",
       NodePath.join(repo, "apps/mobile-nitro/Modules/Kit/core"),
     );
-    NodeFS.symlinkSync("../shared", NodePath.join(repo, "apps/mobile/modules/terminal/nested"));
+    linkDirectory("../shared", NodePath.join(repo, "apps/mobile/modules/terminal/nested"));
     NodeChildProcess.execFileSync("git", ["init", "--quiet"], { cwd: repo });
 
     const [ios, android] = both();
