@@ -1,40 +1,20 @@
 import { createRef, StrictMode, type ReactNode } from "react";
 import { CheckpointRef, EnvironmentId, MessageId, RunId } from "@t3tools/contracts/baseSchemas";
-import type { LegendListRef } from "@legendapp/list/react";
+import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { act, fakeTimers, render as renderScreen, stubGlobal } from "../../test/render";
 import { describe, expect, it, vi } from "vite-plus/test";
-const settledGlyphs = vi.hoisted(() => [] as { id: string; at: number }[]);
-// 共享检查点使用本例的可控时钟，避免模块加载时捕获原生 Date.now。
-vi.mock("../lib/smoothTextPlayback", async (original) => {
-  const actual = await original<typeof import("../lib/smoothTextPlayback")>();
-  return {
-    ...actual,
-    smoothTextPlaybackStore: actual.createSmoothTextPlaybackStore(() => Date.now()),
-  };
-});
-vi.mock("../hooks/useSmoothText", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../hooks/useSmoothText")>();
-  return {
-    ...actual,
-    useSmoothText(...[ref, options]: Parameters<typeof actual.useSmoothText>) {
-      return actual.useSmoothText(ref, {
-        ...options,
-        onSettled: () => {
-          const note = ref.current?.closest("[data-footnotes] li[id]");
-          if (note) settledGlyphs.push({ id: note.id, at: performance.now() });
-          options.onSettled?.();
-        },
-      });
-    },
-  };
-});
-vi.mock("@legendapp/list/react", () => ({
-  LegendList: (props: {
-    data: Array<{ id: string }>;
-    renderItem: (input: { item: { id: string } }) => ReactNode;
-    ListHeaderComponent?: ReactNode;
-    ListFooterComponent?: ReactNode;
-  }) => (
+import ChatMarkdown from "./ChatMarkdown";
+import { MessagesTimeline } from "./chat/MessagesTimeline";
+import { createTimelineSendMotion, TimelineSendMotionContext } from "./chat/timelineSendMotion";
+import { createSmoothTextPlaybackStore, smoothTextPlaybackStore } from "../lib/smoothTextPlayback";
+
+function renderRows(props: {
+  data: Array<{ id: string }>;
+  renderItem: (input: { item: { id: string } }) => ReactNode;
+  ListHeaderComponent?: ReactNode;
+  ListFooterComponent?: ReactNode;
+}) {
+  return (
     <div>
       {props.ListHeaderComponent}
       {props.data.map((item) => (
@@ -42,12 +22,8 @@ vi.mock("@legendapp/list/react", () => ({
       ))}
       {props.ListFooterComponent}
     </div>
-  ),
-}));
-import ChatMarkdown from "./ChatMarkdown";
-import { MessagesTimeline } from "./chat/MessagesTimeline";
-import { createTimelineSendMotion, TimelineSendMotionContext } from "./chat/timelineSendMotion";
-import { smoothTextPlaybackStore } from "../lib/smoothTextPlayback";
+  );
+}
 
 async function setup() {
   await using stack = new AsyncDisposableStack();
@@ -286,13 +262,18 @@ async function setup() {
     else Reflect.deleteProperty(Range.prototype, "getClientRects");
   });
 
+  const list = LegendList as unknown as { type: { render: typeof renderRows } };
+  resources.use(vi.spyOn(list.type, "render").mockImplementation(renderRows));
+  const checkpoints = createSmoothTextPlaybackStore(() => clock);
+  resources.use(vi.spyOn(smoothTextPlaybackStore, "get").mockImplementation(checkpoints.get));
+  resources.use(vi.spyOn(smoothTextPlaybackStore, "set").mockImplementation(checkpoints.set));
+  resources.use(vi.spyOn(smoothTextPlaybackStore, "delete").mockImplementation(checkpoints.delete));
   resources.use(fakeTimers());
   vi.setSystemTime(0);
   resources.use(vi.spyOn(Date, "now").mockImplementation(() => clock));
   clock = 0;
   reducedMotion = false;
   physicalRows = false;
-  settledGlyphs.length = 0;
   frames = new Map();
   let id = 0;
   vi.spyOn(performance, "now").mockImplementation(() => clock);
@@ -478,9 +459,12 @@ describe("source completion versus visible completion in the production timeline
       await renderTimeline("", true, { structure });
       expect(thinking()).not.toBeNull();
       await renderTimeline("A".repeat(300), true, { structure, diff: true });
-      expect(thinking()).not.toBeNull();
+      expect(thinking()).toBeNull();
       expect(page.querySelector('[aria-label="Open diff"]')).toBeNull();
       await step();
+      await renderTimeline("A".repeat(300), true, { structure, diff: true, streaming: false });
+      expect(thinking()).not.toBeNull();
+      expect(page.querySelector('[aria-label="Open diff"]')).toBeNull();
       await renderTimeline("A".repeat(300), false, { structure, diff: true });
       expect(thinking()).toBeNull();
       expect(playbackState().hiddenBody + fading()).toBeGreaterThan(0);
@@ -865,6 +849,9 @@ describe("source completion versus visible completion in the production timeline
         playbackState().hiddenNote > 0;
       for (let i = 0; i < 500 && !playing(); i++) await step();
       expect(playing()).toBe(true);
+      expect(thinking()).toBeNull();
+      await renderTimeline(source, true, { structure, streaming: false });
+      expect(playing()).toBe(true);
       expect(thinking()).not.toBeNull();
       const widget = page.querySelector<HTMLElement>("[data-stream-footnotes]")!;
       const localHost = widget.closest("[data-stream-footnote-local-host]");
@@ -877,6 +864,7 @@ describe("source completion versus visible completion in the production timeline
       expect(playbackState().hiddenNote).toBeGreaterThan(0);
       let sawClose = false;
       let lastGlyphAt: number | null = null;
+      let backrefEnteredAt: number | null = null;
       let navigationReadyAt: number | null = null;
       let closeStartedAt: number | null = null;
       let sawFinalFade = false;
@@ -899,6 +887,14 @@ describe("source completion versus visible completion in the production timeline
             expect(widget.dataset.markdownDetailsOpen).toBe("true");
             expect(playbackState().source).not.toContain("Final suffix.");
           }
+          if (link?.dataset.smoothFootnoteBackref === "enter") {
+            expect(
+              [...CSS.highlights.values()].every((ranges) =>
+                [...ranges].every((range) => !note.contains(range.startContainer)),
+              ),
+            ).toBe(true);
+            backrefEnteredAt ??= fixture.clock;
+          }
           if (
             link &&
             !link.hasAttribute("data-smooth-footnote-backref") &&
@@ -920,8 +916,9 @@ describe("source completion versus visible completion in the production timeline
       expect(closeStartedAt).not.toBeNull();
       expect(navigationReadyAt! - lastGlyphAt!).toBeGreaterThanOrEqual(500);
       // The actual glyph/navigation tail now starts close and source handoff together.
-      const settledAt = settledGlyphs.find((event) => event.id.endsWith("fn-n"))?.at;
-      expect(settledAt).toBeDefined();
+      expect(backrefEnteredAt).not.toBeNull();
+      expect(backrefEnteredAt!).toBeGreaterThan(lastGlyphAt!);
+      expect(navigationReadyAt! - backrefEnteredAt!).toBeGreaterThanOrEqual(200);
       expect(closeStartedAt!).toBeGreaterThanOrEqual(navigationReadyAt!);
       expect(closeStartedAt!).toBeLessThanOrEqual(navigationReadyAt! + 16);
       expect(playbackState().source).toContain("Final suffix.");
