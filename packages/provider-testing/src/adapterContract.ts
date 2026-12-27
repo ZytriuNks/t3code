@@ -1,3 +1,5 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect FileSystem cannot request an NTFS junction for a directory.
+import * as NodeFSP from "node:fs/promises";
 import { assert, describe, it } from "@effect/vitest";
 import { ProviderTurnId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2RuntimeRequest } from "@t3tools/contracts/orchestrationV2";
@@ -7,6 +9,7 @@ import type {
   ProviderUserInputAnswers,
 } from "@t3tools/contracts/providerPolicy";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -158,7 +161,12 @@ const withSymlinkedWorkspace = <A, E, R>(
     const real = path.join(base, "real-workspace");
     const link = path.join(base, "linked-workspace");
     yield* fs.makeDirectory(real, { recursive: true });
-    yield* fs.symlink(real, link);
+    // Adapters can simulate Linux; the temporary directory still belongs to the host filesystem.
+    if (HostProcess.Platform.defaultValue() === "win32") {
+      yield* Effect.promise(() => NodeFSP.symlink(real, link, "junction"));
+    } else {
+      yield* fs.symlink(real, link);
+    }
     return yield* use(link);
   });
 
