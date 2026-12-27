@@ -7,6 +7,7 @@ import { sourceControlClients } from "@t3tools/client-runtime/source-control-cli
 import { cn } from "../../lib/utils";
 import { sourceControlIcon } from "../../sourceControlPresentation";
 
+export const MARKDOWN_RICH_LINK_CLASS_NAME = "whitespace-nowrap [overflow-wrap:anywhere]";
 export const MARKDOWN_LINK_FAVICON_BOX_CLASS_NAME =
   "ms-[0.25em] me-[0.2em] inline-block size-[14px] [vertical-align:-0.125em]";
 
@@ -118,7 +119,7 @@ export function MarkdownExternalLinkContent({
 
   return (
     <>
-      <span data-smooth-atomic="" className="whitespace-nowrap [overflow-wrap:anywhere]">
+      <span data-smooth-atomic="" className={MARKDOWN_RICH_LINK_CLASS_NAME}>
         {host ? (
           <MarkdownLinkFavicon host={host} />
         ) : (

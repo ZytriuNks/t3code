@@ -1,12 +1,8 @@
 import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { act, fakeTimers, render, stubGlobal, type Screen } from "../../test/render";
-const work = vi.hoisted(() => ({ sanitizedText: [] as string[], postElements: [] as number[] }));
-vi.mock("react-markdown", { spy: true });
-vi.mock("rehype-sanitize", { spy: true });
-import Markdown from "react-markdown";
-import sanitize from "rehype-sanitize";
-const { default: ChatMarkdown } = await import("./ChatMarkdown");
+import { observeMarkdownWork } from "../../test/markdownWork";
+import ChatMarkdown from "./ChatMarkdown";
 
 function snapshot(screen: Screen) {
   type Snapshot =
@@ -37,43 +33,7 @@ function snapshot(screen: Screen) {
   );
 }
 async function setup() {
-  const markdownActual = await vi.importActual<typeof import("react-markdown")>("react-markdown");
-  const sanitizeActual = await vi.importActual<typeof import("rehype-sanitize")>("rehype-sanitize");
   const stack = new AsyncDisposableStack();
-  vi.mocked(Markdown).mockImplementation((options) => {
-    return markdownActual.default({
-      ...options,
-      rehypePlugins: [
-        ...(options.rehypePlugins ?? []),
-        () => (tree: { type: string; children?: (typeof tree)[] }) => {
-          let elements = 0;
-          const visit = (node: typeof tree) => {
-            if (node.type === "element") elements++;
-            node.children?.forEach(visit);
-          };
-          visit(tree);
-          work.postElements.push(elements);
-        },
-      ],
-    });
-  });
-  vi.mocked(sanitize).mockImplementation((...args) => {
-    const sanitize = sanitizeActual.default(...args);
-    return (...input: Parameters<typeof sanitize>) => {
-      const visit = (node: { type: string; value?: string; children?: (typeof node)[] }) => {
-        if (node.value) work.sanitizedText.push(node.value);
-        node.children?.forEach(visit);
-      };
-      visit(input[0]);
-      return sanitize(...input);
-    };
-  });
-  stack.defer(() => {
-    vi.mocked(Markdown).mockRestore();
-    vi.mocked(sanitize).mockRestore();
-  });
-  work.sanitizedText.length = 0;
-  work.postElements.length = 0;
   stack.use(fakeTimers());
   // 本套件验证解析复用；字形播放另由有合成几何的测试验证。
   stack.use(stubGlobal("Highlight", undefined));
@@ -110,6 +70,7 @@ describe("Markdown history conversion retention", () => {
     async (count) => {
       await using fixture = await setup();
       const { mount } = fixture;
+      using work = observeMarkdownWork();
       const history =
         Array.from({ length: count }, (_, i) => `history-marker-${i}: **settled** text.`).join(
           "\n\n",
@@ -148,6 +109,7 @@ describe("Markdown history conversion retention", () => {
     async (suffix) => {
       await using fixture = await setup();
       const { mount } = fixture;
+      using work = observeMarkdownWork();
       const history =
         Array.from({ length: 80 }, (_, index) => `history-marker-${index}: **settled** text.`).join(
           "\n\n",
@@ -180,6 +142,7 @@ describe("Markdown history conversion retention", () => {
     async (_kind, block, tag) => {
       await using fixture = await setup();
       const { mount } = fixture;
+      using work = observeMarkdownWork();
       const prefix = block + "\n# Boundary\n\n";
       const renderer = await mount(prefix + "Tail");
       const original = renderer.container.querySelectorAll(tag)[0];
@@ -245,6 +208,7 @@ describe("Markdown history conversion retention", () => {
   it("retains independent history containing autolinks and literal fenced HTML", async () => {
     await using fixture = await setup();
     const { mount } = fixture;
+    using work = observeMarkdownWork();
     const history =
       "history-marker-body **stable**.\n\n<https://example.com>.\n\n```html\n<aside>history-marker-code</aside>\n```\n\n";
     const renderer = await mount(history + "Tail");
@@ -339,6 +303,7 @@ describe("Markdown history conversion retention", () => {
   ])("resumes conversion reuse after a %s", async (_label, initial, first, second, final) => {
     await using fixture = await setup();
     const { mount } = fixture;
+    using work = observeMarkdownWork();
     const prefix = "history-marker-original **body**.\n\n";
     const renderer = await mount(prefix + initial);
     await update(renderer, prefix + first);
@@ -379,6 +344,7 @@ describe("Markdown history conversion retention", () => {
   it("does not reconvert independent history before later raw HTML", async () => {
     await using fixture = await setup();
     const { mount } = fixture;
+    using work = observeMarkdownWork();
     const prefix = "history-marker-safe **body**.\n\n";
     const renderer = await mount(prefix + "Tail");
     await update(renderer, prefix + "Tail grows");
@@ -398,6 +364,7 @@ describe("Markdown history conversion retention", () => {
     async (html) => {
       await using fixture = await setup();
       const { mount } = fixture;
+      using work = observeMarkdownWork();
       const prefix = html + "\n\n" + "history-marker **stable**.\n\n".repeat(100);
       const renderer = await mount(prefix + "Tail");
       work.sanitizedText.length = 0;
@@ -413,6 +380,7 @@ describe("Markdown history conversion retention", () => {
     async (html) => {
       await using fixture = await setup();
       const { mount } = fixture;
+      using work = observeMarkdownWork();
       const prefix =
         html +
         "\n\n" +

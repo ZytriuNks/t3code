@@ -1,35 +1,22 @@
 import { getSharedHighlighter } from "@pierre/diffs";
 import { act, render as renderScreen, stubGlobal } from "../../test/render";
 import { describe, expect, it, vi } from "vite-plus/test";
-import type { CodeHighlightResult } from "../lib/asyncCodeHighlighting";
+import {
+  getCodeHighlightCoordinator,
+  type CodeHighlightResult,
+} from "../lib/asyncCodeHighlighting";
 import { highlightCodeToHast } from "../lib/incrementalHighlighting";
 import { PREFERRED_HIGHLIGHTER } from "../lib/syntaxHighlighting";
-const workerState = vi.hoisted(() => ({
-  callback: null as ((result: CodeHighlightResult) => void) | null,
-  code: "",
-  closed: false,
-}));
-vi.mock("../lib/asyncCodeHighlighting", () => ({
-  getCodeHighlightCoordinator: () => ({
-    open: (_language: string, _theme: string, callback: (result: CodeHighlightResult) => void) => {
-      workerState.callback = callback;
-      workerState.closed = false;
-      return {
-        update: (code: string) => {
-          workerState.code = code;
-        },
-        close: () => {
-          workerState.closed = true;
-        },
-      };
-    },
-  }),
-}));
 import ChatMarkdown from "./ChatMarkdown";
 
 async function setup() {
   await using stack = new AsyncDisposableStack();
   const resources = stack.use(new DisposableStack());
+  const workerState = {
+    callback: null as ((result: CodeHighlightResult) => void) | null,
+    code: "",
+    closed: false,
+  };
   let page: HTMLDivElement;
   async function mount(suffix: string) {
     const source = `Before code.\n\n\`\`\`javascript\nconst selectedValue${suffix} = 42;\n\`\`\`\n\nAfter code.`;
@@ -68,10 +55,23 @@ async function setup() {
     vi.restoreAllMocks();
   });
 
-  resources.use(stubGlobal("Worker", function MockWorker() {}));
-  workerState.callback = null;
-  workerState.code = "";
-  workerState.closed = false;
+  resources.use(stubGlobal("Worker", class extends EventTarget {}));
+  resources.use(
+    vi
+      .spyOn(getCodeHighlightCoordinator(), "open")
+      .mockImplementation((_language, _theme, callback) => {
+        workerState.callback = callback;
+        workerState.closed = false;
+        return {
+          update(code) {
+            workerState.code = code;
+          },
+          close() {
+            workerState.closed = true;
+          },
+        };
+      }),
+  );
   page = document.createElement("div");
   document.body.append(page);
 
@@ -88,15 +88,21 @@ async function setup() {
       },
     ),
   );
-  // 夹具自行推进播放时钟；这里验证独立内容生命周期，不需要路由调度。
-  const screen = stack.use(await renderScreen(null, { container: page, router: false }));
+  const screen = stack.use(await renderScreen(null, { container: page }));
   const owned = stack.move();
-  return { page, mount, deliver, screen, [Symbol.asyncDispose]: () => owned.disposeAsync() };
+  return {
+    workerState,
+    page,
+    mount,
+    deliver,
+    screen,
+    [Symbol.asyncDispose]: () => owned.disposeAsync(),
+  };
 }
 describe("worker code selection", () => {
   it("keeps root text nodes, block keys and selected code as history runs grow and split", async () => {
     await using fixture = await setup();
-    const { page, deliver, screen } = fixture;
+    const { page, deliver, screen, workerState } = fixture;
     const history =
       "# History\n\n" +
       Array.from({ length: 34 }, (_, index) => `Paragraph ${index}.`).join("\n\n") +
@@ -149,7 +155,7 @@ describe("worker code selection", () => {
 
   it("keeps a selected native code text node and its Range until selection leaves", async () => {
     await using fixture = await setup();
-    const { page, mount, deliver } = fixture;
+    const { page, mount, deliver, workerState } = fixture;
     const code = await mount("Range");
     const selectedNode = code.firstChild as Text;
     const range = document.createRange();
@@ -174,7 +180,7 @@ describe("worker code selection", () => {
 
   it("protects a selection spanning prose and code, including an error fallback", async () => {
     await using fixture = await setup();
-    const { page, mount, deliver } = fixture;
+    const { page, mount, deliver, workerState } = fixture;
     const code = await mount("Across");
     const prose = page.querySelector(".chat-markdown p")?.firstChild;
     const codeText = code.firstChild as Text;
@@ -201,7 +207,7 @@ describe("worker code selection", () => {
 
   it("keeps only the latest delayed result and copies the original code", async () => {
     await using fixture = await setup();
-    const { page, mount, deliver } = fixture;
+    const { page, mount, deliver, workerState } = fixture;
     const code = await mount("Copy");
     const selectedNode = code.firstChild as Text;
     const range = document.createRange();
@@ -219,7 +225,8 @@ describe("worker code selection", () => {
     const copyButton = page.querySelector<HTMLButtonElement>('button[aria-label="Copy code"]');
     expect(copyButton).not.toBeNull();
     await act(async () => copyButton!.click());
-    expect(writeText).toHaveBeenCalledWith(workerState.code);
+    expect(workerState.code).toBe("const selectedValueCopy = 42;\n");
+    expect(writeText).toHaveBeenCalledExactlyOnceWith("const selectedValueCopy = 42;");
 
     selection.removeAllRanges();
     await act(async () => document.dispatchEvent(new Event("selectionchange")));
@@ -229,7 +236,7 @@ describe("worker code selection", () => {
 
   it("ignores a delayed result after the fence language changes", async () => {
     await using fixture = await setup();
-    const { page, mount, deliver, screen } = fixture;
+    const { page, mount, deliver, screen, workerState } = fixture;
     const code = await mount("OldLanguage");
     const oldCallback = workerState.callback!;
     const oldCode = workerState.code;

@@ -18,20 +18,23 @@ const sequence = "sequenceDiagram\nAlice->>Bob: 请求\nBob-->>Alice: 返回结�
 const cases = (["character", "token", "auto"] as const).flatMap((mode) =>
   (["adaptive", "parallel"] as const).flatMap((lineMode) =>
     (["default", "restructured"] as const).flatMap((conversationStructure) =>
-      (["batch", "chunks"] as const).map((delivery) => ({
-        mode,
-        lineMode,
-        conversationStructure,
-        delivery,
-      })),
+      (["batch", "chunks"] as const).flatMap((delivery) =>
+        [true, false].map((streaming) => ({
+          mode,
+          lineMode,
+          conversationStructure,
+          delivery,
+          streaming,
+        })),
+      ),
     ),
   ),
 );
 
 describe("streaming Mermaid with native browser geometry", () => {
   it.each(cases)(
-    "reveals the next diagram and text without EOF or visibility recovery in $mode/$lineMode/$conversationStructure/$delivery",
-    async ({ mode, lineMode, conversationStructure, delivery }) => {
+    "reveals the next diagram and text before run completion in $mode/$lineMode/$conversationStructure/$delivery (streaming=$streaming)",
+    async ({ mode, lineMode, conversationStructure, delivery, streaming }) => {
       const container = document.createElement("main");
       container.style.cssText = "display:flex;flex-direction:column;width:736px;height:640px";
       // Load the real renderers before taking control of the playback clock.
@@ -65,14 +68,16 @@ describe("streaming Mermaid with native browser geometry", () => {
       };
       const props = buildProps();
       const runId = RunId.make("mermaid-streaming-run");
-      const view = (text: string) => {
+      const view = (text: string, messageStreaming = true) => {
         const entry = buildAssistantTimelineEntry(text);
         return (
           <MessagesTimeline
             {...props}
             textPlayback={null}
             isWorking
-            timelineEntries={[{ ...entry, message: { ...entry.message, runId, streaming: true } }]}
+            timelineEntries={[
+              { ...entry, message: { ...entry.message, runId, streaming: messageStreaming } },
+            ]}
             latestRun={{
               runId,
               status: "running",
@@ -104,11 +109,11 @@ describe("streaming Mermaid with native browser geometry", () => {
           await step();
         }
       }
-      // A queued provider batch must progress while Thinking remains mounted.
-      await screen.rerender(view(`${prefix}${suffix}`));
+      // 正文流式期间隐藏 Thinking；正文结束、任务仍在进行时它会重新出现。
+      await screen.rerender(view(`${prefix}${suffix}`, streaming));
       for (let index = 0; index < 200; index++) await step();
       expect(container.querySelectorAll('[data-timeline-status-height$=":thinking"]')).toHaveLength(
-        1,
+        streaming ? 0 : 1,
       );
       expect(container.querySelectorAll("[data-markdown-mermaid] svg")).toHaveLength(2);
       const tail = [...container.querySelectorAll("p")].find((p) => p.textContent === "Done.")!;

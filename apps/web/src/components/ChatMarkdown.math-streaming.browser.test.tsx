@@ -2,17 +2,7 @@ import { act, fakeTimers, render, stubGlobal } from "../../test/render";
 import { describe, expect, it, vi } from "vite-plus/test";
 import "../index.css";
 
-vi.mock(import("../hooks/useSettings"), async (original) => {
-  const actual = await original();
-  type Settings = ReturnType<typeof actual.getClientSettings>;
-  return {
-    ...actual,
-    useClientSettings: <T = Settings,>(select?: (settings: Settings) => T): T => {
-      const settings = { ...actual.getClientSettings(), mathRenderingEnabled: true };
-      return select ? select(settings) : (settings as T);
-    },
-  };
-});
+import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
 
 import ChatMarkdown from "./ChatMarkdown";
 
@@ -35,6 +25,10 @@ describe("streaming equations with native browser geometry", () => {
   it.each(cases)(
     "reveals text after $kind math in $mode/$lineMode without EOF or a visibility change",
     async ({ tex, inline, mode, lineMode }) => {
+      const previous = getClientSettings();
+      using settings = new DisposableStack();
+      settings.defer(() => __setClientSettingsForTests(previous));
+      __setClientSettingsForTests({ ...previous, mathRenderingEnabled: true });
       await import("./chat/MathTypeset");
       let now = 0;
       let nextFrame = 0;

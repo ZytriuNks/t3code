@@ -3,74 +3,21 @@ import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { act, fakeTimers, render as renderScreen, stubGlobal } from "../../test/render";
 import { describe, expect, it, vi } from "vite-plus/test";
-const parsing = vi.hoisted(() => ({ texts: [] as string[], projects: [] }));
+import { observeMarkdownWork } from "../../test/markdownWork";
 import ChatMarkdown from "./ChatMarkdown";
 import { useSmoothText } from "../hooks/useSmoothText";
-import { registerSmoothTextLayoutScope } from "../lib/smoothTextLayout";
-import * as smoothTextModule from "../lib/smoothText";
-import * as motionModule from "../lib/smoothLineMotion";
-import * as commitModule from "../lib/smoothTextCommit";
+import {
+  getSmoothTextLayoutScope,
+  registerSmoothTextLayoutScope,
+  type SmoothTextLayoutPublication,
+} from "../lib/smoothTextLayout";
 import { createTimelineLayout } from "./chat/timelineLayout";
-import * as layoutModule from "../lib/smoothTextLayout";
-
-const originals = vi.hoisted(() => ({
-  create: undefined as typeof import("../lib/smoothText").createSmoothTextLines | undefined,
-  progress: undefined as
-    | typeof import("../lib/smoothLineMotion").smoothLineCurveProgress
-    | undefined,
-  measure: undefined as
-    | typeof import("../lib/smoothTextCommit").measureSmoothTextBlocks
-    | undefined,
-  afterCommit: undefined as
-    | typeof import("../lib/smoothTextLayout").afterSmoothTextLayoutCommit
-    | undefined,
-}));
-vi.mock("../lib/smoothText", async (original) => {
-  const actual = await original<typeof import("../lib/smoothText")>();
-  originals.create = actual.createSmoothTextLines;
-  return { ...actual, createSmoothTextLines: vi.fn(actual.createSmoothTextLines) };
-});
-vi.mock("../lib/smoothLineMotion", async (original) => {
-  const actual = await original<typeof import("../lib/smoothLineMotion")>();
-  originals.progress = actual.smoothLineCurveProgress;
-  return { ...actual, smoothLineCurveProgress: vi.fn(actual.smoothLineCurveProgress) };
-});
-vi.mock("../lib/smoothTextCommit", async (original) => {
-  const actual = await original<typeof import("../lib/smoothTextCommit")>();
-  originals.measure = actual.measureSmoothTextBlocks;
-  return { ...actual, measureSmoothTextBlocks: vi.fn(actual.measureSmoothTextBlocks) };
-});
-vi.mock("../lib/smoothTextLayout", async (original) => {
-  const actual = await original<typeof import("../lib/smoothTextLayout")>();
-  originals.afterCommit = actual.afterSmoothTextLayoutCommit;
-  return { ...actual, afterSmoothTextLayoutCommit: vi.fn(actual.afterSmoothTextLayoutCommit) };
-});
-vi.mock("rehype-sanitize", { spy: true });
-import sanitize from "rehype-sanitize";
 async function setup() {
-  const originalSanitize =
-    await vi.importActual<typeof import("rehype-sanitize")>("rehype-sanitize");
   const originalBounds = Object.getOwnPropertyDescriptor(Range.prototype, "getBoundingClientRect")!;
   const originalRects = Object.getOwnPropertyDescriptor(Range.prototype, "getClientRects")!;
   await using stack = new AsyncDisposableStack();
   const resources = stack.use(new DisposableStack());
-  vi.mocked(sanitize).mockImplementation((...args) => {
-    const transform = originalSanitize.default(...args);
-    return (...input: Parameters<typeof transform>) => {
-      type Root = Parameters<typeof transform>[0];
-      const visit = (node: Root | Root["children"][number]) => {
-        if ("value" in node && node.value) parsing.texts.push(node.value);
-        if ("children" in node) node.children.forEach(visit);
-      };
-      visit(input[0]);
-      return transform(...input);
-    };
-  });
-  stack.defer(() => vi.mocked(sanitize).mockRestore());
-  vi.mocked(smoothTextModule.createSmoothTextLines).mockImplementation(originals.create!);
-  vi.mocked(motionModule.smoothLineCurveProgress).mockImplementation(originals.progress!);
-  vi.mocked(commitModule.measureSmoothTextBlocks).mockImplementation(originals.measure!);
-  vi.mocked(layoutModule.afterSmoothTextLayoutCommit).mockImplementation(originals.afterCommit!);
+  const work = resources.use(observeMarkdownWork());
 
   class TestHighlight extends Set<AbstractRange> {}
   let container: HTMLDivElement;
@@ -221,7 +168,6 @@ async function setup() {
   fontExtra = 0;
   measuredChips = [];
   measuredBodies = [];
-  parsing.texts = [];
   presentationWrap = undefined;
   fontEvents = new EventTarget();
   let id = 0;
@@ -303,6 +249,7 @@ async function setup() {
   let screen = stack.use(await renderScreen(null, { container }));
   const owned = stack.move();
   return {
+    parsing: { texts: work.sanitizedText },
     async remount() {
       await screen.unmount();
       screen = owned.use(await renderScreen(null, { container }));
@@ -365,32 +312,9 @@ describe("pre-commit reservation for visible word reflow", () => {
     async (kind) => {
       await using fixture = await setup();
       const { TestHighlight, container, frames, bodyOf, liveBody, screen } = fixture;
-      let received: layoutModule.SmoothTextLayoutPublication | undefined;
+      let received: SmoothTextLayoutPublication | undefined;
       const pending = new Set<object>();
       let sawPending = false;
-      const after = originals.afterCommit!;
-      vi.mocked(layoutModule.afterSmoothTextLayoutCommit).mockImplementation(
-        (element, callback, allow) => {
-          const receipt = {};
-          pending.add(receipt);
-          const cancel = after(
-            element,
-            (publication) => {
-              pending.delete(receipt);
-              if (allow && publication) received = publication;
-              callback(publication);
-            },
-            allow,
-          );
-          if (!cancel) pending.delete(receipt);
-          return cancel
-            ? () => {
-                pending.delete(receipt);
-                cancel();
-              }
-            : null;
-        },
-      );
       const columns = 20;
       const geometry = (body: Element) => {
         let height = 0;
@@ -519,6 +443,27 @@ describe("pre-commit reservation for visible word reflow", () => {
           publications.push({ height: sizes.get("body")!, complete: layout.capture(generation) }),
         synchronous: (write) => write(),
       });
+      const scope = getSmoothTextLayoutScope(main)!;
+      const after = scope.afterCommit.bind(scope);
+      using _observe = vi
+        .spyOn(scope, "afterCommit")
+        .mockImplementation((element, callback, allow) => {
+          const receipt = {};
+          pending.add(receipt);
+          const cancel = after(
+            element,
+            (publication) => {
+              pending.delete(receipt);
+              if (allow && publication) received = publication;
+              callback(publication);
+            },
+            allow,
+          );
+          return () => {
+            pending.delete(receipt);
+            cancel();
+          };
+        });
       const text =
         kind === "quote"
           ? lead +
@@ -661,6 +606,24 @@ describe("pre-commit reservation for visible word reflow", () => {
     const { container, frames, bodyOf, liveBody, frameHeight, screen } = fixture;
     const columns = 40;
     const lineHeight = 22.75;
+    const duration = 200;
+    const visibleOffset = () => {
+      let offset = liveBody().textContent!.length;
+      for (const mask of CSS.highlights.get("t3-smooth-hidden") ?? []) {
+        const hidden = document.createRange();
+        hidden.setStart(mask.startContainer, mask.startOffset);
+        hidden.setEnd(mask.endContainer, mask.endOffset);
+        offset -= hidden.toString().length;
+      }
+      return offset;
+    };
+    const measurements: Array<{
+      at: number;
+      target: number;
+      offset: number;
+      height: number;
+      permitAt?: number;
+    }> = [];
     const shift = (body: Element) => ((body.textContent?.length ?? 0) % columns) * 0.015;
     const rects = (range: Range) => {
       const body = bodyOf(range.startContainer);
@@ -682,7 +645,20 @@ describe("pre-commit reservation for visible word reflow", () => {
     Object.defineProperty(Range.prototype, "getClientRects", {
       configurable: true,
       value(this: Range) {
-        return rects(this) as unknown as DOMRectList;
+        const boxes = rects(this);
+        const staged = bodyOf(this.startContainer);
+        if (boxes.length && staged?.hasAttribute("data-smooth-text-measure")) {
+          const visible = document.createRange();
+          visible.selectNodeContents(staged);
+          visible.setEnd(this.endContainer, this.endOffset);
+          measurements.push({
+            at: fixture.now,
+            target: boxes.at(-1)!.bottom,
+            offset: visible.toString().length,
+            height: frameHeight(),
+          });
+        }
+        return boxes as unknown as DOMRectList;
       },
     });
     Object.defineProperty(Range.prototype, "getBoundingClientRect", {
@@ -707,46 +683,6 @@ describe("pre-commit reservation for visible word reflow", () => {
           ? Math.ceil((body.textContent?.length ?? 0) / columns) * lineHeight + shift(body)
           : 0;
       return new DOMRect(0, 0, 320, height);
-    });
-    const create = originals.create!;
-    let fifo: ReturnType<typeof create>;
-    vi.mocked(smoothTextModule.createSmoothTextLines).mockImplementation((...args) => {
-      fifo = create(...args);
-      return fifo;
-    });
-    const progress = originals.progress!;
-    let lastCurve: { at: number; args: Parameters<typeof progress> } | undefined;
-    vi.mocked(motionModule.smoothLineCurveProgress).mockImplementation((...args) => {
-      lastCurve = { at: fixture.now, args };
-      return progress(...args);
-    });
-    const measurements: Array<{
-      id: number;
-      at: number;
-      height: number;
-      target: number;
-      offset: number;
-      age: number;
-      duration: number;
-      startedAt: number;
-      permitAt?: number;
-      committedAt?: number;
-    }> = [];
-    const measure = originals.measure!;
-    vi.mocked(commitModule.measureSmoothTextBlocks).mockImplementation((...args) => {
-      const result = measure(...args);
-      if (result.some((entry) => entry.bottom > 0))
-        measurements.push({
-          id: measurements.length + 1,
-          at: fixture.now,
-          height: frameHeight(),
-          target: Math.max(...result.map((entry) => entry.bottom)),
-          offset: fifo!.offset,
-          age: lastCurve?.args[0] ?? 0,
-          duration: lastCurve?.args[1] ?? 0,
-          startedAt: lastCurve ? lastCurve.at - lastCurve.args[0] : fixture.now,
-        });
-      return result;
     });
     const receipts: Array<{
       callback: () => void;
@@ -780,13 +716,23 @@ describe("pre-commit reservation for visible word reflow", () => {
     const prose = "Steady words arrive in order and continue across the physical rows. ".repeat(30);
     const samples: Array<{
       at: number;
-      input: number;
-      dom: number;
       offset: number;
-      pending: number;
       height: number;
       released: number;
     }> = [];
+    const motionAge = (entry: (typeof measurements)[number]) => {
+      // 以相邻帧的高度差测量速度，谷值所在区间的中点是下一次开行动画的起点。
+      const speed = (i: number) => samples[i]!.height - samples[i - 1]!.height;
+      const last = samples.findLastIndex(
+        (sample) => sample.at <= entry.at && sample.height === entry.height,
+      );
+      if (last < 3 || speed(last) <= 0 || speed(last) >= speed(last - 1)) return 0;
+      for (let i = last - 1; i > 1 && samples[last]!.at - samples[i]!.at < duration; i--) {
+        if (speed(i) <= speed(i - 1) && speed(i) < speed(i + 1))
+          return samples[last]!.at - (samples[i]!.at + samples[i - 1]!.at) / 2;
+      }
+      return 0;
+    };
     const view = (text: string) => (
       <ChatMarkdown
         cwd="C:/workspace"
@@ -794,7 +740,7 @@ describe("pre-commit reservation for visible word reflow", () => {
         smoothStreaming
         isStreaming
         smoothOutputMode="auto"
-        smoothTextYieldDurationMs={200}
+        smoothTextYieldDurationMs={duration}
         smoothTextFadeDurationMs={200}
         footnotesAutoCollapse
         claimInitialSmoothText={() => true}
@@ -818,11 +764,10 @@ describe("pre-commit reservation for visible word reflow", () => {
         for (const receipt of ready) {
           if (receipt.cancelled) continue;
           if (receipt.candidate) {
-            expect(fifo!.offset).toBe(receipt.trace!.offset);
+            expect(visibleOffset()).toBe(receipt.trace!.offset);
             expect(liveBody().innerHTML).toBe(receipt.html);
           }
           await act(() => receipt.callback());
-          if (receipt.trace) receipt.trace.committedAt = fixture.now;
         }
         const batch = [...frames.values()];
         frames.clear();
@@ -833,10 +778,11 @@ describe("pre-commit reservation for visible word reflow", () => {
         const body = liveBody();
         const visible = document.createRange();
         const nodes = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+        const offset = visibleOffset();
         let start = 0;
         while (nodes.nextNode()) {
           const node = nodes.currentNode as Text;
-          const end = fifo!.visibleEnd(start, start + node.length) - start;
+          const end = Math.max(0, offset - start);
           const paintedEnd = node.data.slice(0, end).trimEnd().length;
           if (paintedEnd) {
             visible.setStart(node, 0);
@@ -845,27 +791,22 @@ describe("pre-commit reservation for visible word reflow", () => {
           }
           start += node.length;
         }
-        const released = fifo!.offset - previous;
+        const released = offset - previous;
+        expect(released).toBeGreaterThanOrEqual(0);
         expect(released).toBeLessThanOrEqual(64);
-        previous = fifo!.offset;
-        samples.push({
-          at: fixture.now,
-          input,
-          dom: body.textContent?.length ?? 0,
-          offset: fifo!.offset,
-          pending: fifo!.pendingGraphemeCount,
-          height: frameHeight(),
-          released,
-        });
+        previous = offset;
+        samples.push({ at: fixture.now, offset, height: frameHeight(), released });
       }
-      const late = measurements.filter(
-        (entry) =>
-          entry.target > entry.height &&
-          entry.age >= entry.duration * 0.6 &&
-          entry.age < entry.duration &&
-          entry.permitAt !== undefined &&
-          entry.permitAt - entry.at < 100,
-      );
+      const late = measurements.filter((entry) => {
+        if (
+          entry.target <= entry.height ||
+          entry.permitAt === undefined ||
+          entry.permitAt - entry.at >= 100
+        )
+          return false;
+        const age = motionAge(entry);
+        return age >= duration * 0.6 && age < duration;
+      });
       expect(late.length).toBeGreaterThanOrEqual(3);
       expect(
         measurements.some(
@@ -1026,6 +967,7 @@ describe("pre-commit reservation for visible word reflow", () => {
       expect(frameHeight()).toBeGreaterThanOrEqual(86.375);
 
       const measuredBeforeFinal = measuredBodies.length;
+      const { parsing } = fixture;
       const parsedBeforeFinal = parsing.texts.length;
       fixture.fontExtra = 32;
       const paintedBeforeFinal = frameHeight();
@@ -1079,7 +1021,7 @@ describe("pre-commit reservation for visible word reflow", () => {
     "keeps the current B permit valid while an EOF transition suspends (%s C)",
     async (action) => {
       await using fixture = await setup();
-      const { container, measuredBodies, step, liveBody, drain, screen } = fixture;
+      const { container, measuredBodies, step, liveBody, drain, screen, parsing } = fixture;
       const permits: Array<{ callback: () => void; cancelled: boolean }> = [];
       const unregister = registerSmoothTextLayoutScope(container, {
         frame(callback) {
@@ -1291,7 +1233,8 @@ describe("pre-commit reservation for visible word reflow", () => {
     await render("H abcdef");
     const body = liveBody();
     const query = vi.spyOn(body, "querySelectorAll");
-    parsing.texts = [];
+    const { parsing } = fixture;
+    parsing.texts.length = 0;
     for (const suffix of ["g", "gh", "ghi"])
       await act(() =>
         screen.rerender(
@@ -1338,7 +1281,8 @@ describe("pre-commit reservation for visible word reflow", () => {
     try {
       await render("H abcdef");
       await render("H abcdefghijklmn");
-      parsing.texts = [];
+      const { parsing } = fixture;
+      parsing.texts.length = 0;
       for (const suffix of [" first", " second", " latest"])
         await render("H abcdefghijklmn" + suffix);
       expect(parsing.texts).toEqual([]);
@@ -1383,9 +1327,10 @@ describe("pre-commit reservation for visible word reflow", () => {
     try {
       await render("H abcdef");
       await render(b);
+      const { parsing } = fixture;
       expect(parsing.texts).toContain(stable);
       await render(c);
-      parsing.texts = [];
+      parsing.texts.length = 0;
       for (let i = 0; i < 80 && commits.length === 0; i++) await step();
       expect(commits.length).toBeGreaterThan(0);
       await act(() => commits.splice(0).forEach((commit) => commit()));
@@ -1464,7 +1409,7 @@ describe("pre-commit reservation for visible word reflow", () => {
     const liveLink = liveBody().querySelector("a")!;
     for (const link of [liveLink, measuredLink]) {
       const atomic = link.querySelector("[data-smooth-atomic]")!;
-      expect(atomic.className).toBe("whitespace-nowrap");
+      expect(atomic.className).toBe("whitespace-nowrap [overflow-wrap:anywhere]");
       expect(atomic.textContent).toBe("reference and label");
       expect(atomic.querySelector("strong")?.textContent).toBe("reference");
       expect(atomic.nextSibling).toBeNull();

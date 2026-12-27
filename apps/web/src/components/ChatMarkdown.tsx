@@ -314,6 +314,7 @@ import {
 } from "./chat/ChatMarkdownMedia";
 import {
   MARKDOWN_LINK_FAVICON_BOX_CLASS_NAME,
+  MARKDOWN_RICH_LINK_CLASS_NAME,
   leadingExternalLinkTextLength,
   MarkdownExternalLinkContent,
 } from "./chat/MarkdownExternalLink";
@@ -3385,7 +3386,7 @@ function inertMarkdownBlock(
       const text = plain ? link.textContent : null;
       const atomic = document.createElement("span");
       atomic.dataset.smoothAtomic = "";
-      atomic.className = "whitespace-nowrap";
+      atomic.className = plain ? "whitespace-nowrap" : MARKDOWN_RICH_LINK_CLASS_NAME;
       const icon = document.createElement("span");
       icon.className = MARKDOWN_LINK_FAVICON_BOX_CLASS_NAME;
       icon.setAttribute("aria-hidden", "true");
@@ -3552,8 +3553,11 @@ function reserveMarkdownCandidate(
   return bottom;
 }
 
-// The refs are optional caches of the last committed pipeline, not UI state.
-// oxlint-disable react/refs
+interface MarkdownCandidate {
+  snapshot: MarkdownSnapshot;
+  request: SmoothTextCandidate;
+}
+
 interface MarkdownSnapshot {
   rendered: ReturnType<typeof renderRetainedMarkdown>;
   source: string;
@@ -3663,10 +3667,12 @@ const MemoizedReactMarkdown = memo(function StableFootnoteMarkdown({
 }) {
   const source = props.children ?? "";
   const resume = bodyPlayback.resume;
-  const inFlight = useRef<{ snapshot: MarkdownSnapshot; request: SmoothTextCandidate } | null>(
-    null,
-  );
-  let pendingCandidate = inFlight.current;
+  const [publication, setPublication] = useState<{
+    committed: MarkdownSnapshot;
+    pending: MarkdownCandidate | null;
+  } | null>(null);
+  const inFlight = useRef<MarkdownCandidate | null>(null);
+  let pendingCandidate = publication?.pending ?? null;
   const pendingResume = pendingCandidate?.snapshot.bodyPlayback.resume;
   if (
     !bodyPlayback.enabled ||
@@ -3706,18 +3712,9 @@ const MemoizedReactMarkdown = memo(function StableFootnoteMarkdown({
   else if (progress.live && !bodyPlayback.coordinate && !progress.manual)
     setProgress({ ...progress, manual: true });
   const coordinated = bodyPlayback.coordinate && progress.live && !progress.manual;
-  const blocks = useRef(new Map<string, MarkdownBlockCacheEntry>());
-  const configuration = useRef(props);
-  const previousHistoryThrough = useRef(historyThrough);
-  const previousMarkBlocks = useRef(bodyPlayback.enabled);
   const rendererState = use(ChatMarkdownRendererContext);
   const skills = use(ChatMarkdownSkillsContext);
   const smoothContext = use(SmoothMarkdownContext);
-  const parsedCandidate = useRef<{
-    inputs: readonly unknown[];
-    blocks: Map<string, MarkdownBlockCacheEntry> | null;
-    rendered: ReturnType<typeof renderRetainedMarkdown>;
-  } | null>(null);
   const parseInputs = [
     source,
     props.remarkPlugins,
@@ -3756,24 +3753,18 @@ const MemoizedReactMarkdown = memo(function StableFootnoteMarkdown({
     // A reserved candidate is immutable until its layout commit. Coalesce
     // later buffered arrivals before running the expensive Markdown pipeline.
     if (currentPendingSnapshot) return currentPendingSnapshot.rendered;
-    if (
-      parsedCandidate.current &&
-      (parsedCandidate.current.blocks === null ||
-        parsedCandidate.current.blocks === blocks.current ||
-        parsedCandidate.current.rendered.retained?.blocks === blocks.current) &&
-      parsedCandidate.current.inputs.every((input, index) => input === parseInputs[index])
-    )
-      return parsedCandidate.current.rendered;
-    const previous = configuration.current;
+    const previous = publication?.committed;
+    if (previous && previous.parseInputs.every((input, index) => input === parseInputs[index]))
+      return previous.rendered;
     const samePipeline =
-      previousMarkBlocks.current === bodyPlayback.enabled &&
-      previousHistoryThrough.current === historyThrough &&
-      previous.remarkPlugins === props.remarkPlugins &&
-      previous.rehypePlugins === props.rehypePlugins &&
-      previous.components === props.components &&
-      previous.urlTransform === props.urlTransform &&
-      previous.skipHtml === props.skipHtml;
-    const rendered = renderRetainedMarkdown(
+      previous?.bodyPlayback.enabled === bodyPlayback.enabled &&
+      previous.historyThrough === historyThrough &&
+      previous.configuration.remarkPlugins === props.remarkPlugins &&
+      previous.configuration.rehypePlugins === props.rehypePlugins &&
+      previous.configuration.components === props.components &&
+      previous.configuration.urlTransform === props.urlTransform &&
+      previous.configuration.skipHtml === props.skipHtml;
+    return renderRetainedMarkdown(
       {
         children: source,
         components: props.components,
@@ -3786,39 +3777,18 @@ const MemoizedReactMarkdown = memo(function StableFootnoteMarkdown({
           ...(props.remarkPlugins ?? []),
         ],
       },
-      samePipeline ? blocks.current : new Map(),
+      samePipeline && previous.rendered.retained ? previous.rendered.retained.blocks : new Map(),
       coordinated ? Math.max(progress.through, historyThrough) : Infinity,
       historyThrough,
       bodyPlayback.enabled,
     );
-    // Only speculative EOF replacement can outlive the publication it was
-    // prepared against. Ordinary playback keeps its existing parse reuse.
-    parsedCandidate.current = {
-      inputs: parseInputs,
-      blocks: pendingSnapshot ? blocks.current : null,
-      rendered,
-    };
-    return rendered;
   })();
   const nextSnapshot = (() =>
     currentPendingSnapshot ??
     ({
       rendered: renderedCandidate,
       source,
-      parseInputs: [
-        source,
-        props.remarkPlugins,
-        props.rehypePlugins,
-        props.components,
-        props.urlTransform,
-        props.skipHtml,
-        inlineBufferPlugin,
-        holdFootnoteAdmission,
-        coordinated,
-        progress.through,
-        historyThrough,
-        bodyPlayback.enabled,
-      ],
+      parseInputs,
       historyThrough,
       configuration: {
         remarkPlugins: props.remarkPlugins,
@@ -3834,7 +3804,7 @@ const MemoizedReactMarkdown = memo(function StableFootnoteMarkdown({
       bodyProps,
       coordinated,
     } satisfies MarkdownSnapshot))();
-  const [committed, setCommitted] = useState(nextSnapshot);
+  const committed = publication?.committed ?? nextSnapshot;
   // 快照按内容提交；渲染时新建的对象本身不能触发下一次状态更新。
   const snapshotChanged = !sameMarkdownSnapshot(committed, nextSnapshot);
   const oldResume = committed.bodyPlayback.resume;
@@ -3844,71 +3814,63 @@ const MemoizedReactMarkdown = memo(function StableFootnoteMarkdown({
     oldResume?.baselineText !== resume?.baselineText ||
     oldResume?.forceShow !== resume?.forceShow ||
     oldResume?.synchronized !== resume?.synchronized;
-  const pendingForCommit = (() => {
-    if (
-      snapshotChanged &&
-      (!bodyPlayback.enabled ||
-        resume?.forceShow === true ||
-        (!committed.bodyPlayback.live && !bodyPlayback.live) ||
-        recovering ||
-        (committed.rendered === nextSnapshot.rendered &&
-          committed.rendererState.cwd === nextSnapshot.rendererState.cwd &&
-          committed.rendererState.imageBaseDir === nextSnapshot.rendererState.imageBaseDir &&
-          committed.rendererState.environmentId === nextSnapshot.rendererState.environmentId &&
-          committed.rendererState.threadRef === nextSnapshot.rendererState.threadRef &&
-          committed.rendererState.projects === nextSnapshot.rendererState.projects &&
-          committed.rendererState.pullRequestsEnabled ===
-            nextSnapshot.rendererState.pullRequestsEnabled &&
-          committed.rendererState.resolvedTheme === nextSnapshot.rendererState.resolvedTheme &&
-          committed.rendererState.linkTargetPreference ===
-            nextSnapshot.rendererState.linkTargetPreference &&
-          committed.rendererState.markdownFileLinkMetaByHref ===
-            nextSnapshot.rendererState.markdownFileLinkMetaByHref &&
-          committed.rendererState.inlineCodeFileLinkMetaByText ===
-            nextSnapshot.rendererState.inlineCodeFileLinkMetaByText &&
-          committed.skills === nextSnapshot.skills) ||
-        !source.startsWith(committed.source))
-    ) {
-      setCommitted(nextSnapshot);
-      return null;
-    } else if (snapshotChanged && !pendingCandidate) {
-      const pending = {
-        snapshot: nextSnapshot,
-        request: {
-          measure(visible: readonly SmoothTextVisibleNode[]) {
-            const root = bodyPlayback.ref.current;
-            return root
-              ? reserveMarkdownCandidate(
-                  root,
-                  committed.rendered,
-                  nextSnapshot.rendered,
-                  nextSnapshot.rendererState,
-                  committed.rendererState,
-                  nextSnapshot.skills,
-                  committed.skills,
-                  visible,
-                )
-              : 0;
-          },
-          commit() {
-            if (inFlight.current === pending) {
-              inFlight.current = null;
-              // C may prepare during B's state update, before B's layout effect.
-              // Its stable blocks already belong to this approved publication.
-              configuration.current = pending.snapshot.configuration;
-              previousHistoryThrough.current = pending.snapshot.historyThrough;
-              previousMarkBlocks.current = pending.snapshot.bodyPlayback.enabled;
-              if (pending.snapshot.rendered.retained)
-                blocks.current = pending.snapshot.rendered.retained.blocks;
-              setCommitted(pending.snapshot);
-            }
-          },
+  if (
+    snapshotChanged &&
+    (!bodyPlayback.enabled ||
+      resume?.forceShow === true ||
+      (!committed.bodyPlayback.live && !bodyPlayback.live) ||
+      recovering ||
+      (committed.rendered === nextSnapshot.rendered &&
+        committed.rendererState.cwd === nextSnapshot.rendererState.cwd &&
+        committed.rendererState.imageBaseDir === nextSnapshot.rendererState.imageBaseDir &&
+        committed.rendererState.environmentId === nextSnapshot.rendererState.environmentId &&
+        committed.rendererState.threadRef === nextSnapshot.rendererState.threadRef &&
+        committed.rendererState.projects === nextSnapshot.rendererState.projects &&
+        committed.rendererState.pullRequestsEnabled ===
+          nextSnapshot.rendererState.pullRequestsEnabled &&
+        committed.rendererState.resolvedTheme === nextSnapshot.rendererState.resolvedTheme &&
+        committed.rendererState.linkTargetPreference ===
+          nextSnapshot.rendererState.linkTargetPreference &&
+        committed.rendererState.markdownFileLinkMetaByHref ===
+          nextSnapshot.rendererState.markdownFileLinkMetaByHref &&
+        committed.rendererState.inlineCodeFileLinkMetaByText ===
+          nextSnapshot.rendererState.inlineCodeFileLinkMetaByText &&
+        committed.skills === nextSnapshot.skills) ||
+      !source.startsWith(committed.source))
+  ) {
+    setPublication({ committed: nextSnapshot, pending: null });
+  } else if (snapshotChanged && !pendingCandidate) {
+    const pending = {
+      snapshot: nextSnapshot,
+      request: {
+        measure(visible: readonly SmoothTextVisibleNode[]) {
+          const root = bodyPlayback.ref.current;
+          return root
+            ? reserveMarkdownCandidate(
+                root,
+                committed.rendered,
+                nextSnapshot.rendered,
+                nextSnapshot.rendererState,
+                committed.rendererState,
+                nextSnapshot.skills,
+                committed.skills,
+                visible,
+              )
+            : 0;
         },
-      };
-      return pending;
-    }
-    return pendingCandidate;
-  })();
+        commit() {
+          if (inFlight.current === pending) {
+            inFlight.current = null;
+            setPublication({ committed: pending.snapshot, pending: null });
+          }
+        },
+      },
+    };
+    setPublication({ committed, pending });
+  } else if (!publication || publication.pending !== pendingCandidate) {
+    setPublication({ committed, pending: pendingCandidate });
+  }
+  const pendingForCommit = publication?.pending ?? null;
   const { markdown, retained, boundary } = committed.rendered;
   const committedSource = committed.source;
   const bodyDone = () => {
@@ -3962,13 +3924,6 @@ const MemoizedReactMarkdown = memo(function StableFootnoteMarkdown({
         takeOver: () => setProgress((previous) => ({ ...previous, manual: true })),
       }
     : null;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the retained-block caches in step with the committed snapshot
-  useLayoutEffect(() => {
-    configuration.current = committed.configuration;
-    previousHistoryThrough.current = committed.historyThrough;
-    previousMarkBlocks.current = committed.bodyPlayback.enabled;
-    if (retained) blocks.current = retained.blocks;
-  });
   const content =
     retained && React.isValidElement<{ children?: ReactNode }>(markdown)
       ? React.cloneElement(markdown, { children: retained.children })
@@ -3997,8 +3952,6 @@ const MemoizedReactMarkdown = memo(function StableFootnoteMarkdown({
     </div>
   );
 });
-// oxlint-enable react/refs
-
 const REMARK_MATH: Pluggable = [remarkMath, { singleDollarTextMath: true }];
 function PreviewableMarkdownFence({
   code,
