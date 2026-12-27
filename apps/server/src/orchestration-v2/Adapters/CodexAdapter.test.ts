@@ -1777,6 +1777,13 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
         const suggestion = yield* harness.awaitEventOf("prompt_suggestion.updated");
         assert.equal(suggestion.runId, turn.runId);
       }
+      if (scenario.rejected) {
+        // The RPC error can arrive after the terminal event has reached the collector.
+        yield* harness.awaitEventOf(
+          "steer.updated",
+          (event) => event.messageId === steerMessageId && event.status !== "pending",
+        );
+      }
       assert.deepEqual(
         harness.eventsOf("steer.updated").map((event) => ({
           messageId: event.messageId,
@@ -7909,6 +7916,10 @@ describe("CodexAdapter native goals", () => {
           .slice(-2)
           .map((r) => r.method),
         ["thread/goal/set", "turn/interrupt"],
+      );
+      yield* harness.awaitEventOf(
+        "provider_thread.updated",
+        (event) => event.providerThread.goal?.status === "active",
       );
       assert.include(providerGoals(harness), "active");
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
