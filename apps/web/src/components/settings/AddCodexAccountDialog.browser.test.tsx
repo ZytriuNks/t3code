@@ -1,8 +1,6 @@
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { type ServerProvider } from "@t3tools/contracts/server";
-import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -10,40 +8,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import "~/index.css";
 import { act, render } from "../../../test/render";
 import { AppAtomRegistryProvider, appAtomRegistry as registry } from "../../rpc/atomRegistry";
-
-const setup = vi.hoisted(() => ({
-  update: vi.fn(async (_input: { instanceId: ProviderInstanceId }) =>
-    AsyncResult.success(DEFAULT_SERVER_SETTINGS),
-  ),
-}));
-
-const providersAtom = vi.hoisted(() => ({ current: null as unknown }));
-
-vi.mock(import("../../state/server"), async (original) => {
-  const actual = await original();
-  return {
-    ...actual,
-    serverEnvironment: {
-      ...actual.serverEnvironment,
-      providersValueAtom: (() => providersAtom.current) as never,
-      updateSettings: setup.update as never,
-    },
-  };
-});
-vi.mock(import("../../state/use-atom-command"), async (original) => ({
-  ...(await original()),
-  useAtomCommand: ((command: unknown) => command) as never,
-}));
-vi.mock(import("../../state/session"), async (original) => ({
-  ...(await original()),
-  useEnvironmentScope: () => true,
-  readEnvironmentScope: () => true,
-}));
-vi.mock(import("../../hooks/useSettings"), async (original) => ({
-  ...(await original()),
-  usePersistEnvironmentProviderInstanceMutation: () => setup.update,
-}));
-
+import { providerSettingsFixture } from "../../../test/providerSettings";
 import { AddCodexAccountDialog } from "./AddCodexAccountDialog";
 
 const environmentId = EnvironmentId.make("local");
@@ -66,10 +31,6 @@ function codexProvider(
     slashCommands: [],
     setup: { canAuthenticate: true, canInstall: false },
   };
-}
-
-function createdInstanceId(): ProviderInstanceId {
-  return setup.update.mock.calls[0]![0].instanceId;
 }
 
 function Owner({
@@ -95,10 +56,10 @@ function Owner({
 
 describe("AddCodexAccountDialog", () => {
   it("plays its close animation before the owner unmounts it once the account connects", async () => {
-    const atom = Atom.make<ReadonlyArray<ServerProvider> | null>([]).pipe(Atom.keepAlive);
-    providersAtom.current = atom;
+    using fixture = providerSettingsFixture(environmentId);
+    const atom = fixture.providers;
     const onClose = vi.fn();
-    const onAccountCreated = vi.fn();
+    const onAccountCreated = vi.fn<(id: ProviderInstanceId) => void>();
     // A long exit transition that the test finishes by hand, so the close is
     // observable mid-animation without waiting on real time.
     const style = document.createElement("style");
@@ -112,8 +73,9 @@ describe("AddCodexAccountDialog", () => {
       </AppAtomRegistryProvider>,
     );
 
-    await userEvent.click(page.getByRole("button", { name: "Continue" }));
-    const instanceId = createdInstanceId();
+    await userEvent.click(page.getByRole("button", { name: "Add provider" }));
+    await vi.waitFor(() => expect(onAccountCreated).toHaveBeenCalledOnce());
+    const instanceId = onAccountCreated.mock.calls[0]![0];
     await act(() => registry.set(atom, [codexProvider(instanceId, { status: "unauthenticated" })]));
     // Telling the owner about the account does not skip the dialog's own sign-in.
     await expect.element(page.getByText("Sign in to ChatGPT")).toBeVisible();
