@@ -882,8 +882,8 @@ export class GhosttyTerminalSurface {
     scrollbar.append(scrollbarThumb);
     const updateAccessibleNames = () => {
       const labels = host.labels();
-      input.setAttribute("aria-label", labels.input);
-      scrollbar.setAttribute("aria-label", labels.scrollback);
+      input.setAttribute("aria-label", options.inputAriaLabel ?? labels.input);
+      scrollbar.setAttribute("aria-label", options.scrollbackAriaLabel ?? labels.scrollback);
     };
     // Keep output available in browse mode without announcing every streaming write.
     const accessibleOutput = document.createElement("pre");

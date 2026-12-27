@@ -186,7 +186,6 @@ describe("GhosttyTerminalSurface visibility", () => {
     const elements: TerminalTestElement[] = [];
     const canvas = new TerminalTestElement();
     const mount = new TerminalTestElement();
-    const stepButtons: TerminalTestElement[] = [];
     const context = {
       canvas,
       beginPath() {},
@@ -208,6 +207,7 @@ describe("GhosttyTerminalSurface visibility", () => {
     };
     const fakeDocument = {
       activeElement: null as TerminalTestElement | null,
+      createElementNS: () => new TerminalTestElement(),
       createElement: (tag: string) => {
         if (tag === "canvas") return canvas;
         const element = new TerminalTestElement();
@@ -268,7 +268,7 @@ describe("GhosttyTerminalSurface visibility", () => {
       snapshot,
       onData,
       step(direction: -1 | 1, type: "click" | "pointerdown") {
-        const button = stepButtons.find(
+        const button = elements.find(
           (element) =>
             element.getAttribute("aria-label") ===
             (direction < 0 ? "Scroll up one line" : "Scroll down one line"),
@@ -1119,7 +1119,8 @@ describe("GhosttyTerminalSurface visibility", () => {
       "aria-valuemax": "28",
       "aria-valuenow": "28",
     });
-    expect(thumb?.style).toMatchObject({ height: "18px", transform: "translateY(78px)" });
+    // 104px viewport minus 8px padding, the 8px lower step button and the 18px thumb.
+    expect(thumb?.style).toMatchObject({ height: "18px", transform: "translateY(70px)" });
   });
 
   it("scrolls a visible scrollbar even when the terminal program tracks the mouse", async () => {
