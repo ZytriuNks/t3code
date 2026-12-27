@@ -3,118 +3,25 @@ import {
   StrictMode,
   createRef,
   useLayoutEffect,
+  useImperativeHandle,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
+  type Ref,
 } from "react";
 import { act, fakeTimers, render as renderScreen, stubGlobal } from "../../test/render";
 import { describe, expect, it, vi } from "vite-plus/test";
-const virtualRows = vi.hoisted(() => {
-  let visible = true;
-  const listeners = new Set<() => void>();
-  return {
-    get visible() {
-      return visible;
-    },
-    set visible(value: boolean) {
-      visible = value;
-      listeners.forEach((listener) => listener());
-    },
-    snapshot: () => visible,
-    subscribe: (listener: () => void) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-  };
-});
-const subagentPanelState = vi.hoisted(() => ({
-  projection: null as OrchestrationV2ThreadProjection | null,
-  yieldDurationMs: 200,
-  footnotesAutoCollapse: false,
-}));
-const shikiDelay = vi.hoisted(() => ({
-  promise: null as ReturnType<
-    typeof import("../lib/syntaxHighlighting").getSyntaxHighlighterPromise
-  > | null,
-}));
-vi.mock("../lib/syntaxHighlighting", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../lib/syntaxHighlighting")>();
-  return {
-    PREFERRED_HIGHLIGHTER: actual.PREFERRED_HIGHLIGHTER,
-    getSyntaxHighlighterPromise: (language: string) =>
-      shikiDelay.promise ?? actual.getSyntaxHighlighterPromise(language),
-  };
-});
-vi.mock("../hooks/useSettings", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../hooks/useSettings")>();
-  const settings = actual.getClientSettings();
-  return {
-    ...actual,
-    useClientSettings: (select?: (value: typeof settings) => unknown) =>
-      select ? select(settings) : settings,
-    useEnvironmentSettings: () => ({
-      ...settings,
-      responseStreamingMode: "smooth",
-      conversationStructure: "restructured",
-      smoothMarkdownPreload: true,
-      smoothTextYieldDurationMs: subagentPanelState.yieldDurationMs,
-      footnotesAutoCollapse: subagentPanelState.footnotesAutoCollapse,
-    }),
-  };
-});
-vi.mock("../state/entities", async (original) => ({
-  ...(await original<typeof import("../state/entities")>()),
-  readThreadShell: () => null,
-  useProjects: () => [],
-  useServerConfigs: () => new Map(),
-  useThreadShell: (ref: ScopedThreadRef | null) =>
-    ref === null ? null : (subagentPanelState.projection?.thread ?? null),
-  useThreadProjection: (ref: ScopedThreadRef | null) =>
-    ref === null || subagentPanelState.projection === null
-      ? null
-      : { projection: subagentPanelState.projection },
-  useThreadVisibleTurnItems: () => subagentPanelState.projection?.visibleTurnItems ?? [],
-  useProject: () => null,
-  useThreadTextPlayback: () => null,
-}));
-vi.mock("../state/threads", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../state/threads")>()),
-  useEnvironmentThread: () => ({ status: "live", error: Option.none() }),
-}));
-vi.mock("../state/environments", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../state/environments")>()),
-  useEnvironments: () => ({ environments: [] }),
-}));
-vi.mock("@legendapp/list/react", () => ({
-  LegendList: ({
-    data,
-    renderItem,
-    keyExtractor,
-    ListFooterComponent,
-    onLoad,
-  }: {
-    data: { id: string }[];
-    renderItem: (input: { item: { id: string } }) => ReactNode;
-    keyExtractor: (item: { id: string }) => string;
-    ListFooterComponent?: ReactNode;
-    onLoad?: () => void;
-  }) => {
-    const visible = useSyncExternalStore(virtualRows.subscribe, virtualRows.snapshot);
-    useLayoutEffect(() => {
-      onLoad?.();
-    }, []);
-    return (
-      <div>
-        {(visible ? data : []).map((item) => (
-          <div key={keyExtractor(item)}>{renderItem({ item })}</div>
-        ))}
-        {ListFooterComponent}
-      </div>
-    );
-  },
-}));
+import { RegistryContext } from "@effect/atom-react";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { EMPTY_ENVIRONMENT_THREAD_STATE } from "@t3tools/client-runtime/state/threads";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { getSyntaxHighlighterPromise } from "../lib/syntaxHighlighting";
+import { serverEnvironment } from "../state/server";
+import { environmentThreadShells, environmentThreadStateAtom } from "../state/threads";
 import ChatMarkdown from "./ChatMarkdown";
 import { MessagesTimeline } from "./chat/MessagesTimeline";
 import { SubagentConversationPanel } from "./SubagentConversationPanel";
@@ -131,14 +38,28 @@ import {
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
 import { type OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
-import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
-import { makeThreadProjectionFixture } from "../test-fixtures";
-import type { LegendListRef } from "@legendapp/list/react";
+import { makeThreadFixture, makeThreadProjectionFixture } from "../test-fixtures";
+import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import type { SmoothScrollHandle } from "../hooks/useSmoothScroll";
 import type { ThreadTextPlaybackState } from "@t3tools/client-runtime/state/threads";
 import { smoothTextPlaybackStore } from "../lib/smoothTextPlayback";
+
+async function delayLanguage(language: string) {
+  const highlighter = await getSyntaxHighlighterPromise("text");
+  const load = highlighter.loadLanguages.bind(highlighter);
+  const gate = Promise.withResolvers<void>();
+  vi.spyOn(highlighter, "loadLanguages").mockImplementation(async (languages) => {
+    if (languages.some((lang) => lang === language)) await gate.promise;
+    return load(languages);
+  });
+  return () =>
+    act(async () => {
+      gate.resolve();
+      await getSyntaxHighlighterPromise(language);
+    });
+}
 
 async function setup() {
   await using stack = new AsyncDisposableStack();
@@ -348,28 +269,6 @@ async function setup() {
   }
   function timelineProps(identity: string) {
     const listRef = createRef<LegendListRef | null>();
-    listRef.current = {
-      getScrollableNode: () => page,
-      setItemSize() {},
-      getState: () => ({
-        contentLength: page.scrollHeight,
-        scrollLength: page.clientHeight,
-        scroll: page.scrollTop,
-        sizes: new Map(),
-        data: [{ id: "resume-dom-row" }],
-        positionAtIndex: () => 0,
-        sizeAtIndex: () => page.scrollHeight,
-        indexByKey: () => 0,
-        elementAtIndex: () => page.querySelector("[data-timeline-row-id=resume-dom-row]"),
-      }),
-      scrollToEnd: async () => {
-        page.scrollTop = page.scrollHeight - page.clientHeight;
-      },
-      scrollToOffset: async ({ offset }: { offset: number }) => {
-        page.scrollTop = offset;
-      },
-      scrollToIndex: async () => {},
-    } as unknown as LegendListRef;
     return {
       isWorking: true,
       listRef,
@@ -538,19 +437,59 @@ async function setup() {
     };
   }
 
-  async function show(next: OrchestrationV2ThreadProjection) {
-    subagentPanelState.projection = next;
-    await act(() =>
-      screen.rerender(
-        <SubagentConversationPanel
-          threadRef={{
-            environmentId: EnvironmentId.make("reasoning-panel-env"),
-            threadId: next.thread.id,
-          }}
-          mode="sidebar"
-        />,
-      ),
+  let panelRegistry: AtomRegistry.AtomRegistry | undefined;
+  function panel(next: OrchestrationV2ThreadProjection, duration?: number) {
+    const environmentId = EnvironmentId.make(
+      duration === undefined ? "reasoning-panel-env" : `yield-panel-${duration}`,
     );
+    const ref = scopeThreadRef(environmentId, next.thread.id);
+    const state = environmentThreadStateAtom(environmentId, next.thread.id);
+    const value = AsyncResult.success({
+      ...EMPTY_ENVIRONMENT_THREAD_STATE,
+      status: "live" as const,
+      data: Option.some(next),
+    });
+    if (panelRegistry === undefined) {
+      const shell = makeThreadFixture({
+        environmentId,
+        id: next.thread.id,
+        lineage: next.thread.lineage,
+      });
+      panelRegistry = resources.adopt(
+        AtomRegistry.make({
+          initialValues: [
+            Atom.initialValue(state, value, { skipInitialRun: true }),
+            Atom.initialValue(environmentThreadShells.threadShellAtom(ref), shell, {
+              skipInitialRun: true,
+            }),
+            Atom.initialValue(
+              serverEnvironment.settingsValueAtom(environmentId),
+              {
+                ...DEFAULT_SERVER_SETTINGS,
+                responseStreamingMode: "smooth",
+                conversationStructure: "restructured",
+                smoothMarkdownPreload: true,
+                smoothTextYieldDurationMs: duration ?? 200,
+                footnotesAutoCollapse: duration !== undefined,
+              },
+              { skipInitialRun: true },
+            ),
+          ],
+        }),
+        (registry) => registry.dispose(),
+      );
+    } else {
+      panelRegistry.ensureNode(state).setInitialValue(value);
+    }
+    return (
+      <RegistryContext value={panelRegistry}>
+        <SubagentConversationPanel threadRef={ref} mode="sidebar" />
+      </RegistryContext>
+    );
+  }
+
+  async function show(next: OrchestrationV2ThreadProjection) {
+    await act(() => screen.rerender(panel(next)));
     for (let i = 0; i < 2; i++)
       await act(() =>
         page
@@ -580,11 +519,76 @@ async function setup() {
     else Reflect.deleteProperty(Range.prototype, "getClientRects");
   });
 
-  subagentPanelState.projection = null;
-  subagentPanelState.yieldDurationMs = 200;
-  subagentPanelState.footnotesAutoCollapse = false;
-  virtualRows.visible = true;
-  shikiDelay.promise = null;
+  // Keep entries committed in MessagesTimeline while controlling when its virtual rows mount.
+  const visible = Atom.make(true).pipe(Atom.keepAlive);
+  const virtual = resources.adopt(AtomRegistry.make(), (registry) => registry.dispose());
+  const subscribe = (listener: () => void) => virtual.subscribe(visible, listener);
+  const snapshot = () => virtual.get(visible);
+  function renderVirtualList(
+    {
+      data,
+      renderItem,
+      keyExtractor,
+      ListFooterComponent,
+      onLoad,
+    }: {
+      data: { id: string }[];
+      renderItem: (input: { item: { id: string } }) => ReactNode;
+      keyExtractor: (item: { id: string }) => string;
+      ListFooterComponent?: ReactNode;
+      onLoad?: () => void;
+    },
+    ref: Ref<LegendListRef>,
+  ) {
+    const mounted = useSyncExternalStore(subscribe, snapshot);
+    const rows = useRef(data);
+    useLayoutEffect(() => {
+      rows.current = data;
+    }, [data]);
+    useImperativeHandle(
+      ref,
+      () =>
+        ({
+          getScrollableNode: () => page,
+          cancelScroll() {},
+          anchorVisibleContent() {},
+          setItemSize() {},
+          getState: () => ({
+            contentLength: page.scrollHeight,
+            scrollLength: page.clientHeight,
+            scroll: page.scrollTop,
+            sizes: new Map(),
+            data: rows.current,
+            listen: () => () => {},
+            positionAtIndex: () => 0,
+            sizeAtIndex: () => page.scrollHeight,
+            indexByKey: () => 0,
+            elementAtIndex: () => page.querySelector("[data-timeline-row-id=resume-dom-row]"),
+          }),
+          scrollToEnd: async () => {
+            page.scrollTop = page.scrollHeight - page.clientHeight;
+          },
+          scrollToOffset: async ({ offset }: { offset: number }) => {
+            page.scrollTop = offset;
+          },
+          scrollToIndex: async () => {},
+        }) as unknown as LegendListRef,
+      [],
+    );
+    const loaded = useStableCallback(() => onLoad?.());
+    useLayoutEffect(() => {
+      loaded();
+    }, [loaded]);
+    return (
+      <div>
+        {mounted && data.map((item) => <div key={keyExtractor(item)}>{renderItem({ item })}</div>)}
+        {ListFooterComponent}
+      </div>
+    );
+  }
+  // LegendList is memo(forwardRef(...)); only the external virtualizer is controlled here.
+  const list = LegendList as unknown as { type: { render: typeof renderVirtualList } };
+  resources.use(vi.spyOn(list.type, "render").mockImplementation(renderVirtualList));
   resources.use(fakeTimers());
   resources.use(
     stubGlobal(
@@ -654,6 +658,7 @@ async function setup() {
     );
   });
   page = document.createElement("div");
+  page.style.cssText = "width: 256px; height: 300px; display: flex; flex-direction: column";
   document.body.append(page);
 
   resources.use(
@@ -676,7 +681,9 @@ async function setup() {
     return screen;
   };
   return {
+    setRowsVisible: (next: boolean) => virtual.set(visible, next),
     projection,
+    panel,
     show,
     reasoningText,
     TestHighlight,
@@ -1017,14 +1024,7 @@ describe("resumed Markdown DOM and live footnote handoff", () => {
 it("retains history through real delayed Shiki token DOM and media size, then smooths live text", async () => {
   await using fixture = await setup();
   const { page, visibleBody, hiddenText, screen } = fixture;
-  const syntax = await vi.importActual<typeof import("../lib/syntaxHighlighting")>(
-    "../lib/syntaxHighlighting",
-  );
-  const highlighter = await syntax.getSyntaxHighlighterPromise("typescript");
-  let finishHighlight!: (value: typeof highlighter) => void;
-  shikiDelay.promise = new Promise((resolve) => {
-    finishHighlight = resolve;
-  });
+  const finishHighlight = await delayLanguage("typescript");
   const source = `Before[^a].\n\n[^a]: Historical note.\n\n\`\`\`typescript\nconst history = 42;\n\`\`\`\n\n![History](${location.origin}/favicon-32x32.png)\n\nAfter history.`;
   const resume = {
     key: "real-shiki-history",
@@ -1049,10 +1049,7 @@ it("retains history through real delayed Shiki token DOM and media size, then sm
   expect(page.querySelector(".chat-markdown-shiki")).toBeNull();
   expect(visibleBody().visible).toContain("After history.");
   expect(hiddenText()).toBe("");
-  await act(async () => {
-    finishHighlight(highlighter);
-    await shikiDelay.promise;
-  });
+  await finishHighlight();
   expect(page.querySelector(".chat-markdown-shiki")?.textContent).toContain("const history = 42;");
   expect(hiddenText()).toBe("");
   const image = page.querySelector("img")!;
@@ -1129,6 +1126,8 @@ describe("navigation destination with recovered Markdown layout", () => {
         false,
       );
       const control = createRef<SmoothScrollHandle | null>();
+      const positioned = vi.fn();
+      const attached = vi.fn(() => () => {});
       function TimelineProbe({
         source,
         metadata,
@@ -1145,6 +1144,8 @@ describe("navigation destination with recovered Markdown layout", () => {
             textPlayback={metadata}
             footnotesAutoCollapse
             smoothScrollRef={control}
+            onInitialLayout={positioned}
+            onViewportAttach={attached}
             liveFollowEnabled={follow}
             onManualNavigation={cancel}
           />
@@ -1153,7 +1154,10 @@ describe("navigation destination with recovered Markdown layout", () => {
       await act(() => screen.rerender(<TimelineProbe source="A" metadata={playback("A")} />));
       // 等初始列表定位完成，再验证已建立的底部跟随或历史阅读位置。
       await advance(8);
-      expect(control.current?.isFollowing() ?? false).toBe(destination !== "reading");
+      expect(attached).toHaveBeenCalledWith(expect.objectContaining({ scrollNode: page }));
+      expect(positioned).toHaveBeenCalledOnce();
+      if (destination === "reading") expect(control.current).toBeNull();
+      else expect(control.current?.isFollowing()).toBe(true);
       const initialRowHeight = page
         .querySelector<HTMLElement>("[data-timeline-row-id=resume-dom-row]")!
         .getBoundingClientRect().height;
@@ -1173,15 +1177,27 @@ describe("navigation destination with recovered Markdown layout", () => {
         await screen.rerender(<TimelineProbe source={history} metadata={playback(history, 2)} />);
         if (destination !== "bottom" && destination !== "reading") {
           page.scrollTop = 211;
-          if (destination === "keyboard")
-            document.dispatchEvent(new KeyboardEvent("keydown", { key: "PageUp", bubbles: true }));
-          else page.dispatchEvent(new Event(destination, { bubbles: true }));
+          const event =
+            destination === "keyboard"
+              ? new KeyboardEvent("keydown", { key: "PageUp", bubbles: true })
+              : destination === "wheel"
+                ? new WheelEvent("wheel", { deltaY: -100, bubbles: true })
+                : destination === "pointerdown"
+                  ? new PointerEvent("pointerdown", {
+                      pointerType: "mouse",
+                      clientX: 254,
+                      bubbles: true,
+                    })
+                  : new TouchEvent("touchmove", { bubbles: true });
+          page.dispatchEvent(event);
         }
       });
       expect(visibleBody().visible).toContain("After history.");
       expect(hiddenText()).toBe("");
       expect(page.querySelector("[data-smooth-footnote-reveal]")).toBeNull();
       await advance(8);
+      expect(nativeHeight).toBeGreaterThan(1600);
+      const beforeImage = nativeHeight;
       expect(page.scrollTop).toBe(
         destination === "bottom" ? nativeHeight - 300 : destination === "reading" ? 300 : 211,
       );
@@ -1192,6 +1208,7 @@ describe("navigation destination with recovered Markdown layout", () => {
         image.dispatchEvent(new Event("load", { bubbles: true }));
       });
       await advance(4);
+      expect(nativeHeight).toBeGreaterThan(beforeImage);
       expect(page.scrollTop).toBe(
         destination === "bottom" ? nativeHeight - 300 : destination === "reading" ? 300 : 211,
       );
@@ -1254,7 +1271,7 @@ describe("round 2 independent boundaries", () => {
       await show(source);
       await advance(500);
       expect(hiddenText()).toBe("");
-      virtualRows.visible = false;
+      fixture.setRowsVisible(false);
       await show(source);
       expect(page.querySelector("[data-smooth-streaming]")).toBeNull();
       const key = JSON.stringify([
@@ -1272,7 +1289,7 @@ describe("round 2 independent boundaries", () => {
         source += "c".repeat(100);
         await show(source);
       }
-      virtualRows.visible = true;
+      fixture.setRowsVisible(true);
       await show(source);
       expect(
         hiddenText(),
@@ -1331,7 +1348,7 @@ describe("round 2 independent boundaries", () => {
         vi.advanceTimersByTime(32);
       });
       expect(hiddenText()).toBe("BCDE");
-      virtualRows.visible = false;
+      fixture.setRowsVisible(false);
       await show("ABCDE");
       const key = JSON.stringify([
         "environment-local",
@@ -1342,7 +1359,7 @@ describe("round 2 independent boundaries", () => {
       ]);
       expect(smoothTextPlaybackStore.get(key)?.visibleText).toBe("A");
       await show("ABCDEF");
-      virtualRows.visible = true;
+      fixture.setRowsVisible(true);
       await show("ABCDEF");
       expect(hiddenText()).toBe("BCDEF");
       await advance(60);
@@ -1496,15 +1513,9 @@ describe("round 2 independent boundaries", () => {
   it("partial historical code remains visible if Shiki resolves after a live source append", async () => {
     await using fixture = await setup();
     const { page, hiddenText, screen } = fixture;
-    const syntax = await vi.importActual<typeof import("../lib/syntaxHighlighting")>(
-      "../lib/syntaxHighlighting",
-    );
-    const highlighter = await syntax.getSyntaxHighlighterPromise("typescript");
-    let finish!: (value: typeof highlighter) => void;
-    shikiDelay.promise = new Promise((resolve) => {
-      finish = resolve;
-    });
-    const history = "```typescript\nconst historicalCode = 42;\n";
+    // Use the alias so this load is independent of the cached typescript promise.
+    const finish = await delayLanguage("ts");
+    const history = "```ts\nconst historicalCode = 42;\n";
     const resume = {
       key: "r2-partial-code",
       baselineText: history,
@@ -1530,10 +1541,8 @@ describe("round 2 independent boundaries", () => {
       fixture.clock += 32;
       vi.advanceTimersByTime(32);
     });
-    await act(async () => {
-      finish(highlighter);
-      await shikiDelay.promise;
-    });
+    expect(page.querySelector(".chat-markdown-shiki")).toBeNull();
+    await finish();
     expect(page.querySelector(".chat-markdown-shiki")?.textContent).toContain("historicalCode");
     expect(hiddenText()).not.toContain("historicalCode");
   });
@@ -1588,7 +1597,7 @@ describe("round 3 first source commits", () => {
                 ?.click(),
             );
       };
-      virtualRows.visible = origin === "collapsed-reasoning";
+      fixture.setRowsVisible(origin === "collapsed-reasoning");
       if (origin === "new-live") await show(null);
       await show("A");
       expect(page.querySelector("[data-smooth-streaming]")).toBeNull();
@@ -1598,7 +1607,7 @@ describe("round 3 first source commits", () => {
         await show(source);
         expect(page.querySelector("[data-smooth-streaming]")).toBeNull();
       }
-      virtualRows.visible = true;
+      fixture.setRowsVisible(true);
       const mountedSource = source + (liveAtMount ? "LIVE" : "");
       await show(mountedSource, true);
       expect(hiddenText()).toBe(liveAtMount ? "LIVE" : "");
@@ -1736,10 +1745,10 @@ describe("committed history version at first appearance", () => {
       };
       const notes =
         format === "footnotes" ? "\n\nBefore[^a].\n\n[^a]: Historical note.\n\nAfter history." : "";
-      virtualRows.visible = false;
+      fixture.setRowsVisible(false);
       await show("A");
       await show("A" + "b".repeat(100) + notes);
-      virtualRows.visible = true;
+      fixture.setRowsVisible(true);
       const rewrittenPrefix = "A" + "b".repeat(50) + "X" + "b".repeat(49);
       const rewritten = rewrittenPrefix + notes;
       await show(rewritten);
@@ -1830,11 +1839,11 @@ describe("committed history version at first appearance", () => {
         );
         return act(() => screen.rerender(strict ? <StrictMode>{timeline}</StrictMode> : timeline));
       };
-      virtualRows.visible = false;
+      fixture.setRowsVisible(false);
       await show("A");
       const received = "A" + "b".repeat(100);
       await show(received);
-      virtualRows.visible = true;
+      fixture.setRowsVisible(true);
       const truncated = "A" + "b".repeat(50);
       await show(truncated);
       expect(hiddenText()).toBe("");
@@ -1932,21 +1941,8 @@ describe("subagent panel reasoning", () => {
       await using fixture = await setup();
       const { projection } = fixture;
       const { page, headingTravel, yieldFootnoteSource, screen } = fixture;
-      subagentPanelState.yieldDurationMs = duration;
-      subagentPanelState.footnotesAutoCollapse = true;
       const next = projection(yieldFootnoteSource, false);
-      subagentPanelState.projection = next;
-      await act(() =>
-        screen.rerender(
-          <SubagentConversationPanel
-            threadRef={{
-              environmentId: EnvironmentId.make(`yield-panel-${duration}`),
-              threadId: next.thread.id,
-            }}
-            mode="sidebar"
-          />,
-        ),
-      );
+      await act(() => screen.rerender(fixture.panel(next, duration)));
       for (let index = 0; index < 2; index++)
         await act(() =>
           [
