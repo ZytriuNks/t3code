@@ -51,7 +51,11 @@ import * as Stream from "effect/Stream";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
-import { idleThreadProjection, liveThreadShell } from "../../McpToolAccess.testkit.ts";
+import {
+  idleThreadProjection,
+  liveThreadShell,
+  liveThreadsLayer,
+} from "../../McpToolAccess.testkit.ts";
 import * as ThreadHandlers from "./handlers.ts";
 import { ThreadToolkit } from "./tools.ts";
 
@@ -78,14 +82,17 @@ it.effect.each(["archive", "unarchive"] as const)(
           issuedAt: 0,
           capabilities: new Set(["orchestration" as const]),
         }),
-        Layer.mock(ThreadManagement.ThreadManagementService)({
-          getThreadShell: () => Effect.succeed(shell),
-          getProjectThreadRecords: () => Effect.succeed(idleThreadProjection(shell)),
-          dispatch: (command) => {
-            commands.push(command);
-            return Effect.succeed({ sequence: 17, storedEvents: [], lifecycle });
-          },
-        }),
+        Layer.effect(
+          ThreadManagement.ThreadManagementService,
+          Effect.map(ThreadManagement.ThreadManagementService, (threads) => ({
+            ...threads,
+            getProjectThreadRecords: () => Effect.succeed(idleThreadProjection(shell)),
+            dispatch: (command) => {
+              commands.push(command);
+              return Effect.succeed({ sequence: 17, storedEvents: [], lifecycle });
+            },
+          })),
+        ).pipe(Layer.provide(liveThreadsLayer)),
       );
       const toolkit = yield* ThreadToolkit.pipe(
         Effect.provide(

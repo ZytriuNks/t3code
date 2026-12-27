@@ -561,18 +561,16 @@ it.effect(
         type: "provider-session.detached" as const,
         payload: { providerSessionId: session.id, detachedAt: now },
       };
+      const finalStop = {
+        ...event,
+        id: EventId.make("cleanup:final-stop"),
+        payload: { ...session, status: "stopped" as const, cwd: "/obsolete" },
+      };
       const release = {
         lifecycleGuard: old,
         lifecyclePurpose: "terminal_cleanup" as const,
         onlyIf: Effect.succeed(true),
-        events: [
-          {
-            ...event,
-            id: EventId.make("cleanup:final-stop"),
-            payload: { ...session, status: "stopped" as const },
-          },
-          detach,
-        ],
+        events: [finalStop, detach],
       };
       // A replacement still has a binding. A late release must not detach it.
       assert.isEmpty(yield* sink.write(release));
@@ -604,6 +602,31 @@ it.effect(
         0,
       );
       assert.equal((yield* outbox.listByCommandId(commandId)).length, 0);
+
+      yield* sink.write({ events: [{ ...detach, id: EventId.make("cleanup:original-detach") }] });
+      assert.isEmpty(yield* sink.write({ ...release, onlyIf: Effect.succeed(false) }));
+      assert.isEmpty(
+        yield* sink.write({ ...release, events: [finalStop, { ...detach, threadId: B }] }),
+      );
+      assert.isEmpty(
+        yield* sink.write({
+          ...release,
+          events: [
+            finalStop,
+            {
+              ...detach,
+              payload: { ...detach.payload, providerSessionId: ProviderSessionId.make("other") },
+            },
+          ],
+        }),
+      );
+      const committed = yield* sink.write(release);
+      assert.deepEqual(
+        committed.map(({ event }) => event.type),
+        ["provider-session.updated", "provider-session.detached"],
+      );
+      assert.nestedPropertyVal(committed[0]!, "event.payload.cwd", "/current");
+      assert.isEmpty((yield* store.getThreadRecords(R, ["providerSessions"])).providerSessions);
     }).pipe(Effect.provide(layerTest)),
 );
 

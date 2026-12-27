@@ -2,9 +2,6 @@ import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
-  CheckpointId,
-  CheckpointRef,
-  CheckpointScopeId,
   CommandId,
   MessageId,
   NodeId,
@@ -16,12 +13,10 @@ import {
   RuntimeRequestId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
-import { GitCommandError } from "@t3tools/contracts/git";
 import { type ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   type OrchestrationV2AppThread,
   type OrchestrationV2DomainEvent,
-  type OrchestrationV2ExecutionNode,
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2Run,
@@ -34,15 +29,10 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
-import * as Stream from "effect/Stream";
-import * as Tracer from "effect/Tracer";
 
-import { toolOutputImages } from "@t3tools/shared/toolOutput";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerConfig from "../config.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -55,8 +45,6 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
-import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 
 // These fixtures originate at revision zero; never derive their source at callback time.
 function fixtureIngestor(delegate: ProviderEventIngestor.ProviderEventIngestorV2["Service"]) {
@@ -88,15 +76,9 @@ const layerGit = GitVcsDriver.layer.pipe(
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 
-const layerEmptyInstances = Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
-  getInstance: () => Effect.undefined,
-});
-const makeLayerTest = <E>(
-  ingestorEventSink: Layer.Layer<EventSink.EventSinkV2, E>,
-  instances = layerEmptyInstances,
-) =>
+const makeLayerTest = <E>(ingestorEventSink: Layer.Layer<EventSink.EventSinkV2, E>) =>
   Layer.mergeAll(
-    instances,
+    ProviderInstanceRegistry.layerEmpty,
     layerTestDatabase,
     layerTestStores,
     layerTestEventSink,
@@ -106,7 +88,7 @@ const makeLayerTest = <E>(
     ProviderEventIngestor.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
-          instances,
+          ProviderInstanceRegistry.layerEmpty,
           layerTestStores,
           ingestorEventSink,
           IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),

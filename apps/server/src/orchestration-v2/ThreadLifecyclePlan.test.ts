@@ -1693,46 +1693,61 @@ it.effect.each([
     count: 1,
   },
 ] as const)("$name", ({ receipt, count }) => {
-  const member = makeProjection();
   const layer = ThreadLifecyclePlan.layer.pipe(
-    Layer.provide(
+    Layer.provideMerge(ThreadOwnership.layer),
+    Layer.provideMerge(
       Layer.mergeAll(
-        Layer.mock(ThreadOwnership.ThreadOwnership)({
-          resolveScope: () =>
-            Effect.succeed({
-              rootThreadId: threadId,
-              members: [
-                {
-                  id: threadId,
-                  projectId: member.thread.projectId,
-                  lineage: member.thread.lineage,
-                  archivedAt: member.thread.archivedAt,
-                  deletedAt: member.thread.deletedAt,
-                },
-              ],
-            }),
-        }),
-        Layer.mock(ProjectionStore.ProjectionStoreV2)({
-          getThreadRecords: () => Effect.succeed(member),
-          getThreadAttachmentIds: () => Effect.succeed([]),
-          getProviderAttachmentSources: () =>
-            Effect.succeed([
-              {
-                providerSessionId: exactRetirementReceipt.providerSessionId,
-                lifecycleRevision: 0,
-                sourceToken: exactRetirementReceipt.retirementSourceToken,
-              },
-            ]),
-        }),
-        Layer.mock(EffectOutbox.EffectOutboxV2)({
-          attachmentRetirements: () => Effect.succeed([receipt]),
-        }),
+        ProjectionStore.layer,
+        EventStore.layer,
+        EffectOutbox.layer,
         IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
-        Layer.merge(SqlitePersistence.layerMemory, NodeCrypto.layerDigest),
       ),
     ),
+    Layer.provideMerge(Layer.merge(SqlitePersistence.layerMemory, NodeCrypto.layerDigest)),
   );
   return Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    yield* store.apply({
+      id: EventId.make("before-retirement"),
+      type: "thread.created",
+      threadId,
+      occurredAt: createdAt,
+      payload: makeProjection().thread,
+    });
+    // Exercise the persisted native binding's provenance, not just the planner predicate.
+    yield* (yield* EventStore.EventStoreV2).append({
+      events: [
+        {
+          id: EventId.make("prior-binding"),
+          type: "provider-thread.updated",
+          threadId,
+          occurredAt: createdAt,
+          lifecycleSource: { lifecycleRevision: 0, sourceToken: "prior-source" },
+          payload: makePiThread({ providerSessionId: ProviderSessionId.make("prior-session") }),
+        },
+      ],
+    });
+    const outbox = yield* EffectOutbox.EffectOutboxV2;
+    yield* outbox.enqueue([
+      {
+        id: receipt.effectId,
+        commandId: CommandId.make(receipt.commandId),
+        threadId: receipt.threadId,
+        request: {
+          type: "provider-session.detach",
+          providerSessionId: receipt.providerSessionId,
+          retirementRevision: receipt.retirementRevision,
+          retirementSourceToken: receipt.retirementSourceToken,
+          lifecycle: {
+            commandId: CommandId.make(receipt.lifecycleCommandId),
+            rootThreadId: ThreadId.make(receipt.lifecycleRootThreadId),
+            revision: 1,
+          },
+        },
+      },
+    ]);
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE orchestration_v2_effect_outbox SET status = ${receipt.status} WHERE effect_id = ${receipt.effectId}`;
     const planner = yield* ThreadLifecyclePlan.ThreadLifecyclePlanner;
     const plan = yield* planner.plan(command);
     const detaches = plan.effects.filter(
