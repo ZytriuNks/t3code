@@ -162,9 +162,9 @@ describe("Spec: Thread Fork, Side Chats & Merge Back", () => {
 
         // Deleting the parent cascades deletion to its side chats, unloads both threads, and refuses new forks.
         Story.when(Thread.delete(parent)),
-        Story.call(Provider.unloadThread, { threadId: parent }),
+        Story.call(Provider.unloadThread, { threadId: parent, awaitRetirement: true }),
         Story.succeed(Provider.unloadThread),
-        Story.call(Provider.unloadThread, { threadId: used }),
+        Story.call(Provider.unloadThread, { threadId: used, awaitRetirement: true }),
         Story.succeed(Provider.unloadThread),
         Story.projection(used, (p) => assert.isNotNull(p.thread.deletedAt)),
         Story.projection(fork, (p) => assert.isNull(p.thread.deletedAt)),
@@ -197,11 +197,11 @@ describe("Spec: Thread Fork, Side Chats & Merge Back", () => {
 
         // Archiving parent interrupts, cancels queued work, detaches sessions, and archives its active side chat.
         Story.when(Thread.archive(parent)),
+        Story.call(Provider.unloadThread, { threadId: parent, awaitRetirement: true }),
+        Story.succeed(Provider.unloadThread),
         Story.call(Provider.interruptTurn, { threadId: side }),
         Story.succeed(Provider.interruptTurn),
-        Story.call(Provider.unloadThread, { threadId: parent }),
-        Story.succeed(Provider.unloadThread),
-        Story.call(Provider.unloadThread, { threadId: side }),
+        Story.call(Provider.unloadThread, { threadId: side, awaitRetirement: true }),
         Story.succeed(Provider.unloadThread),
         Story.projection(side, (p) => {
           assert.isNotNull(p.thread.archivedAt);

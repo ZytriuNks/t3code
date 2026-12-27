@@ -114,6 +114,7 @@ export interface StopSubagentCallView extends CallViewBase {
 export interface UnloadThreadCallView extends CallViewBase {
   readonly providerThreadId: ProviderThreadId;
   readonly archive: boolean | undefined;
+  readonly awaitRetirement: boolean | undefined;
 }
 
 /** Per operation: what the story sees of a call, and what it may answer it with (`never` = nothing). */

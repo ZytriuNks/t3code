@@ -22,14 +22,18 @@ export const make = Effect.fn("KeyedLock.make")(function* <Key>(): Effect.fn.Ret
   KeyedLock<Key>
 > {
   const locks = yield* Effect.sync(() => new Map<Key, LockEntry>());
+  const tracker = yield* Quiescence;
 
   const acquire = (key: Key) =>
     Effect.flatMap(Semaphore.make(1), (candidate) =>
       Effect.sync(() => {
         const existing = locks.get(key);
-        const semaphore = existing?.semaphore ?? candidate;
-        locks.set(key, { semaphore, users: (existing?.users ?? 0) + 1 });
-        return semaphore;
+        const entry = {
+          semaphore: existing?.semaphore ?? candidate,
+          users: (existing?.users ?? 0) + 1,
+        };
+        locks.set(key, entry);
+        return entry;
       }),
     );
 
@@ -48,7 +52,12 @@ export const make = Effect.fn("KeyedLock.make")(function* <Key>(): Effect.fn.Ret
     withLock: (key, effect) =>
       Effect.acquireUseRelease(
         acquire(key),
-        (semaphore) => semaphore.withPermit(effect),
+        // A queued worker cannot advance while its predecessor waits on a provider. Once it
+        // holds the permit its own work must count as busy again, including on interruption.
+        ({ semaphore, users }) =>
+          users === 1
+            ? semaphore.withPermit(effect)
+            : tracker.waiting(semaphore.withPermit(tracker.busy(effect))),
         () => release(key),
       ),
     activeKeys: Effect.sync(() => Array.from(locks.keys())),

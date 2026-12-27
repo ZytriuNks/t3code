@@ -96,7 +96,7 @@ it.effect("lifecycle restored thread rejects new queues until its archive cleanu
 );
 
 it.effect(
-  "lifecycle preserves an existing fork's first historical continuation after source deletion and refuses new forks",
+  "a surviving fork can continue and re-fork visible history, but cannot revive a deleted source",
   () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -219,16 +219,15 @@ it.effect(
         threadId: source,
       });
       const lateTarget = ThreadId.make("task6:late-fork");
-      assert.equal(
-        (yield* orchestrator
-          .dispatch({
-            ...fork,
-            commandId: CommandId.make("task6:fork-after-delete"),
-            targetThreadId: lateTarget,
-          })
-          .pipe(Effect.result))._tag,
-        "Failure",
-      );
+      const sideChat = yield* orchestrator
+        .dispatch({
+          ...fork,
+          sideChat: true,
+          commandId: CommandId.make("task6:side-chat-after-delete"),
+          targetThreadId: lateTarget,
+        })
+        .pipe(Effect.flip);
+      assert.include(String("cause" in sideChat && sideChat.cause), "was deleted");
       assert.isNull(yield* orchestrator.getThreadShell(lateTarget));
       yield* orchestrator.dispatch({
         type: "message.dispatch",
@@ -249,6 +248,44 @@ it.effect(
         "TASK6_SURVIVING_HISTORY",
       );
       assert.isNull(projection.thread.deletedAt);
+
+      const visibleTarget = ThreadId.make("task6:fork-of-visible-run");
+      yield* orchestrator.dispatch({
+        ...fork,
+        commandId: CommandId.make("task6:fork-visible"),
+        targetThreadId: visibleTarget,
+      });
+      assert.deepInclude(
+        (yield* orchestrator.getThreadProjection(visibleTarget)).thread.forkedFrom,
+        {
+          type: "run",
+          threadId: source,
+          runId,
+        },
+      );
+      for (const threadId of [target, visibleTarget]) {
+        yield* orchestrator.dispatch({
+          type: "thread.delete",
+          commandId: CommandId.make(`task6:delete:${threadId}`),
+          threadId,
+        });
+      }
+      // No surviving reader now shows this exact same run.
+      const rejected = yield* orchestrator
+        .dispatch({
+          ...fork,
+          commandId: CommandId.make("task6:fork-after-delete"),
+          targetThreadId: lateTarget,
+        })
+        .pipe(Effect.result);
+      assert.equal(rejected._tag, "Failure");
+      if (rejected._tag === "Failure") {
+        assert.include(
+          String("cause" in rejected.failure && rejected.failure.cause),
+          "was deleted",
+        );
+      }
+      assert.isNull(yield* orchestrator.getThreadShell(lateTarget));
     }).pipe(Effect.provide(layer)),
 );
 const seedParentWithTerminalTask = (input: {

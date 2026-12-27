@@ -184,6 +184,8 @@ export const make = (input: {
         }),
         prefersMessageReferences: input.config.prefersMessageReferences === true,
         supportsRestartSteerReceipts: () => driver === "codex",
+        // The suspended unload completes only when the story acknowledges native closure.
+        supportsConfirmedThreadRetirement: driver === "codex",
         reportsSteerAcceptance: input.config.reportsSteerAcceptance === true,
         ...(input.config.backgroundTasksEndWithProcess === true
           ? { backgroundTasksEndWithProcess: true as const }
@@ -318,9 +320,9 @@ export const make = (input: {
             .pipe(Effect.asVoid),
         stopSubagent: ({ providerThread, nativeTaskId }) =>
           calls.suspend("stopSubagent", { ...threadOf(providerThread), nativeTaskId }),
-        unloadThread: ({ providerThread, archive }) =>
+        unloadThread: ({ providerThread, archive, awaitRetirement }) =>
           calls
-            .suspend("unloadThread", { ...threadOf(providerThread), archive })
+            .suspend("unloadThread", { ...threadOf(providerThread), archive, awaitRetirement })
             .pipe(Effect.asVoid),
         readThreadSnapshot: () => Effect.die("readThreadSnapshot is not stubbed"),
         rollbackThread: (rollback) =>

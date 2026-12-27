@@ -8,6 +8,7 @@ import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
 
 import * as KeyedLock from "./KeyedLock.ts";
+import * as Quiescence from "./Quiescence.ts";
 
 describe("KeyedLock", () => {
   it.effect("runs one holder of a key at a time, waiters in the order they queued", () =>
@@ -43,6 +44,40 @@ describe("KeyedLock", () => {
         "third",
       ]);
     }),
+  );
+
+  it.effect(
+    "settles workers queued behind a parked provider, but tracks the next holder's work",
+    () =>
+      Effect.gen(function* () {
+        const controller = Quiescence.makeController();
+        const { tracker } = controller;
+        const lock = yield* KeyedLock.make<string>().pipe(
+          Effect.provideService(Quiescence.Quiescence, tracker),
+        );
+        const closed = yield* Deferred.make<void>();
+        const entered = yield* Deferred.make<void>();
+        const finished = yield* Deferred.make<void>();
+        const first = yield* tracker
+          .busy(lock.withLock("session", tracker.waiting(Deferred.await(closed))))
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        const next = yield* tracker
+          .busy(
+            lock.withLock(
+              "session",
+              Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(finished))),
+            ),
+          )
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        assert.isFalse(yield* Deferred.isDone(entered));
+        assert.isTrue(controller.isIdle());
+        yield* Deferred.succeed(closed, undefined);
+        yield* Deferred.await(entered);
+        assert.isFalse(controller.isIdle());
+        yield* Deferred.succeed(finished, undefined);
+        yield* Fiber.joinAll([first, next]);
+        assert.deepStrictEqual(controller.snapshot(), { busy: 0, waiting: 0, queued: 0 });
+      }),
   );
 
   it.effect("runs holders of different keys concurrently", () =>

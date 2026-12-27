@@ -567,7 +567,7 @@ function providerThreadRuntimeKey(
     : JSON.stringify([
         nativeThreadRef.driver,
         nativeThreadRef.nativeId,
-        providerThread.nativeStorage ?? null,
+        providerThread.nativeStorage ?? { type: "unresolved", reason: "legacy_missing_locator" },
       ]);
 }
 
@@ -5263,8 +5263,12 @@ export const layerWithOptions = (
                     const threads = [
                       ...new Map(
                         [
+                          // Parent projections also include delegated children, whose own detach
+                          // holds their attachment lock and records their independent receipt.
                           ...projection.providerThreads.filter(
-                            (thread) => thread.providerSessionId === input.providerSessionId,
+                            (thread) =>
+                              thread.providerSessionId === input.providerSessionId &&
+                              (thread.appThreadId ?? input.threadId) === input.threadId,
                           ),
                           ...(observed === undefined ? [] : [observed]),
                         ].map((thread) => [thread.id, thread]),
@@ -5359,6 +5363,9 @@ export const layerWithOptions = (
                         providerSessionId: input.providerSessionId,
                         reason: "retirement_unconfirmed",
                       });
+                    // A loaded thread and its persisted projection can have different T3 ids.
+                    // Interrupt turns under either id before closing their native thread once.
+                    const retirements = new Map<string, OrchestrationV2ProviderThread>();
                     for (const thread of threads) {
                       const turns = new Map(
                         projection.providerTurns
@@ -5397,6 +5404,9 @@ export const layerWithOptions = (
                           providerThread: thread,
                           providerTurnId: turn.id,
                         });
+                      retirements.set(providerThreadRuntimeKey(thread), thread);
+                    }
+                    for (const thread of retirements.values()) {
                       yield* unload({ providerThread: thread, awaitRetirement: true });
                     }
                     if (!currentEntry.supportsMultipleProviderThreads) {
