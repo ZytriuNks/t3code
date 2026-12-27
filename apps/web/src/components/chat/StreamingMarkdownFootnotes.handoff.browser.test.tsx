@@ -1,61 +1,10 @@
 import { act, fakeTimers, render as renderScreen, stubGlobal } from "../../../test/render";
 import { describe, expect, it, vi } from "vite-plus/test";
-vi.mock("../../hooks/useTheme", async (original) => ({
-  ...(await original<typeof import("../../hooks/useTheme")>()),
-  useTheme: () => ({ resolvedTheme: "dark" }),
-  useRenderedAppearance: () => "dark",
-}));
-vi.mock("../../hooks/useSettings", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../hooks/useSettings")>();
-  const settings = actual.getClientSettings();
-  return {
-    ...actual,
-    useClientSettings: (select?: (value: typeof settings) => unknown) =>
-      select ? select(settings) : settings,
-  };
-});
-vi.mock("../../state/use-atom-query-runner", () => ({ useAtomQueryRunner: () => vi.fn() }));
-vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => vi.fn() }));
-vi.mock("../../state/session", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../state/session")>()),
-  useEnvironmentScope: () => false,
-  usePreparedConnection: () => ({ _tag: "Loading" }),
-}));
-vi.mock("../../state/entities", async (original) => ({
-  ...(await original<typeof import("../../state/entities")>()),
-  readThreadShell: () => null,
-  useProjects: () => [],
-  useServerConfigs: () => new Map(),
-}));
-vi.mock("../../remoteOpen", async (original) => ({
-  ...(await original<typeof import("../../remoteOpen")>()),
-  useRemoteOpenResolution: () => ({ state: { mode: "local-exec" }, isResolved: true }),
-}));
-vi.mock("../../editorPreferences", async (original) => ({
-  ...(await original<typeof import("../../editorPreferences")>()),
-  useOpenInPreferredEditor: () => vi.fn(),
-  usePreferredEditor: () => [null, vi.fn()],
-}));
-vi.mock("~/lib/openPullRequestLink", async (original) => ({
-  ...(await original<typeof import("~/lib/openPullRequestLink")>()),
-  findProjectOnChangeRequestHost: () => undefined,
-  parseChangeRequestUrl: () => null,
-  resolvePullRequestPreviewTarget: () => null,
-  useOpenChangeRequestLink: () => vi.fn(),
-}));
+import { smoothTextEngine } from "../../hooks/useSmoothText";
 import ChatMarkdown from "../ChatMarkdown";
 import type { SmoothTextResumeInput } from "../../lib/smoothTextPlayback";
 import { registerSmoothTextLayoutScope } from "../../lib/smoothTextLayout";
-import * as smoothTextModel from "../../lib/smoothText";
-
-const originalLines = vi.hoisted(() => ({
-  create: undefined as typeof import("../../lib/smoothText").createSmoothTextLines | undefined,
-}));
-vi.mock("../../lib/smoothText", async (original) => {
-  const actual = await original<typeof import("../../lib/smoothText")>();
-  originalLines.create = actual.createSmoothTextLines;
-  return { ...actual, createSmoothTextLines: vi.fn(actual.createSmoothTextLines) };
-});
+import { createSmoothTextLines } from "../../lib/smoothText";
 async function setup() {
   await using stack = new AsyncDisposableStack();
   const resources = stack.use(new DisposableStack());
@@ -423,8 +372,7 @@ async function setup() {
   page = document.createElement("div");
   document.body.append(page);
 
-  // 夹具自行推进播放时钟；这里验证独立内容生命周期，不需要路由调度。
-  const screen = stack.use(await renderScreen(null, { container: page, router: false }));
+  const screen = stack.use(await renderScreen(null, { container: page }));
   const owned = stack.move();
   return {
     TestHighlight,
@@ -481,16 +429,17 @@ describe("footnote layout commit handoff", () => {
     await using fixture = await setup();
     const { visibleBody, step, advance, render, screen } = fixture;
     const arrivals: { count: number; at: number }[] = [];
-    const create = originalLines.create!;
-    vi.mocked(smoothTextModel.createSmoothTextLines).mockImplementation((...args) => {
-      const model = create(...args);
-      const record = model.recordArrival;
-      model.recordArrival = (count, at) => {
-        arrivals.push({ count, at });
-        record(count, at);
-      };
-      return model;
-    });
+    using _arrivals = vi
+      .spyOn(smoothTextEngine, "createSmoothTextLines")
+      .mockImplementation((...args) => {
+        const model = createSmoothTextLines(...args);
+        const record = model.recordArrival;
+        model.recordArrival = (count, at) => {
+          arrivals.push({ count, at });
+          record(count, at);
+        };
+        return model;
+      });
     const initial = "Before[^a].\n\n[^a]: " + "脚".repeat(160) + "\n\n";
     const tail = "后续正文按真实速度输出。".repeat(60);
     await render(initial, true, false, true, undefined, "auto");
@@ -506,6 +455,7 @@ describe("footnote layout commit handoff", () => {
       previous = visible;
     }
     await advance(160);
+    expect(arrivals.some(({ at, count }) => at > start && count === 2)).toBe(true);
     const delayed = arrivals.filter(({ at, count }) => at > start && count > 2);
     expect(delayed, JSON.stringify(delayed)).toEqual([]);
     expect(visibleBody().visible).toContain("后续");

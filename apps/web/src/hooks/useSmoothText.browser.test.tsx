@@ -13,7 +13,7 @@ import {
 } from "../lib/smoothTextLayout";
 import { createTimelineLayout } from "../components/chat/timelineLayout";
 import * as layoutModule from "../lib/smoothTextLayout";
-import { smoothTextPlaybackStore } from "../lib/smoothTextPlayback";
+import { createSmoothTextPlaybackStore, smoothTextPlaybackStore } from "../lib/smoothTextPlayback";
 import type { SmoothTextResumeInput } from "../lib/smoothTextPlayback";
 import { SMOOTH_TEXT_FADE_ATTRIBUTE } from "../lib/smoothLineMotion";
 import * as motionModule from "../lib/smoothLineMotion";
@@ -25,60 +25,12 @@ import * as smoothTextModule from "../lib/smoothText";
 import * as decorationModule from "../lib/smoothTextDecorations";
 import type { SmoothTextCandidate } from "../lib/smoothTextCommit";
 import { measureSmoothTextBlock } from "../lib/smoothTextCommit";
-import { useSmoothText } from "./useSmoothText";
+import { smoothTextEngine, useSmoothText } from "./useSmoothText";
 import { remarkHoldIncompleteInline } from "../markdown-streaming";
 import { StreamingMarkdownFootnotes } from "../components/chat/StreamingMarkdownFootnotes";
 
 const FIXTURE_EPOCH = 1_800_000_000_000;
 const HIGHLIGHT_NAME = "t3-smooth-hidden";
-
-const originals = vi.hoisted(
-  () =>
-    ({}) as {
-      layoutModule: typeof import("../lib/smoothTextLayout");
-      motionModule: typeof import("../lib/smoothLineMotion");
-      cadenceModule: typeof import("../lib/smoothLineCadence");
-      smoothTextModule: typeof import("../lib/smoothText");
-      decorationModule: typeof import("../lib/smoothTextDecorations");
-    },
-);
-vi.mock("../lib/smoothTextLayout", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../lib/smoothTextLayout")>();
-  originals.layoutModule = actual;
-  return { ...actual, afterSmoothTextLayoutCommit: vi.fn(actual.afterSmoothTextLayoutCommit) };
-});
-vi.mock("../lib/smoothLineMotion", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../lib/smoothLineMotion")>();
-  originals.motionModule = actual;
-  return {
-    ...actual,
-    createSmoothLinePulse: vi.fn(actual.createSmoothLinePulse),
-    smoothLineCurveProgress: vi.fn(actual.smoothLineCurveProgress),
-  };
-});
-vi.mock("../lib/smoothLineCadence", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../lib/smoothLineCadence")>();
-  originals.cadenceModule = actual;
-  return { ...actual, createSmoothLineCadence: vi.fn(actual.createSmoothLineCadence) };
-});
-vi.mock("../lib/smoothText", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../lib/smoothText")>();
-  originals.smoothTextModule = actual;
-  return { ...actual, createSmoothTextLines: vi.fn(actual.createSmoothTextLines) };
-});
-vi.mock("../lib/smoothTextDecorations", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../lib/smoothTextDecorations")>();
-  originals.decorationModule = actual;
-  return { ...actual, createSmoothTextDecorations: vi.fn(actual.createSmoothTextDecorations) };
-});
-
-vi.mock("../lib/smoothTextPlayback", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../lib/smoothTextPlayback")>();
-  return {
-    ...actual,
-    smoothTextPlaybackStore: actual.createSmoothTextPlaybackStore(() => FIXTURE_EPOCH),
-  };
-});
 
 function resizeEntries(container: HTMLElement): ResizeObserverEntry[] {
   return [container, ...container.querySelectorAll("*")].map(
@@ -92,6 +44,10 @@ function resizeEntries(container: HTMLElement): ResizeObserverEntry[] {
 
 async function setup() {
   await using stack = new AsyncDisposableStack();
+  const checkpoints = createSmoothTextPlaybackStore(() => FIXTURE_EPOCH);
+  stack.use(vi.spyOn(smoothTextPlaybackStore, "get").mockImplementation(checkpoints.get));
+  stack.use(vi.spyOn(smoothTextPlaybackStore, "set").mockImplementation(checkpoints.set));
+  stack.use(vi.spyOn(smoothTextPlaybackStore, "delete").mockImplementation(checkpoints.delete));
   let clock = vi.spyOn(performance, "now").mockReturnValue(0);
   stack.use(vi.spyOn(Date, "now").mockReturnValue(FIXTURE_EPOCH));
   const restoreMocks = () => {
@@ -10668,8 +10624,8 @@ describe("useSmoothText", () => {
     fixture.clock.mockImplementation(() => now);
     mockWrappedRows(4);
     let plannedPeak = DEFAULT_LINE_BEZIER_PEAK_VELOCITY;
-    const createCadence = originals.cadenceModule.createSmoothLineCadence;
-    vi.mocked(cadenceModule.createSmoothLineCadence).mockImplementation(() => {
+    const createCadence = cadenceModule.createSmoothLineCadence;
+    vi.spyOn(smoothTextEngine, "createSmoothLineCadence").mockImplementation(() => {
       const cadence = createCadence();
       const plan = cadence.plan;
       cadence.plan = (...args) => {
@@ -10679,9 +10635,9 @@ describe("useSmoothText", () => {
       };
       return cadence;
     });
-    const createPulse = originals.motionModule.createSmoothLinePulse;
+    const createPulse = motionModule.createSmoothLinePulse;
     const continuations: { pulse: motionModule.SmoothLinePulse; peak: number }[] = [];
-    vi.mocked(motionModule.createSmoothLinePulse).mockImplementation((...args) => {
+    vi.spyOn(smoothTextEngine, "createSmoothLinePulse").mockImplementation((...args) => {
       const pulse = createPulse(...args);
       if (pulse.distance < 19.99 && pulse.startVelocity > 0)
         continuations.push({
@@ -10733,8 +10689,8 @@ describe("useSmoothText", () => {
     let now = 0;
     fixture.clock.mockImplementation(() => now);
     mockWrappedRows(4);
-    const createCadence = originals.cadenceModule.createSmoothLineCadence;
-    vi.mocked(cadenceModule.createSmoothLineCadence).mockImplementation(() => {
+    const createCadence = cadenceModule.createSmoothLineCadence;
+    vi.spyOn(smoothTextEngine, "createSmoothLineCadence").mockImplementation(() => {
       const cadence = createCadence();
       const plan = cadence.plan;
       cadence.plan = (...args) => ({
@@ -10745,9 +10701,9 @@ describe("useSmoothText", () => {
       });
       return cadence;
     });
-    const createPulse = originals.motionModule.createSmoothLinePulse;
+    const createPulse = motionModule.createSmoothLinePulse;
     const tails: motionModule.SmoothLinePulse[] = [];
-    vi.mocked(motionModule.createSmoothLinePulse).mockImplementation((...args) => {
+    vi.spyOn(smoothTextEngine, "createSmoothLinePulse").mockImplementation((...args) => {
       const pulse = createPulse(...args);
       if (pulse.distance < 19.99 && pulse.startVelocity > 0 && pulse.endVelocity === 0)
         tails.push(pulse);
@@ -11564,11 +11520,10 @@ describe("useSmoothText", () => {
 
     const initialEnd = readSmoothTextEnd(container)!;
     expect(container.querySelector("p")?.textContent).toBe(initialText);
-    expect(initialEnd).toMatchObject({
-      element: container.querySelector<HTMLElement>("[data-probe='message']"),
-      bottom: 30 + initialText.length,
-      hiddenTailHeight: 0,
-    });
+    const marker = container.querySelector<HTMLElement>("[data-probe='message']");
+    expect(initialEnd.element).toBe(marker);
+    expect(initialEnd.bottom).toBe(30 + initialText.length);
+    expect(initialEnd.hiddenTailHeight).toBe(0);
 
     await render(<Probe text={completeText} markdownParagraph />);
     const streamingEnd = readSmoothTextEnd(container)!;
@@ -11591,11 +11546,11 @@ describe("useSmoothText", () => {
 
     await render(<Probe text={completeText} markdownParagraph streaming={false} />);
     await flushFrames();
-    expect(readSmoothTextEnd(container)).toMatchObject({
-      element: container.querySelector<HTMLElement>("[data-probe='message']"),
-      bottom: 30 + 30 + "with a hidden tail".length,
-      hiddenTailHeight: 0,
-    });
+    const finalEnd = readSmoothTextEnd(container)!;
+    expect(finalEnd.element).toBe(marker);
+    expect(finalEnd.element).toBe(container.querySelector("[data-probe='message']"));
+    expect(finalEnd.bottom).toBe(30 + 30 + "with a hidden tail".length);
+    expect(finalEnd.hiddenTailHeight).toBe(0);
   });
 
   it("clears the published text edge when disabled or unmounted", async () => {
@@ -15142,8 +15097,8 @@ describe("Astra R1 motion boundaries", () => {
           });
         }
         const plans: number[] = [];
-        const create = originals.cadenceModule.createSmoothLineCadence;
-        vi.mocked(cadenceModule.createSmoothLineCadence).mockImplementation(() => {
+        const create = cadenceModule.createSmoothLineCadence;
+        vi.spyOn(smoothTextEngine, "createSmoothLineCadence").mockImplementation(() => {
           const cadence = create();
           const plan = cadence.plan;
           cadence.plan = (...args) => {
@@ -15224,13 +15179,11 @@ describe("Astra R1 motion boundaries", () => {
         "at" in value &&
         value.at === now;
       // Observe ordinary collection operations, without adding a hook debug API.
-      // eslint-disable-next-line no-extend-native -- A push spy recursively records its own calls.
       Array.prototype.push = function (this: unknown[], ...items: unknown[]) {
         if (source.length > display.length && items.length === 1 && isSourceArrival(items[0]))
           retained = Math.max(retained, this.length + 1);
         return nativePush.apply(this, items);
       };
-      // eslint-disable-next-line no-extend-native -- Observe the real refresh traversal cost.
       Array.prototype.filter = function (
         this: unknown[],
         callback: (value: unknown, index: number, array: unknown[]) => unknown,
@@ -15271,9 +15224,7 @@ describe("Astra R1 motion boundaries", () => {
         expect(retained).toBeLessThanOrEqual(3);
         expect(visited).toBeLessThanOrEqual(400);
       } finally {
-        // eslint-disable-next-line no-extend-native -- Restore temporary collection instrumentation.
         Array.prototype.push = nativePush;
-        // eslint-disable-next-line no-extend-native -- Restore temporary collection instrumentation.
         Array.prototype.filter = nativeFilter;
       }
     },
@@ -15607,11 +15558,11 @@ describe("stream motion performance regressions", () => {
       const unit = "a".repeat(79) + "\n";
       let text = unit;
       const view = () => <Probe text={text} frame lineMode={lineMode} mode={mode} />;
+      using pulse = vi.spyOn(smoothTextEngine, "createSmoothLinePulse");
       await render(view());
       const frame = container.querySelector<HTMLElement>("[data-smooth-text-frame]")!;
       const body = container.querySelector<HTMLElement>("[data-probe]")!;
       const node = body.firstChild;
-      const pulse = vi.mocked(motionModule.createSmoothLinePulse);
       let previousVisible = unit.length;
       let maxBlank = 0;
       let stationaryFrames = 0;
@@ -15728,7 +15679,7 @@ describe("stream motion performance regressions", () => {
     fixture.clock.mockImplementation(() => now);
     mockStreamRows(80);
     const style = vi.spyOn(window, "getComputedStyle");
-    const pulse = vi.mocked(motionModule.createSmoothLinePulse);
+    using pulse = vi.spyOn(smoothTextEngine, "createSmoothLinePulse");
     let text = "a".repeat(160);
     const view = () => <Probe text={text} frame initialBufferMs={80} lineMode="parallel" />;
     await render(view());
@@ -16950,8 +16901,8 @@ describe("finite decoration drawing", () => {
       cancelled: boolean;
       callback: (publication?: layoutModule.SmoothTextLayoutPublication) => void;
     }> = [];
-    const after = originals.layoutModule.afterSmoothTextLayoutCommit;
-    vi.mocked(layoutModule.afterSmoothTextLayoutCommit).mockImplementation(
+    const after = layoutModule.afterSmoothTextLayoutCommit;
+    vi.spyOn(smoothTextEngine, "afterSmoothTextLayoutCommit").mockImplementation(
       (element, callback, allow = false) => {
         const receipt = { allow, cancelled: false, callback };
         receipts.push(receipt);
@@ -17787,23 +17738,22 @@ describe("finite decoration drawing", () => {
           </div>
         </main>
       );
+      using publication = vi.spyOn(smoothTextEngine, "afterSmoothTextLayoutCommit");
       await render(view());
       await flushFrames();
       expect(frames.size).toBe(0);
       const queued: VoidFunction[] = [];
       const strict: Array<() => void> = [];
       let standaloneDelivery = false;
-      const after = originals.layoutModule.afterSmoothTextLayoutCommit;
-      vi.mocked(layoutModule.afterSmoothTextLayoutCommit).mockImplementation(
-        (element, callback, allow) => {
-          const cancel = after(element, callback, allow);
-          if (!allow) {
-            strict.push(callback);
-            standaloneDelivery = cancel === null;
-          }
-          return cancel;
-        },
-      );
+      const after = layoutModule.afterSmoothTextLayoutCommit;
+      publication.mockImplementation((element, callback, allow) => {
+        const cancel = after(element, callback, allow);
+        if (!allow) {
+          strict.push(callback);
+          standaloneDelivery = cancel === null;
+        }
+        return cancel;
+      });
       const queue = globalThis.queueMicrotask;
       const microtask = vi.spyOn(globalThis, "queueMicrotask").mockImplementation((callback) => {
         // Hold the actual standalone delivery; unrelated layout notifications retain their normal queue.
@@ -17921,8 +17871,8 @@ describe("finite decoration drawing", () => {
     let received: layoutModule.SmoothTextLayoutPublication | undefined;
     const lateCallbacks: Array<(publication?: layoutModule.SmoothTextLayoutPublication) => void> =
       [];
-    const after = originals.layoutModule.afterSmoothTextLayoutCommit;
-    vi.mocked(layoutModule.afterSmoothTextLayoutCommit).mockImplementation(
+    const after = layoutModule.afterSmoothTextLayoutCommit;
+    vi.spyOn(smoothTextEngine, "afterSmoothTextLayoutCommit").mockImplementation(
       (element, callback, allow) => {
         lateCallbacks.push(callback);
         return after(
@@ -18584,8 +18534,8 @@ describe("table EOF geometry continuity", () => {
       let actualHeight = 120;
       let received: layoutModule.SmoothTextLayoutPublication | undefined;
       fixture.clock.mockImplementation(() => now);
-      const after = originals.layoutModule.afterSmoothTextLayoutCommit;
-      vi.mocked(layoutModule.afterSmoothTextLayoutCommit).mockImplementation(
+      const after = layoutModule.afterSmoothTextLayoutCommit;
+      vi.spyOn(smoothTextEngine, "afterSmoothTextLayoutCommit").mockImplementation(
         (element, callback, allow) =>
           after(
             element,
@@ -18650,8 +18600,8 @@ describe("table EOF geometry continuity", () => {
         return (rect.height ? [rect] : []) as unknown as DOMRectList;
       });
       const paints: Array<{ height: number; origin: number; current: number; end: number }> = [];
-      const factory = originals.decorationModule.createSmoothTextDecorations;
-      vi.mocked(decorationModule.createSmoothTextDecorations).mockImplementation(() => {
+      const factory = decorationModule.createSmoothTextDecorations;
+      vi.spyOn(smoothTextEngine, "createSmoothTextDecorations").mockImplementation(() => {
         const decorations = factory();
         const prepare = decorations.prepare;
         decorations.prepare = (input) => {
@@ -18819,11 +18769,11 @@ describe("candidate curve continuity", () => {
       let now = 0;
       fixture.clock.mockImplementation(() => now);
       mockWrappedRows(4);
-      const progress = originals.motionModule.smoothLineCurveProgress;
-      const curve = vi.mocked(motionModule.smoothLineCurveProgress);
-      const create = originals.smoothTextModule.createSmoothTextLines;
+      const progress = motionModule.smoothLineCurveProgress;
+      using curve = vi.spyOn(smoothTextEngine, "smoothLineCurveProgress");
+      const create = smoothTextModule.createSmoothTextLines;
       let fifo: ReturnType<typeof create>;
-      vi.mocked(smoothTextModule.createSmoothTextLines).mockImplementation((...args) => {
+      vi.spyOn(smoothTextEngine, "createSmoothTextLines").mockImplementation((...args) => {
         fifo = create(...args);
         return fifo;
       });
@@ -18911,7 +18861,7 @@ describe("candidate curve continuity", () => {
       const fonts = new EventTarget();
       const originalFonts = Object.getOwnPropertyDescriptor(document, "fonts");
       Object.defineProperty(document, "fonts", { configurable: true, value: fonts });
-      const progress = originals.motionModule.smoothLineCurveProgress;
+      const progress = motionModule.smoothLineCurveProgress;
       const commit = vi.fn();
       const measure = vi.fn(() => (kind === "exceeds" ? 30 : kind === "retired" ? 21 : 19.8));
       const candidate = { measure, commit };
@@ -18994,8 +18944,8 @@ describe("candidate curve continuity", () => {
     let now = 0;
     fixture.clock.mockImplementation(() => now);
     mockWrappedRows(16);
-    const progress = originals.motionModule.smoothLineCurveProgress;
-    const curve = vi.mocked(motionModule.smoothLineCurveProgress);
+    const progress = motionModule.smoothLineCurveProgress;
+    using curve = vi.spyOn(smoothTextEngine, "smoothLineCurveProgress");
     let raw = "";
     let candidate: SmoothTextCandidate | undefined;
     const commit = vi.fn();
@@ -19190,21 +19140,21 @@ describe("quote rewrite anchor continuity", () => {
     let actualHeight = 120;
     let boundaryEdge = 1;
     let rowHeight = 20;
-    const create = originals.smoothTextModule.createSmoothTextLines;
+    const create = smoothTextModule.createSmoothTextLines;
     let fifo: ReturnType<typeof create>;
-    vi.mocked(smoothTextModule.createSmoothTextLines).mockImplementation((...args) => {
+    vi.spyOn(smoothTextEngine, "createSmoothTextLines").mockImplementation((...args) => {
       fifo = create(...args);
       return fifo;
     });
     fixture.clock.mockImplementation(() => now);
-    const decorationFactory = originals.decorationModule.createSmoothTextDecorations;
+    const decorationFactory = decorationModule.createSmoothTextDecorations;
     const paints: Array<{
       height: number;
       offset: number;
       visibleEnd: number;
       glyphs: Array<{ start: number; end: number; bounds: { top: number; bottom: number } | null }>;
     }> = [];
-    vi.mocked(decorationModule.createSmoothTextDecorations).mockImplementation(() => {
+    vi.spyOn(smoothTextEngine, "createSmoothTextDecorations").mockImplementation(() => {
       const decorations = decorationFactory();
       const prepare = decorations.prepare;
       decorations.prepare = (input) => {
@@ -19545,21 +19495,21 @@ describe("quote native anchor remapping", () => {
     let now = 0;
     let actualHeight = 120;
     let boundaryEdge = 1;
-    const create = originals.smoothTextModule.createSmoothTextLines;
+    const create = smoothTextModule.createSmoothTextLines;
     let fifo: ReturnType<typeof create>;
-    vi.mocked(smoothTextModule.createSmoothTextLines).mockImplementation((...args) => {
+    vi.spyOn(smoothTextEngine, "createSmoothTextLines").mockImplementation((...args) => {
       fifo = create(...args);
       return fifo;
     });
     fixture.clock.mockImplementation(() => now);
-    const factory = originals.decorationModule.createSmoothTextDecorations;
+    const factory = decorationModule.createSmoothTextDecorations;
     let decoration: ReturnType<typeof factory>;
     const entries: Array<{ start: number; end: number; remappedEnd: number | undefined }> = [];
     const paints: Array<{
       height: number;
       glyphs: Array<{ start: number; end: number; bounds: { top: number; bottom: number } | null }>;
     }> = [];
-    vi.mocked(decorationModule.createSmoothTextDecorations).mockImplementation(() => {
+    vi.spyOn(smoothTextEngine, "createSmoothTextDecorations").mockImplementation(() => {
       decoration = factory();
       const index = decoration.index;
       decoration.index = (...args) => {
@@ -19866,10 +19816,10 @@ describe("uniform source inventory", () => {
     } = fixture;
     let now = 0;
     fixture.clock.mockImplementation(() => now);
-    const create = originals.smoothTextModule.createSmoothTextLines;
+    const create = smoothTextModule.createSmoothTextLines;
     let fifo: ReturnType<typeof create>;
     let layoutWait = 0;
-    vi.mocked(smoothTextModule.createSmoothTextLines).mockImplementation((...args) => {
+    vi.spyOn(smoothTextEngine, "createSmoothTextLines").mockImplementation((...args) => {
       const model = create(...args);
       const advance = model.advance;
       model.advance = (...input) => {
@@ -19879,9 +19829,9 @@ describe("uniform source inventory", () => {
       fifo = model;
       return model;
     });
-    const cadenceFactory = originals.cadenceModule.createSmoothLineCadence;
+    const cadenceFactory = cadenceModule.createSmoothLineCadence;
     let wholeLinePlans = 0;
-    vi.mocked(cadenceModule.createSmoothLineCadence).mockImplementation(() => {
+    vi.spyOn(smoothTextEngine, "createSmoothLineCadence").mockImplementation(() => {
       const cadence = cadenceFactory();
       const plan = cadence.plan;
       cadence.plan = (...input) => {

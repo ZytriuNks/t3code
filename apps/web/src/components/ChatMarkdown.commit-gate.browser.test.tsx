@@ -5,7 +5,7 @@ import { act, fakeTimers, render as renderScreen, stubGlobal } from "../../test/
 import { describe, expect, it, vi } from "vite-plus/test";
 import { observeMarkdownWork } from "../../test/markdownWork";
 import ChatMarkdown from "./ChatMarkdown";
-import { useSmoothText } from "../hooks/useSmoothText";
+import { smoothTextEngine, useSmoothText } from "../hooks/useSmoothText";
 import {
   getSmoothTextLayoutScope,
   registerSmoothTextLayoutScope,
@@ -606,7 +606,13 @@ describe("pre-commit reservation for visible word reflow", () => {
     const { container, frames, bodyOf, liveBody, frameHeight, screen } = fixture;
     const columns = 40;
     const lineHeight = 22.75;
-    const duration = 200;
+    using curve = vi.spyOn(smoothTextEngine, "smoothLineCurveProgress");
+    using models = vi.spyOn(smoothTextEngine, "createSmoothTextLines");
+    const fifo = () => {
+      const latest = models.mock.results.at(-1);
+      if (latest?.type !== "return") throw new Error("Missing live text FIFO");
+      return latest.value;
+    };
     const visibleOffset = () => {
       let offset = liveBody().textContent!.length;
       for (const mask of CSS.highlights.get("t3-smooth-hidden") ?? []) {
@@ -622,6 +628,8 @@ describe("pre-commit reservation for visible word reflow", () => {
       target: number;
       offset: number;
       height: number;
+      age: number;
+      duration: number;
       permitAt?: number;
     }> = [];
     const shift = (body: Element) => ((body.textContent?.length ?? 0) % columns) * 0.015;
@@ -651,7 +659,11 @@ describe("pre-commit reservation for visible word reflow", () => {
           const visible = document.createRange();
           visible.selectNodeContents(staged);
           visible.setEnd(this.endContainer, this.endOffset);
+          const [age, duration] = curve.mock.calls.at(-1) ?? [0, 0];
+          expect(visible.toString().length).toBe(fifo().offset);
           measurements.push({
+            age,
+            duration,
             at: fixture.now,
             target: boxes.at(-1)!.bottom,
             offset: visible.toString().length,
@@ -717,22 +729,8 @@ describe("pre-commit reservation for visible word reflow", () => {
     const samples: Array<{
       at: number;
       offset: number;
-      height: number;
       released: number;
     }> = [];
-    const motionAge = (entry: (typeof measurements)[number]) => {
-      // 以相邻帧的高度差测量速度，谷值所在区间的中点是下一次开行动画的起点。
-      const speed = (i: number) => samples[i]!.height - samples[i - 1]!.height;
-      const last = samples.findLastIndex(
-        (sample) => sample.at <= entry.at && sample.height === entry.height,
-      );
-      if (last < 3 || speed(last) <= 0 || speed(last) >= speed(last - 1)) return 0;
-      for (let i = last - 1; i > 1 && samples[last]!.at - samples[i]!.at < duration; i--) {
-        if (speed(i) <= speed(i - 1) && speed(i) < speed(i + 1))
-          return samples[last]!.at - (samples[i]!.at + samples[i - 1]!.at) / 2;
-      }
-      return 0;
-    };
     const view = (text: string) => (
       <ChatMarkdown
         cwd="C:/workspace"
@@ -740,7 +738,7 @@ describe("pre-commit reservation for visible word reflow", () => {
         smoothStreaming
         isStreaming
         smoothOutputMode="auto"
-        smoothTextYieldDurationMs={duration}
+        smoothTextYieldDurationMs={200}
         smoothTextFadeDurationMs={200}
         footnotesAutoCollapse
         claimInitialSmoothText={() => true}
@@ -764,6 +762,7 @@ describe("pre-commit reservation for visible word reflow", () => {
         for (const receipt of ready) {
           if (receipt.cancelled) continue;
           if (receipt.candidate) {
+            expect(fifo().offset).toBe(receipt.trace!.offset);
             expect(visibleOffset()).toBe(receipt.trace!.offset);
             expect(liveBody().innerHTML).toBe(receipt.html);
           }
@@ -779,10 +778,11 @@ describe("pre-commit reservation for visible word reflow", () => {
         const visible = document.createRange();
         const nodes = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
         const offset = visibleOffset();
+        expect(offset).toBe(fifo().offset);
         let start = 0;
         while (nodes.nextNode()) {
           const node = nodes.currentNode as Text;
-          const end = Math.max(0, offset - start);
+          const end = fifo().visibleEnd(start, start + node.length) - start;
           const paintedEnd = node.data.slice(0, end).trimEnd().length;
           if (paintedEnd) {
             visible.setStart(node, 0);
@@ -795,18 +795,16 @@ describe("pre-commit reservation for visible word reflow", () => {
         expect(released).toBeGreaterThanOrEqual(0);
         expect(released).toBeLessThanOrEqual(64);
         previous = offset;
-        samples.push({ at: fixture.now, offset, height: frameHeight(), released });
+        samples.push({ at: fixture.now, offset, released });
       }
-      const late = measurements.filter((entry) => {
-        if (
-          entry.target <= entry.height ||
-          entry.permitAt === undefined ||
-          entry.permitAt - entry.at >= 100
-        )
-          return false;
-        const age = motionAge(entry);
-        return age >= duration * 0.6 && age < duration;
-      });
+      const late = measurements.filter(
+        (entry) =>
+          entry.target > entry.height &&
+          entry.age >= entry.duration * 0.6 &&
+          entry.age < entry.duration &&
+          entry.permitAt !== undefined &&
+          entry.permitAt - entry.at < 100,
+      );
       expect(late.length).toBeGreaterThanOrEqual(3);
       expect(
         measurements.some(

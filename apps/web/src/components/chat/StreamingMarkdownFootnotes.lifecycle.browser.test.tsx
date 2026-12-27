@@ -1,48 +1,5 @@
 import { act, fakeTimers, render as renderScreen, stubGlobal } from "../../../test/render";
 import { describe, expect, it, vi } from "vite-plus/test";
-vi.mock("../../hooks/useTheme", async (original) => ({
-  ...(await original<typeof import("../../hooks/useTheme")>()),
-  useTheme: () => ({ resolvedTheme: "dark" }),
-  useRenderedAppearance: () => "dark",
-}));
-vi.mock("../../hooks/useSettings", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../hooks/useSettings")>();
-  const settings = actual.getClientSettings();
-  return {
-    ...actual,
-    useClientSettings: (select?: (value: typeof settings) => unknown) =>
-      select ? select(settings) : settings,
-  };
-});
-vi.mock("../../state/use-atom-query-runner", () => ({ useAtomQueryRunner: () => vi.fn() }));
-vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => vi.fn() }));
-vi.mock("../../state/session", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../state/session")>()),
-  useEnvironmentScope: () => false,
-  usePreparedConnection: () => ({ _tag: "Loading" }),
-}));
-vi.mock("../../state/entities", async (original) => ({
-  ...(await original<typeof import("../../state/entities")>()),
-  readThreadShell: () => null,
-  useProjects: () => [],
-  useServerConfigs: () => new Map(),
-}));
-vi.mock("../../remoteOpen", async (original) => ({
-  ...(await original<typeof import("../../remoteOpen")>()),
-  useRemoteOpenResolution: () => ({ state: { mode: "local-exec" }, isResolved: true }),
-}));
-vi.mock("../../editorPreferences", async (original) => ({
-  ...(await original<typeof import("../../editorPreferences")>()),
-  useOpenInPreferredEditor: () => vi.fn(),
-  usePreferredEditor: () => [null, vi.fn()],
-}));
-vi.mock("~/lib/openPullRequestLink", async (original) => ({
-  ...(await original<typeof import("~/lib/openPullRequestLink")>()),
-  findProjectOnChangeRequestHost: () => undefined,
-  parseChangeRequestUrl: () => null,
-  resolvePullRequestPreviewTarget: () => null,
-  useOpenChangeRequestLink: () => vi.fn(),
-}));
 import ChatMarkdown from "../ChatMarkdown";
 
 const firstText = "Earlier complete note with a visible prefix.";
@@ -278,8 +235,7 @@ async function setup() {
     attributeFilter: ["data-smooth-output", "data-smooth-text-started", "hidden"],
   });
 
-  // 夹具自行推进播放时钟；这里验证独立内容生命周期，不需要路由调度。
-  const screen = stack.use(await renderScreen(null, { container: page, router: false }));
+  const screen = stack.use(await renderScreen(null, { container: page }));
   const owned = stack.move();
   return {
     TestHighlight,

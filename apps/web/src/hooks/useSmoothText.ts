@@ -470,6 +470,16 @@ interface SmoothTextPlaybackSnapshot {
   pending: boolean;
 }
 
+// 同一观察器的节奏、绘制和布局回执共用一组实现，启动后不在帧循环中重新查找。
+export const smoothTextEngine = {
+  createSmoothTextLines,
+  createSmoothLineCadence,
+  createSmoothTextDecorations,
+  createSmoothLinePulse,
+  smoothLineCurveProgress,
+  afterSmoothTextLayoutCommit,
+} as const;
+
 function observeSmoothText(
   element: HTMLElement,
   onDispose: (settled: boolean, snapshot: SmoothTextPlaybackSnapshot | null) => void,
@@ -489,6 +499,14 @@ function observeSmoothText(
   previousPlayback: SmoothTextPlaybackSnapshot | null,
   resumedVisibleText: string | null | undefined,
 ) {
+  const {
+    createSmoothTextLines,
+    createSmoothLineCadence,
+    createSmoothTextDecorations,
+    createSmoothLinePulse,
+    smoothLineCurveProgress,
+    afterSmoothTextLayoutCommit,
+  } = smoothTextEngine;
   activeSmoothTextObservers++;
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const contrast = window.matchMedia("(forced-colors: active)");
