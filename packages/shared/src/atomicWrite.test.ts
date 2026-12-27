@@ -9,6 +9,7 @@ import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as TestClock from "effect/testing/TestClock";
 
+import { withLinkedTextFiles } from "./testing/symlinks.ts";
 import { writeFileStringAtomically } from "./atomicWrite.ts";
 import * as HostProcess from "./HostProcess.ts";
 
@@ -45,7 +46,8 @@ it.layer(NodeServices.layer)("writeFileStringAtomically", (it) => {
 
       assert.strictEqual(yield* fs.readLink(link), destination);
       assert.strictEqual(yield* fs.readFileString(destination), "after");
-    }),
+      assert.strictEqual(yield* fs.readFileString(link), "after");
+    }).pipe(withLinkedTextFiles),
   );
 
   it.effect("does not replace a newer save that landed while the lock was held", () =>

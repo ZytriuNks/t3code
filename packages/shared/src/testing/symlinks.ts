@@ -2,6 +2,9 @@
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as HostProcess from "../HostProcess.ts";
 
 /** Skip symlink fixtures when unsupported; Windows requires Developer Mode or elevation. */
 export const symlinksSupported: boolean = (() => {
@@ -19,3 +22,30 @@ export const symlinksSupported: boolean = (() => {
     } catch {}
   }
 })();
+
+// Windows 无文件符号链接权限时，用指向目标目录的真实 NTFS 联接承载文件名。
+// 只适用于读取文本、解析链接和原子替换目标的用例，不能代替文件 stat 测试。
+export const withLinkedTextFiles = Effect.updateService(FileSystem.FileSystem, (fs) => {
+  if (HostProcess.Platform.defaultValue() !== "win32" || symlinksSupported) return fs;
+  const links = new Map<string, string>();
+  return FileSystem.FileSystem.of({
+    ...fs,
+    symlink: (target, link) =>
+      Effect.promise(async () => {
+        await NodeFS.promises.symlink(NodePath.dirname(target), link, "junction");
+        links.set(link, NodePath.basename(target));
+      }),
+    readLink: (file) =>
+      fs.readLink(file).pipe(
+        Effect.map((target) => {
+          const leaf = links.get(file);
+          return leaf === undefined ? target : NodePath.join(target, leaf);
+        }),
+      ),
+    readFileString: (file, encoding) =>
+      Effect.suspend(() => {
+        const leaf = links.get(file);
+        return fs.readFileString(leaf === undefined ? file : NodePath.join(file, leaf), encoding);
+      }),
+  });
+});

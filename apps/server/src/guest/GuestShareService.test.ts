@@ -26,6 +26,7 @@ import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
@@ -1218,12 +1219,14 @@ it.effect("serves an image on the host only when an agent reply the guest sees s
     const runId = yield* ownerRun;
     const fileSystem = yield* FileSystem.FileSystem;
     const directory = yield* fileSystem.makeTempDirectoryScoped();
-    const shot = `${directory}/my shot.png`;
-    const fileUrl = `${directory}/file-url.png`;
-    const page = `${directory}/page.png`;
-    const fromUser = `${directory}/from-user.png`;
-    const unnamed = `${directory}/unnamed.png`;
-    const later = `${directory}/later.png`;
+    const paths = yield* Path.Path;
+    const shot = paths.join(directory, "my shot.png");
+    const fileUrl = paths.join(directory, "file url.png").split(paths.sep).join("/");
+    const imageUrl = yield* paths.toFileUrl(fileUrl);
+    const page = paths.join(directory, "page.png");
+    const fromUser = paths.join(directory, "from-user.png");
+    const unnamed = paths.join(directory, "unnamed.png");
+    const later = paths.join(directory, "later.png");
     for (const path of [shot, fileUrl, fromUser, unnamed, later]) {
       yield* fileSystem.writeFile(path, PNG);
     }
@@ -1276,10 +1279,10 @@ it.effect("serves an image on the host only when an agent reply the guest sees s
       events: [
         item("item:agent-images", 1, {
           type: "assistant_message",
-          text: `Done: ![Shot](<${shot}>) ![Other](file://${encodeURI(fileUrl)}) ![Page](${page})`,
+          text: `Done: ![Shot](<${shot}>) ![Other](${imageUrl.href}) ![Page](<${page}>)`,
         }),
         // A guest's sent message is a user message; it must not open files on the host.
-        item("item:guest-image", 2, { type: "user_message", text: `![Mine](${fromUser})` }),
+        item("item:guest-image", 2, { type: "user_message", text: `![Mine](<${fromUser}>)` }),
         {
           id: EventId.make("event:run-done"),
           type: "run.updated" as const,
@@ -1347,7 +1350,7 @@ it.effect("serves an image on the host only when an agent reply the guest sees s
         item(
           "item:later-image",
           1,
-          { type: "assistant_message", text: `![Later](${later})` },
+          { type: "assistant_message", text: `![Later](<${later}>)` },
           inFork,
         ),
         ...Array.from({ length: 600 }, (_, index) =>

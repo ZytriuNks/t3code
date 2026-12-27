@@ -1,4 +1,5 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { assert, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -148,7 +149,7 @@ it.effect.each([
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const root = yield* fs.makeTempDirectoryScoped();
+    const root = path.resolve(yield* fs.makeTempDirectoryScoped());
     const entry = path.join(root, "codex-home");
     yield* fs.makeDirectory(entry, { mode: 0o700 });
     const { backend, listeners } = makeSilentWatchBackend();
@@ -164,11 +165,15 @@ it.effect.each([
       // Recreating in place can get back the same inode and birth time, so swap in a new directory.
       const replacement = path.join(root, "codex-home.next");
       yield* fs.makeDirectory(replacement, { mode: 0o700 });
+      if ((yield* HostProcess.Platform) === "win32") {
+        yield* fs.rename(entry, path.join(root, "codex-home.previous"));
+      }
       yield* fs.rename(replacement, entry);
     } else {
       yield* fs.chmod(entry, 0o700);
     }
     const listener = listeners.get(root);
+    assert.deepStrictEqual([...listeners.keys()], [root]);
     assert.isDefined(listener);
     listener("rename", "codex-home");
 

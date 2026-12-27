@@ -16,6 +16,7 @@ import {
 import type { SettingsSecretValue } from "@t3tools/contracts/settingsSecretValue";
 import { UsageLimitSourceId } from "@t3tools/contracts/usageLimitSourceId";
 import { mcpServerStartsEagerly } from "@t3tools/shared/agentTools";
+import { withLinkedTextFiles } from "@t3tools/shared/testing/symlinks";
 import { createModelSelection } from "@t3tools/shared/model";
 import { assert, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
@@ -353,7 +354,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         yield* fs.readFileString(linkedSettingsPath),
       );
       assert.equal(persisted.responseStreamingMode, "paragraph");
-    }).pipe(Effect.provide(layerServerSettings())),
+      assert.equal(
+        yield* fs.readFileString(config.settingsPath),
+        yield* fs.readFileString(linkedSettingsPath),
+      );
+    }).pipe(Effect.provide(layerServerSettings()), withLinkedTextFiles),
   );
 
   it.effect("deep merges nested settings updates without dropping siblings", () =>
@@ -2734,7 +2739,10 @@ it.effect("publishes edits made before the restored settings watch is registered
       const published = yield* changes.pipe(Stream.runHead);
       assert.equal(Option.getOrThrow(published).responseStreamingMode, "paragraph");
     }).pipe(Effect.provide(settingsLayer));
-  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  }).pipe(
+    withLinkedTextFiles,
+    Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+  ),
 );
 
 it.effect(
