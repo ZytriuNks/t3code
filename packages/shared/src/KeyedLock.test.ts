@@ -52,9 +52,7 @@ describe("KeyedLock", () => {
       Effect.gen(function* () {
         const controller = Quiescence.makeController();
         const { tracker } = controller;
-        const lock = yield* KeyedLock.make<string>().pipe(
-          Effect.provideService(Quiescence.Quiescence, tracker),
-        );
+        const lock = yield* KeyedLock.make<string>(tracker);
         const closed = yield* Deferred.make<void>();
         const entered = yield* Deferred.make<void>();
         const finished = yield* Deferred.make<void>();

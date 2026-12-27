@@ -22,6 +22,7 @@ import type {
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { makeSubagentChildThread } from "@t3tools/provider-core/server/subagentProjection";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
@@ -705,22 +706,18 @@ export const ProviderEvents = {
               type: "app_thread.created",
               driver: turn.driver,
               createOnly: true,
-              appThread: {
-                ...thread,
-                id: input.child,
+              appThread: makeSubagentChildThread({
+                parentThread: thread,
+                childThreadId: input.child,
+                parentNodeId: subagentId,
+                providerInstanceId: turn.instanceId,
+                modelSelection: thread.modelSelection,
                 title: `native ${input.child}`,
                 activeProviderThreadId: null,
-                lineage: {
-                  parentThreadId: turn.threadId,
-                  relationshipToParent: "subagent",
-                  rootThreadId: thread.lineage.rootThreadId,
-                },
-                forkedFrom: null,
                 createdBy: "agent",
                 creationSource: "provider",
-                createdAt: now,
-                updatedAt: now,
-              },
+                now,
+              }),
             },
             {
               type: "subagent.updated",

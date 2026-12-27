@@ -3,7 +3,7 @@ import * as FiberSet from "effect/FiberSet";
 import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 
-import { Quiescence } from "./Quiescence.ts";
+import { Quiescence, type QuiescenceTracker } from "./Quiescence.ts";
 
 export interface KeyedLock<Key> {
   readonly withLock: <A, E, R>(key: Key, effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
@@ -17,12 +17,13 @@ interface LockEntry {
 
 /**
  * Not reentrant: taking a key while already holding it deadlocks.
+ * Only locks held across external provider replies may park their waiters. Internal
+ * command and event queues must drain fully before the system can report idle.
  */
-export const make = Effect.fn("KeyedLock.make")(function* <Key>(): Effect.fn.Return<
-  KeyedLock<Key>
-> {
+export const make = Effect.fn("KeyedLock.make")(function* <Key>(
+  tracker?: QuiescenceTracker,
+): Effect.fn.Return<KeyedLock<Key>> {
   const locks = yield* Effect.sync(() => new Map<Key, LockEntry>());
-  const tracker = yield* Quiescence;
 
   const acquire = (key: Key) =>
     Effect.flatMap(Semaphore.make(1), (candidate) =>
@@ -55,7 +56,7 @@ export const make = Effect.fn("KeyedLock.make")(function* <Key>(): Effect.fn.Ret
         // A queued worker cannot advance while its predecessor waits on a provider. Once it
         // holds the permit its own work must count as busy again, including on interruption.
         ({ semaphore, users }) =>
-          users === 1
+          tracker === undefined || users === 1
             ? semaphore.withPermit(effect)
             : tracker.waiting(semaphore.withPermit(tracker.busy(effect))),
         () => release(key),

@@ -3,6 +3,7 @@ import { PROVIDER_SESSION_CLOSE_TIMEOUT_MS } from "@t3tools/contracts/providerRu
 import * as NodeUtil from "node:util";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import { Quiescence } from "@t3tools/shared/Quiescence";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   CommandId,
@@ -996,7 +997,7 @@ export const layerWithOptions = (
       const releaseRecordRetries = yield* FiberSet.make();
       const releaseCleanups = yield* FiberSet.make();
       const nextSubscriberId = yield* Ref.make(0);
-      const sessionOpen = yield* KeyedLock.make<ProviderSessionId>();
+      const sessionOpen = yield* KeyedLock.make<ProviderSessionId>(yield* Quiescence);
       const openGenerations = yield* Ref.make(0);
       /** Kept until the latest open records its release, so an older release still sees it was replaced. */
       const latestOpenGeneration = new Map<string, number>();

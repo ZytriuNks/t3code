@@ -811,7 +811,7 @@ const layerBase: Layer.Layer<
             event.type === "thread.metadata-updated" ||
             event.type === "thread.model-selection-updated"
           ) {
-            const shell = yield* projectionStore.getThreadShell(event.threadId);
+            const shell = yield* projectionStore.findThread(event.threadId);
             const prior = offered
               .slice(0, index)
               .findLast(
@@ -980,7 +980,7 @@ const layerBase: Layer.Layer<
         for (const guard of input.lifecycleGuard.prerequisites ?? []) {
           if ((yield* lifecycle.check({ guard, purpose: "activity" })) === "stale") return false;
         }
-        const shell = yield* projectionStore.getThreadShell(input.lifecycleGuard.threadId);
+        const shell = yield* projectionStore.findThread(input.lifecycleGuard.threadId);
         const source = yield* lifecycle.resolveLifecycleSource(input.lifecycleGuard.threadId);
         const tombstones =
           yield* sql`SELECT 1 FROM orchestration_v2_thread_deletions WHERE thread_id=${input.lifecycleGuard.threadId}`;
@@ -1020,19 +1020,37 @@ const layerBase: Layer.Layer<
       }
       for (const event of input.events) {
         if (event.threadId === input.lifecycleGuard.threadId) continue;
-        const target = yield* projectionStore.getThreadShell(event.threadId);
+        const target = yield* projectionStore.findThread(event.threadId);
         if (target === null) {
           const created = input.events.find(
             (offered) => offered.type === "thread.created" && offered.threadId === event.threadId,
           );
           if (
             created?.type !== "thread.created" ||
+            created.payload.id !== event.threadId ||
             created.payload.lineage.relationshipToParent !== "subagent" ||
-            created.payload.lineage.parentThreadId !== input.lifecycleGuard.threadId
+            created.payload.lineage.parentThreadId === null
+          )
+            return false;
+          // A workflow member may be announced by the root run through a native coordinator.
+          // Only a live, same-project subagent path can extend the original guard.
+          const path = yield* projectionStore
+            .getOwnershipPath(created.payload.lineage.parentThreadId)
+            .pipe(
+              Effect.catchTags({ ProjectionStoreThreadNotFoundError: () => Effect.succeed([]) }),
+            );
+          if (
+            !path.some((member) => member.id === input.lifecycleGuard?.threadId) ||
+            path.some(
+              (member) =>
+                member.projectId !== created.payload.projectId ||
+                member.archivedAt !== null ||
+                member.deletedAt !== null,
+            )
           )
             return false;
           const deleted =
-            yield* sql`SELECT 1 FROM orchestration_v2_thread_deletions WHERE thread_id = ${event.threadId}`;
+            yield* sql`SELECT 1 FROM orchestration_v2_thread_deletions WHERE thread_id IN ${sql.in(path.map((member) => member.id))}`;
           if (deleted.length > 0) return false;
         } else {
           // Commands name their targets explicitly (including independent fork/merge

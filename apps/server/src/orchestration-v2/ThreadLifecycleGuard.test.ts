@@ -681,6 +681,44 @@ it.effect(
     }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect(
+  "a provider may create a nested child only under a live descendant of its guarded thread",
+  () =>
+    Effect.gen(function* () {
+      const sink = yield* EventSink.EventSinkV2;
+      const guards = yield* ThreadLifecycleGuard.ThreadLifecycleGuard;
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      yield* seed(thread(R));
+      yield* seed(thread(A, R, "subagent"));
+      yield* seed(thread(F, R, "fork"));
+      const source = yield* guards.resolveLifecycleSource(R);
+      const create = (parent: ThreadId, project = projectId) =>
+        sink.write({
+          lifecycleGuard: source,
+          events: [
+            {
+              id: EventId.make("child:workflow-member"),
+              threadId: B,
+              type: "thread.created",
+              occurredAt: now,
+              payload: thread(B, parent, "subagent", { projectId: project }),
+            },
+          ],
+        });
+      assert.isEmpty(yield* create(ThreadId.make("missing-parent")));
+      assert.isEmpty(yield* create(F));
+      assert.isEmpty(yield* create(A, ProjectId.make("different-project")));
+      yield* seed(thread(A, R, "subagent", { archivedAt: now }));
+      assert.isEmpty(yield* create(A));
+      yield* seed(thread(A, R, "subagent", { deletedAt: now }));
+      assert.isEmpty(yield* create(A));
+      assert.isNull(yield* store.findThread(B));
+      yield* seed(thread(A, R, "subagent"));
+      assert.lengthOf(yield* create(A), 1);
+      assert.equal((yield* store.getThread(B)).lineage.parentThreadId, A);
+    }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("lifecycle child result writes retain their child source while targeting the owner", () =>
   Effect.gen(function* () {
     const sink = yield* EventSink.EventSinkV2;

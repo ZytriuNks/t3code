@@ -2111,7 +2111,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   const sourceForPlannedThread = Effect.fn("Orchestrator.sourceForPlannedThread")(
     function* (thread: OrchestrationV2AppThread) {
-      if ((yield* projectionStore.getThreadShell(thread.id)) !== null)
+      if ((yield* projectionStore.findThread(thread.id)) !== null)
         return yield* resolveSource(thread.id);
       if (
         thread.lineage.relationshipToParent !== "subagent" ||
@@ -2125,7 +2125,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const path: Array<Pick<OrchestrationV2AppThread, "id" | "lifecycleRevision">> = [thread];
       let parent = byId.get(parentId)!;
       while (true) {
-        const shell = yield* projectionStore.getThreadShell(parent.id);
+        const shell = yield* projectionStore.findThread(parent.id);
         if (shell === null)
           return yield* new OrchestratorProjectionError({
             threadId: parent.id,
@@ -5162,6 +5162,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       createdBy: command.createdBy,
       creationSource: command.creationSource,
       id: command.threadId,
+      lifecycleRevision: 0,
       projectId: command.projectId,
       title: command.title,
       ...(command.titleRenamed === true ? { titleRenamed: true } : {}),
@@ -19471,7 +19472,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const parentArchivedAt = (yield* findThread(command.threadId))?.archivedAt ?? null;
         if (command.type === "thread.archive" && parentArchivedAt === null) {
           const { subagents } = yield* projectionStore
-            .getThreadRecords(command.threadId, ["subagents"])
+            .getThreadRecords(command.threadId, ["subagents"], {
+              omitSettledSubagents: true,
+              archiveWorkOnly: true,
+            })
             .pipe(mapDispatchError(command));
           if (hasRunningDelegatedTasks(subagents)) {
             return yield* new OrchestratorDispatchError({
@@ -19488,7 +19492,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           if (command.type === "thread.archive") {
             if (sideChatArchivedAt !== null) continue;
             const { subagents } = yield* projectionStore
-              .getThreadRecords(threadId, ["subagents"])
+              .getThreadRecords(threadId, ["subagents"], {
+                omitSettledSubagents: true,
+                archiveWorkOnly: true,
+              })
               .pipe(mapDispatchError(command));
             if (hasRunningDelegatedTasks(subagents)) continue;
           } else if (
@@ -20051,26 +20058,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
 
     // Recheck under the lock; the user may have raised modes since sender preflight.
+    const dispatchThread = yield* findThread(commandThreadId(command));
     const limit = yield* DispatchModeLimit;
-    if (limit !== undefined) {
+    if (limit !== undefined && dispatchThread !== null) {
       // Fork and merge-back sources are unlocked; validate the modes copied by their dispatch.
-      const threadId = commandThreadId(command);
-      const shell = yield* projectionStore
-        .getThreadShell(threadId)
-        .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
-      if (shell !== null) yield* refuseAboveDispatchModeLimit(command, threadId, shell);
+      yield* refuseAboveDispatchModeLimit(command, commandThreadId(command), dispatchThread);
     }
 
     const expected = yield* ThreadLifecycleGuard.DispatchLifecycleGuard;
-    const dispatchShell = yield* projectionStore
-      .getThreadShell(commandThreadId(command))
-      .pipe(
-        Effect.mapError(
-          (cause) => new OrchestratorProjectionError({ threadId: commandThreadId(command), cause }),
-        ),
-      );
     const lifecycleGuard =
-      dispatchShell === null
+      dispatchThread === null
         ? undefined
         : (expected ?? (yield* resolveSource(commandThreadId(command))));
     if (
@@ -20106,7 +20103,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
     const plan = yield* dispatchOnce(command, cascadeIds, pendingRestartStop).pipe(
       Effect.tap(() =>
-        dispatchShell !== null &&
+        dispatchThread !== null &&
         [
           "message.dispatch",
           "queue.resume",
@@ -20580,7 +20577,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         );
       captured ??= yield* resolveSource(command.threadId);
       for (const row of before.providerThreads) {
-        if (row.providerSessionId === null || (row.pendingBackgroundTasks?.length ?? 0) === 0)
+        // A native child can still have a running turn item without a background-task roster.
+        if (
+          row.providerSessionId === null ||
+          ((row.pendingBackgroundTasks?.length ?? 0) === 0 &&
+            row.appThreadId === command.threadId &&
+            row.ownerNodeId === null)
+        )
           continue;
         const session = yield* providerSessions
           .get(row.providerSessionId)
@@ -20720,12 +20723,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const source = yield* ThreadLifecycleGuard.DispatchLifecycleGuard;
     if (source !== undefined)
       ids.push(source.threadId, ...(source.prerequisites ?? []).map((guard) => guard.threadId));
-    const roots = yield* Effect.forEach(ids, (id) =>
-      ownership.resolveRoot(id).pipe(
+    const roots = yield* Effect.forEach(ids, (id) => {
+      // A newly created thread owns its key. Dispatch rejects any existing id or tombstone.
+      if (command.type === "thread.create" && id === command.threadId) return Effect.succeed(id);
+      return ownership.resolveRoot(id).pipe(
         Effect.catchTags({ ProjectionStoreThreadNotFoundError: () => Effect.succeed(id) }),
         Effect.mapError((cause) => new OrchestratorProjectionError({ threadId: id, cause })),
-      ),
-    );
+      );
+    });
     return yield* ownership.withRoots(roots, effect);
   });
 

@@ -148,8 +148,9 @@ describe("Spec: Provider Event Ingestion", () => {
             title: "Inspect checkout",
           }),
         ),
-        // The user archives the member while the workflow still reports it.
+        // A workflow member belongs to the parent's lifecycle, not a separate archive root.
         Story.when(Thread.archive(member)),
+        Story.rejected("OrchestratorDispatchError", /subagent_target/),
         Story.emit(
           Provider.nativeGrandchild(parent, {
             parent: coordinator,
@@ -179,7 +180,7 @@ describe("Spec: Provider Event Ingestion", () => {
         Story.projection(member, (p) => {
           assert.equal(p.thread.title, "Review checkout");
           assert.equal(p.thread.modelSelection.model, "gpt-6.1-sol");
-          assert.isNotNull(p.thread.archivedAt);
+          assert.isNull(p.thread.archivedAt);
           assert.equal(p.thread.lineage.parentThreadId, coordinator);
         }),
         Story.events(member, (events) =>
@@ -192,6 +193,15 @@ describe("Spec: Provider Event Ingestion", () => {
         ),
         Story.emit(Provider.nativeChild(parent, { child: coordinator, status: "completed" })),
         Story.emit(Provider.turnCompleted(parent)),
+        Story.when(Thread.archive(parent)),
+        Story.call(Provider.unloadThread, { threadId: parent, awaitRetirement: true }),
+        Story.succeed(Provider.unloadThread),
+        Story.projection(member, (p) => {
+          assert.isNotNull(p.thread.archivedAt);
+          assert.equal(p.thread.title, "Review checkout");
+          assert.equal(p.thread.modelSelection.model, "gpt-6.1-sol");
+          assert.equal(p.thread.lineage.parentThreadId, coordinator);
+        }),
       );
     },
   );
