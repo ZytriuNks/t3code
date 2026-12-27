@@ -1149,9 +1149,14 @@ const layerBase: Layer.Layer<
         const run = runs[0];
         const replacement = attempts.find((offered) => offered.id === run?.activeAttemptId);
         const binding = providerThreads.find((offered) => offered.id === run?.providerThreadId);
+        const stopped =
+          run?.status === "interrupted" &&
+          replacement?.status === "interrupted" &&
+          terminal.payload.status === "interrupted";
         if (
-          run?.status !== "starting" ||
-          replacement?.status !== "pending" ||
+          run === undefined ||
+          replacement === undefined ||
+          (!stopped && (run.status !== "starting" || replacement.status !== "pending")) ||
           binding === undefined ||
           replacement.id === attempt.id ||
           replacement.reason !== "steering_restart" ||
@@ -1165,10 +1170,31 @@ const layerBase: Layer.Layer<
           binding.providerInstanceId !== run.providerInstanceId
         )
           return [];
+        // Stop can cancel a wedged restart before its interrupt returns. Only a dispatched
+        // interrupt for this turn, committed with the replacement's stop, can finish it.
+        if (stopped) {
+          const [interrupt] = yield* sql`
+            SELECT 1 FROM orchestration_v2_effect_outbox AS stop
+            WHERE stop.thread_id = ${guard.threadId} AND stop.effect_type = 'provider-turn.interrupt'
+              AND stop.status IN ('running', 'succeeded')
+              AND json_extract(stop.payload_json, '$.providerThreadId') = ${providerThread.id}
+              AND json_extract(stop.payload_json, '$.providerTurnId') = ${providerTurn.id}
+              AND json_extract(stop.payload_json, '$.providerSessionId') = ${input.restartTerminalSessionId}
+              AND EXISTS (
+                SELECT 1 FROM orchestration_events AS event
+                WHERE event.command_id = stop.command_id AND event.stream_id = stop.thread_id
+                  AND event.aggregate_kind = 'thread' AND event.application_event_version = 2
+                  AND event.event_type = 'run.updated'
+                  AND json_extract(event.payload_json, '$.id') = ${run.id}
+                  AND json_extract(event.payload_json, '$.activeAttemptId') = ${replacement.id}
+                  AND json_extract(event.payload_json, '$.status') = 'interrupted'
+              ) LIMIT 1`;
+          if (!interrupt) return [];
+        }
         const candidates = yield* sql<{ readonly effect_id: string }>`
           SELECT effect_id FROM orchestration_v2_effect_outbox
           WHERE thread_id = ${guard.threadId} AND effect_type = 'provider-turn.restart'
-            AND status IN ('pending', 'running')
+            AND ${stopped ? sql`status = 'cancelled'` : sql`status IN ('pending', 'running')`}
             AND json_extract(payload_json, '$.runId') = ${guard.runId}
             AND json_extract(payload_json, '$.interruptedAttemptId') = ${attempt.id}
             AND json_extract(payload_json, '$.providerThreadId') = ${providerThread.id}

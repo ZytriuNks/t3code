@@ -1115,15 +1115,23 @@ export const layer: Layer.Layer<
             }
             if (input.writeIfRunCurrent === undefined) {
               const update = events[0];
+              // An adapter may end the root turn without sending another provider_turn.updated.
+              // Its normalized payload uses the stored thread, so check the reported identity too.
+              const reported = input.event;
+              const restartTerminal =
+                reported.type === "turn.terminal"
+                  ? events.some(
+                      (event) =>
+                        event.type === "provider-turn.updated" &&
+                        event.payload.id === reported.providerTurnId &&
+                        event.payload.providerThreadId === reported.providerThreadId,
+                    )
+                  : reported.type === "provider_turn.updated" &&
+                    isEndedProviderTurn(reported.providerTurn.status);
               return yield* eventSink
                 .write({
                   lifecycleGuard: input.lifecycleGuard,
-                  ...(input.event.type === "provider_turn.updated" &&
-                  ["completed", "interrupted", "failed", "cancelled"].includes(
-                    input.event.providerTurn.status,
-                  )
-                    ? { restartTerminalSessionId: input.providerSessionId }
-                    : {}),
+                  ...(restartTerminal ? { restartTerminalSessionId: input.providerSessionId } : {}),
                   ...(compareAtCommit && { skipUnchangedNode: true }),
                   ...(input.keepLaterEnd === true && {
                     onlyIf: endedAfterSnapshot(input).pipe(

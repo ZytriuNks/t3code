@@ -312,6 +312,7 @@ export const ProviderSessionManagerV2Error = Schema.Union([
 ]);
 export type ProviderSessionManagerV2Error = typeof ProviderSessionManagerV2Error.Type;
 const isProviderSessionManagerV2Error = Schema.is(ProviderSessionManagerV2Error);
+const isProviderAdapterError = Schema.is(ProviderAdapter.ProviderAdapterError);
 
 export interface ProviderSessionManagerV2Shape {
   readonly shutdown: Effect.Effect<void>;
@@ -4411,13 +4412,15 @@ export const layerWithOptions = (
               ),
             );
           }),
-          Effect.mapError(
-            (cause) =>
-              new ProviderAdapter.ProviderAdapterEventStreamError({
-                driver: entry.runtime.driver,
-                providerSessionId: entry.runtime.providerSessionId,
-                cause,
-              }),
+          Effect.mapError((cause) =>
+            isProviderAdapterError(cause)
+              ? cause
+              : new ProviderAdapter.ProviderAdapterEventStreamError({
+                  driver: entry.runtime.driver,
+                  providerSessionId: entry.runtime.providerSessionId,
+                  raisedByT3: true,
+                  cause,
+                }),
           ),
           Effect.ensuring(sessionUpdates.cancel),
           Effect.exit,

@@ -3,6 +3,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   CommandId,
+  EventId,
   MessageId,
   NodeId,
   ProviderSessionId,
@@ -804,6 +805,106 @@ it.effect.each(["detach", "reuse"] as const)(
         projection.providerThreads.find((thread) => thread.id === fixture.replacement.id)
           ?.providerSessionId,
         fixture.replacement.providerSessionId,
+      );
+    }).pipe(Effect.provide(Layer.fresh(layerTest))),
+);
+
+it.effect("uses a standalone terminal signal only for its matching superseded provider turn", () =>
+  Effect.gen(function* () {
+    const fixture = yield* seedRestartAcknowledgement();
+    const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const terminal = {
+      type: "turn.terminal" as const,
+      driver: CODEX_DRIVER,
+      providerThreadId: fixture.oldThread.id,
+      providerTurnId: fixture.input.event.providerTurn.id,
+      runOrdinal: fixture.run.ordinal,
+      status: "interrupted" as const,
+      failure: null,
+      threadDisposition: "reusable" as const,
+    };
+    assert.isEmpty(
+      yield* ingestor.ingestNormalized({
+        ...fixture.input,
+        event: { ...terminal, providerThreadId: ProviderThreadId.make("different-thread") },
+      }),
+    );
+    assert.isEmpty(
+      yield* ingestor.ingestNormalized({
+        ...fixture.input,
+        providerSessionId: ProviderSessionId.make("different-session"),
+        event: terminal,
+      }),
+    );
+    const accepted = yield* ingestor.ingestNormalized({ ...fixture.input, event: terminal });
+    assert.deepEqual(
+      accepted.map(({ event }) => event.type),
+      ["provider-turn.updated"],
+    );
+    const after = yield* projections.getThreadProjection(fixture.input.threadId);
+    assert.equal(after.providerTurns[0]?.status, "interrupted");
+    assert.deepEqual(after.runs[0], fixture.run);
+    assert.deepEqual(after.attempts[1], fixture.nextAttempt);
+    assert.isEmpty(yield* ingestor.ingestNormalized({ ...fixture.input, event: terminal }));
+  }).pipe(Effect.provide(Layer.fresh(layerTest))),
+);
+
+it.effect(
+  "a cancelled restart alone cannot authorize a late interrupt after the replacement stops",
+  () =>
+    Effect.gen(function* () {
+      const fixture = yield* seedRestartAcknowledgement("reuse");
+      const { input, run, nextAttempt, now } = fixture;
+      const sink = yield* EventSink.EventSinkV2;
+      const sql = yield* SqlClient.SqlClient;
+      const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
+      const stopId = CommandId.make("stop:unrelated-turn");
+      const common = { threadId: input.threadId, runId: run.id, occurredAt: now };
+      yield* sink.commitCommand({
+        commandId: stopId,
+        threadId: input.threadId,
+        commandType: "run.interrupt",
+        acceptedAt: now,
+        events: [
+          {
+            ...common,
+            type: "run.updated",
+            id: EventId.make("stop:run"),
+            payload: { ...run, status: "interrupted", completedAt: now },
+          },
+          {
+            ...common,
+            type: "run-attempt.updated",
+            id: EventId.make("stop:attempt"),
+            payload: { ...nextAttempt, status: "interrupted", completedAt: now },
+          },
+        ],
+        effects: [
+          {
+            id: "stop:interrupt",
+            threadId: input.threadId,
+            commandId: stopId,
+            request: {
+              type: "provider-turn.interrupt",
+              providerSessionId: input.providerSessionId,
+              providerThreadId: fixture.oldThread.id,
+              providerTurnId: ProviderTurnId.make("another-turn"),
+            },
+          },
+        ],
+      });
+      yield* sql`UPDATE orchestration_v2_effect_outbox SET status='cancelled' WHERE effect_id=${fixture.effect.id}`;
+      yield* sql`UPDATE orchestration_v2_effect_outbox SET status='succeeded' WHERE effect_id='stop:interrupt'`;
+      const sequence = yield* sink.latestSequence();
+      assert.isEmpty(yield* ingestor.ingestNormalized(input));
+      yield* sql`UPDATE orchestration_v2_effect_outbox SET payload_json=json_set(payload_json,'$.providerTurnId',${input.event.providerTurn.id}), command_id='unrelated' WHERE effect_id='stop:interrupt'`;
+      assert.isEmpty(yield* ingestor.ingestNormalized(input));
+      assert.equal(yield* sink.latestSequence(), sequence);
+      yield* sql`UPDATE orchestration_v2_effect_outbox SET command_id=${stopId} WHERE effect_id='stop:interrupt'`;
+      assert.deepEqual(
+        (yield* ingestor.ingestNormalized(input)).map(({ event }) => event.type),
+        ["provider-turn.updated"],
       );
     }).pipe(Effect.provide(Layer.fresh(layerTest))),
 );
