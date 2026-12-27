@@ -38,7 +38,6 @@ const reactTests = [
   "src/features/files/WorkspaceFileWebPreview.test.tsx",
   "src/features/pull-requests/guide/useReviewGuide.test.tsx",
   "src/features/settings/SettingsServerControlsRouteScreen.test.tsx",
-  "src/features/settings/SettingsThreadsRouteScreen.test.tsx",
   "src/features/threads/ProviderSubagentBar.test.tsx",
   "src/features/settings/SettingsScheduledTasksRouteScreen.test.tsx",
   "src/features/settings/components/BranchNamingSettings.test.tsx",

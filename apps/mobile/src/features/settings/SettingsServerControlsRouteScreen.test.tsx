@@ -59,6 +59,7 @@ vi.mock("./components/SourceControlProvidersSection", () => ({
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({}) }));
 vi.mock("../../state/session", () => ({
+  useEnvironmentScope: (id: string) => !mocks.readOnly.has(id),
   readEnvironmentScope: (id: string) => !mocks.readOnly.has(id),
   useEnvironmentsWithScope: () =>
     new Set(
@@ -77,7 +78,27 @@ vi.mock("../threads/thread-settings-options", () => ({
   withManagedRuntimeModeLimits: (choices: readonly unknown[]) => choices,
 }));
 vi.mock("../../components/ui/ScreenScrollView", () => ({ ScreenScrollView: Children }));
-vi.mock("../../components/ui/AppText", () => ({ AppText: Children }));
+vi.mock("../../components/ui/AppText", () => ({
+  AppText: Children,
+  AppTextInput: ({
+    accessibilityLabel,
+    editable,
+    value,
+    onChangeText,
+  }: {
+    accessibilityLabel: string;
+    editable?: boolean;
+    value: string;
+    onChangeText: (next: string) => void;
+  }) => (
+    <input
+      aria-label={accessibilityLabel}
+      disabled={editable === false}
+      value={value}
+      onInput={(event) => onChangeText(event.currentTarget.value)}
+    />
+  ),
+}));
 vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("../../components/ui/Notice", () => ({ Notice: () => null }));
 vi.mock("../../components/ui/Button", () => ({
@@ -106,7 +127,10 @@ vi.mock("./components/SettingsEnvironmentFilterHeader", () => ({
 vi.mock("./components/DatabaseStorageNotice", () => ({ DatabaseStorageNotice: () => null }));
 vi.mock("./components/SettingsSection", () => ({
   SettingsSection: ({ title, children }: { title?: string; children?: ReactNode }) => (
-    <section data-section={title}>{children}</section>
+    <section data-section={title}>
+      {title && <h2>{title}</h2>}
+      {children}
+    </section>
   ),
 }));
 vi.mock("../../components/ui/ListChoiceRow", () => ({
@@ -357,6 +381,100 @@ function button(label: string) {
   expect(control, `button ${label}`).toBeDefined();
   return control!;
 }
+
+describe("no-project chats base directory", () => {
+  const target = (directory = "", locked = false) => {
+    const server = environment("server", "env-server", { scratchBaseDirectory: directory });
+    return {
+      ...server,
+      serverConfig: {
+        ...server.serverConfig,
+        scratchWorkspaceRoot: "/scratch",
+        ...(locked && { managedPolicy: { lockedSettings: ["scratchBaseDirectory"] } }),
+      },
+    };
+  };
+  const directoryInput = () =>
+    container.querySelector<HTMLInputElement>(
+      '[aria-label="No-project chats base directory on env-server"]',
+    );
+  function typeDirectory(value: string) {
+    const input = directoryInput();
+    expect(input).not.toBeNull();
+    act(() => {
+      input!.value = value;
+      input!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+
+  it("shows the no-project chats base directory on an environment that supports scratch folders", () => {
+    mocks.targets = [target()];
+    act(() => root.render(<SettingsThreadsRouteScreen />));
+    expect(container.textContent).toContain("No-project chats");
+    expect(directoryInput()).not.toBeNull();
+  });
+
+  it("saves a new no-project chats base directory", async () => {
+    mocks.targets = [target()];
+    act(() => root.render(<SettingsThreadsRouteScreen />));
+    typeDirectory("/srv/scratch");
+    await act(async () => button("Save").click());
+    expect(mocks.updateSettings).toHaveBeenCalledExactlyOnceWith({
+      environmentId: "server",
+      input: { patch: { scratchBaseDirectory: "/srv/scratch" } },
+    });
+  });
+
+  it("clears the base directory back to the default scratch folder", async () => {
+    mocks.targets = [target("/srv/scratch")];
+    act(() => root.render(<SettingsThreadsRouteScreen />));
+    await act(async () => button("Use default").click());
+    expect(mocks.updateSettings).toHaveBeenCalledExactlyOnceWith({
+      environmentId: "server",
+      input: { patch: { scratchBaseDirectory: "" } },
+    });
+  });
+
+  it("hides the base directory on a project scope", () => {
+    mocks.targets = [target()];
+    mocks.projectSelected = true;
+    act(() => root.render(<SettingsThreadsRouteScreen />));
+    expect(container.textContent).not.toContain("No-project chats");
+    expect(directoryInput()).toBeNull();
+  });
+
+  it("hides the base directory when the environment cannot host scratch folders", () => {
+    mocks.targets = [environment("server", "env-server")];
+    act(() => root.render(<SettingsThreadsRouteScreen />));
+    expect(container.textContent).not.toContain("No-project chats");
+    expect(directoryInput()).toBeNull();
+  });
+
+  it.each(["read-only session", "managed setting"])(
+    "prevents editing and resetting a %s",
+    async (reason) => {
+      mocks.targets = [target("/srv/scratch", reason === "managed setting")];
+      if (reason === "read-only session") mocks.readOnly.add("server");
+      act(() => root.render(<SettingsThreadsRouteScreen />));
+      expect(directoryInput()?.disabled).toBe(true);
+      const reset = button("Use default");
+      expect(reset.disabled).toBe(true);
+      await act(async () => reset.click());
+      expect(mocks.updateSettings).not.toHaveBeenCalled();
+    },
+  );
+
+  it("checks the current write grant before saving a scratch directory draft", async () => {
+    mocks.targets = [target()];
+    act(() => root.render(<SettingsThreadsRouteScreen />));
+    typeDirectory("/srv/scratch");
+    const save = button("Save");
+    expect(save.disabled).toBe(false);
+    mocks.readOnly.add("server");
+    await act(async () => save.click());
+    expect(mocks.updateSettings).not.toHaveBeenCalled();
+  });
+});
 
 describe("source control page", () => {
   it("keeps the agent credit controls", () => {

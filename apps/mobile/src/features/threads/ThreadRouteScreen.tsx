@@ -899,40 +899,42 @@ function ThreadRouteContent(
     const sourceKey = scopedThreadKey(sourceThread.environmentId, sourceThread.threadId);
     continuationBusyRef.current = true;
     setIsContinuingInNewThread(true);
-    try {
-      const draftId = await prepareThreadContinuationDraft({
-        sourceThread,
-        sourceTitle: selectedThread.title,
-        project: {
-          environmentId: selectedThread.environmentId,
-          projectId: selectedThread.projectId,
-        },
-        canContinue: () =>
-          navigation.isFocused() &&
-          continuationSourceKeyRef.current === sourceKey &&
-          readEnvironmentScope(sourceThread.environmentId, AuthOrchestrationOperateScope),
-      });
-      if (draftId === null) return;
-      selectDetail({
-        name: "Thread",
-        params: {
-          draft: {
-            draftId,
-            environmentId: String(sourceThread.environmentId),
-            projectId: String(selectedThread.projectId),
-            title: selectedThreadProject.title,
+    await prepareThreadContinuationDraft({
+      sourceThread,
+      sourceTitle: selectedThread.title,
+      project: {
+        environmentId: selectedThread.environmentId,
+        projectId: selectedThread.projectId,
+      },
+      canContinue: () =>
+        navigation.isFocused() &&
+        continuationSourceKeyRef.current === sourceKey &&
+        readEnvironmentScope(sourceThread.environmentId, AuthOrchestrationOperateScope),
+    })
+      .then((draftId) => {
+        if (draftId === null) return;
+        selectDetail({
+          name: "Thread",
+          params: {
+            draft: {
+              draftId,
+              environmentId: String(sourceThread.environmentId),
+              projectId: String(selectedThread.projectId),
+              title: selectedThreadProject.title,
+            },
           },
-        },
+        });
+      })
+      .catch((error: unknown) => {
+        Dialog.alert(
+          gt`Could not prepare a new thread`,
+          error instanceof Error ? error.message : gt`Drafts could not be loaded.`,
+        );
+      })
+      .finally(() => {
+        continuationBusyRef.current = false;
+        setIsContinuingInNewThread(false);
       });
-    } catch (error) {
-      Dialog.alert(
-        gt`Could not prepare a new thread`,
-        error instanceof Error ? error.message : gt`Drafts could not be loaded.`,
-      );
-    } finally {
-      continuationBusyRef.current = false;
-      setIsContinuingInNewThread(false);
-    }
   };
   const openPullRequest = useOpenPullRequest();
   const mergeBack = useAtomCommand(threadEnvironment.mergeBack, "merge thread back");

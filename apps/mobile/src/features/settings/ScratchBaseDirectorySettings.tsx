@@ -1,8 +1,11 @@
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import { T, useGT } from "gt-react-native";
 import { useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
+import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsSection } from "./components/SettingsSection";
@@ -44,22 +47,30 @@ function ScratchBaseDirectoryField({ target }: { readonly target: SettingsTarget
     label: "no-project chats base directory update",
     reportFailure: true,
   });
+  const canWrite = useEnvironmentScope(target.environmentId, AuthSettingsWriteScope);
+  const disabled =
+    saving ||
+    !canWrite ||
+    isManagedSettingPath(target.serverConfig.managedPolicy, "scratchBaseDirectory");
   const nextValue = (draft ?? value).trim();
 
   async function save(directory: string) {
-    if (pending.current) return;
+    if (
+      disabled ||
+      pending.current ||
+      !readEnvironmentScope(target.environmentId, AuthSettingsWriteScope)
+    )
+      return;
     pending.current = true;
     setSaving(true);
-    try {
-      const result = await updateSettings({
-        environmentId: target.environmentId,
-        input: { patch: { scratchBaseDirectory: directory } },
-      });
-      if (result._tag !== "Failure") setDraft(null);
-    } finally {
+    const result = await updateSettings({
+      environmentId: target.environmentId,
+      input: { patch: { scratchBaseDirectory: directory } },
+    }).finally(() => {
       pending.current = false;
       setSaving(false);
-    }
+    });
+    if (result._tag !== "Failure") setDraft(null);
   }
 
   return (
@@ -77,14 +88,14 @@ function ScratchBaseDirectoryField({ target }: { readonly target: SettingsTarget
         autoCapitalize="none"
         autoCorrect={false}
         returnKeyType="done"
-        editable={!saving}
+        editable={!disabled}
       />
       <View className="flex-row gap-3">
         {nextValue !== value ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={gt`Save no-project chats base directory on ${{ environment: target.label }}`}
-            disabled={saving}
+            disabled={disabled}
             onPress={() => void save(nextValue)}
             className="min-h-11 justify-center rounded-full bg-subtle-strong px-4 py-2 active:opacity-70"
           >
@@ -95,7 +106,7 @@ function ScratchBaseDirectoryField({ target }: { readonly target: SettingsTarget
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={gt`Use default no-project chats directory on ${{ environment: target.label }}`}
-            disabled={saving}
+            disabled={disabled}
             onPress={() => void save("")}
             className="min-h-11 justify-center rounded-full bg-subtle px-4 py-2 active:opacity-70"
           >
