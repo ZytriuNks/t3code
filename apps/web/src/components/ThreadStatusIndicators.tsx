@@ -1223,17 +1223,24 @@ export function ThreadStatusLabel({
         <span
           role="img"
           aria-label={label}
-          className={`inline-flex items-center gap-1 text-3xs ${status.colorClass}`}
+          className={cn(
+            "inline-flex items-center",
+            compact ? "size-3.5 shrink-0 justify-center" : "gap-1 text-3xs",
+            status.colorClass,
+          )}
         />
       }
       label={label}
     >
       <span
-        className={`h-1.5 w-1.5 rounded-full ${status.dotClass} ${
-          status.pulse ? "motion-safe:animate-status-pulse" : ""
-        }`}
+        className={cn(
+          "rounded-full",
+          compact ? "size-[9px]" : "size-1.5",
+          status.dotClass,
+          status.pulse && "motion-safe:animate-status-pulse",
+        )}
       />
-      <span className="hidden md:inline">{label}</span>
+      {!compact && <span className="hidden md:inline">{label}</span>}
     </SharedTooltipTrigger>
   );
 }

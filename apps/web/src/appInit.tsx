@@ -55,6 +55,7 @@ import {
 import { syncBrowserChromeTheme } from "./hooks/useTheme";
 import { startThreadVisitedMigration } from "./hooks/useThreadVisitedMigration";
 import { installDesktopPasteAsText } from "./lib/desktopPasteAsText";
+import { installDesktopSystemContextMenu } from "./lib/desktopSystemContextMenu";
 import { syncDocumentPinchZoomAttribute } from "./lib/pinchZoom";
 import {
   syncDocumentElectronPlatformClasses,
@@ -292,6 +293,7 @@ export function startAppServices(): AppRouter {
   if (isElectron) {
     syncDocumentElectronPlatformClasses(navigator.platform);
     syncDocumentWindowControlsOverlayClass();
+    installDesktopSystemContextMenu(window.desktopBridge);
   }
 
   syncDocumentPinchZoomAttribute();

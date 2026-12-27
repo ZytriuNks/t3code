@@ -4,7 +4,6 @@
 
 import type { ElementContent } from "hast";
 import type { PhrasingContent } from "mdast";
-import type {} from "remark-math";
 import { decodeString } from "micromark-util-decode-string";
 import type { mediaKindFromPath } from "./mediaPreview.ts";
 import {
@@ -545,7 +544,11 @@ export function isMarkdownFileLinkLabel(label: string, href: string): boolean {
 export function literalFileLinkLabel(
   source: string,
   href: string,
-  children: ReadonlyArray<PhrasingContent | ElementContent>,
+  children: ReadonlyArray<
+    | PhrasingContent
+    | ElementContent
+    | { type: "inlineMath"; position?: PhrasingContent["position"] }
+  >,
 ): string | null {
   if (!href.includes("$") && !href.includes("%24")) return null;
   let label = "";
@@ -1424,6 +1427,14 @@ export function absoluteFilePathMatches(
   const paths: AbsoluteFilePathMatch[] = [];
   const pattern = windowsDrivePaths === false ? BARE_ABSOLUTE_PATH : BARE_ABSOLUTE_OR_DRIVE_PATH;
   for (const match of text.matchAll(pattern)) {
+    // Unparsed citation attributes are literal text, not prose links. Words can emit
+    // the unfinished attribute list separately from the directive name.
+    if (
+      (match[1] === '"' || match[1] === "'") &&
+      text.endsWith("{path=", match.index) &&
+      (match.index === 6 || text.includes(":codex-file-citation"))
+    )
+      continue;
     const candidate = match[2]!;
     const cut = scriptPunctuationAfterAscii(candidate);
     const source = cut > 0 ? throughFullWidthGroups(candidate, cut) : candidate;

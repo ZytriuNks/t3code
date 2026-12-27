@@ -105,6 +105,8 @@ import { isMacPlatform } from "../lib/utils";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { makeWorkspaceFileDropHandlers } from "./chat/workspaceFileDrop";
 import {
+  readEnvironmentSupportsPinning,
+  readEnvironmentSupportsTitleRegeneration,
   readThreadShell,
   useProjects,
   useDelegatedUnderParent,
@@ -235,8 +237,7 @@ import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { CommandDialogTrigger } from "./ui/command";
 import { useClientSettings, updateClientSettings } from "~/hooks/useSettings";
-import { environmentServerConfigsAtom, primaryServerKeybindingsAtom } from "../state/server";
-import { appAtomRegistry } from "../rpc/atomRegistry";
+import { primaryServerKeybindingsAtom } from "../state/server";
 import {
   derivePhysicalProjectKey,
   getProjectOrderKey,
@@ -3798,19 +3799,6 @@ function useLegacySidebarThreads(input: {
   };
 }
 
-function readEnvironmentCapabilities(environmentId: EnvironmentId) {
-  return appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.environment
-    .capabilities;
-}
-
-function readEnvironmentSupportsPinning(environmentId: EnvironmentId): boolean {
-  return readEnvironmentCapabilities(environmentId)?.threadPinning === true;
-}
-
-function readEnvironmentSupportsTitleRegeneration(environmentId: EnvironmentId): boolean {
-  return readEnvironmentCapabilities(environmentId)?.threadTitleRegeneration === true;
-}
-
 export default function LegacySidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
   const { t } = useI18n();
   const [sectionExpanded, setSectionExpanded] = useLocalStorage(
@@ -3871,7 +3859,7 @@ export default function LegacySidebar({ routeReveal }: { routeReveal: SidebarRou
           : [],
       ),
     ))();
-  const { orderedProjects, physicalToLogicalKey, projectPhysicalKeyByScopedRef, sidebarProjects } =
+  const { physicalToLogicalKey, projectPhysicalKeyByScopedRef, sidebarProjects } =
     useLegacySidebarProjects();
   const { sortedProjects } = useSortedLegacySidebarProjects({
     sidebarProjects,

@@ -2,6 +2,7 @@ import { TimelineRowDataCtx } from "./timelineRowContext";
 import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
 import { resolveTimelineMinimapPreview, type TimelineMinimapItem } from "./timelineMinimapItems";
 import {
+  use,
   useImperativeHandle,
   useRef,
   useState,
@@ -112,7 +113,25 @@ export function TimelineMinimap({
 
   const resolvedActiveIndex =
     activeIndex !== null && activeIndex < items.length ? activeIndex : null;
-  const activeItem = resolvedActiveIndex === null ? null : (items[resolvedActiveIndex] ?? null);
+  const active = resolvedActiveIndex === null ? null : (items[resolvedActiveIndex] ?? null);
+  const rowData = active ? use(TimelineRowDataCtx) : null;
+  const userRow = active && rowData?.get(active.id);
+  let assistantText = active?.assistantText ?? null;
+  if (active && rowData) {
+    for (let index = active.rowIndex + 1; index < rows.length; index++) {
+      const row = rowData.get(rows[index]!.id);
+      if (row?.kind !== "message") continue;
+      if (row.message.role === "user") break;
+      if (row.message.role === "assistant") assistantText = row.message.text;
+    }
+  }
+  const activeItem = resolveTimelineMinimapPreview(
+    active && {
+      ...active,
+      userText: userRow?.kind === "message" ? userRow.message.text : active.userText,
+      assistantText,
+    },
+  );
   const navigationInteractive =
     resolveTimelineMinimapNavigationInteractive(hitStripWidth) && !passThrough;
   const activeTopPercent =

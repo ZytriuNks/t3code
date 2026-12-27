@@ -449,7 +449,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
     </ContextChip>
   );
   const trigger =
-    children === undefined ? (
+    children === undefined || !hasPrimaryAction ? (
       chip
     ) : (
       // Draggable links stop Chromium's triple-click line selection unless text stays selectable.
@@ -457,9 +457,8 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
         {...nativeDrag}
         href={href}
         className="select-text"
-        aria-haspopup={hasPrimaryAction ? undefined : "menu"}
         data-markdown-copy={copyMarkdown}
-        onClick={hasPrimaryAction ? handlePrimaryClick : handleContextMenu}
+        onClick={handlePrimaryClick}
         onAuxClick={preventMiddleClick}
         onContextMenu={handleContextMenu}
         onKeyDown={openContextMenuFromKeyboard}

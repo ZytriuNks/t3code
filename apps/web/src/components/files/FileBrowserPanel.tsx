@@ -430,7 +430,7 @@ export default function FileBrowserPanel({
     onSearchChange: (value) => {
       if (value === null && !rebuildingTreeRef.current) setQuery("");
     },
-    unsafeCSS: PIERRE_TREE_UNSAFE_CSS,
+    unsafeCSS: FILE_BROWSER_TREE_UNSAFE_CSS,
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- makes the Pierre tree model re-render row decorations when loading directories change
   useEffect(() => {
@@ -810,39 +810,48 @@ export default function FileBrowserPanel({
           </div>
         ) : null
       ) : (
-        <FileTree
-          model={model}
-          aria-label={gt`${{ projectName }} files`}
-          className="min-h-0 flex-1 overflow-hidden"
-          onClickCapture={(event) => {
-            if (
-              event.defaultPrevented ||
-              event.button !== 0 ||
-              event.ctrlKey ||
-              event.metaKey ||
-              event.shiftKey ||
-              event.altKey ||
-              dragMention.isDragInProgress()
-            ) {
-              return;
-            }
-            // Pierre emits no change for its sole selected row; read before the click to avoid double opens.
-            const selected = model.getSelectedPaths();
-            const path = selected.length === 1 ? selected[0] : undefined;
-            if (!path || entryKindsRef.current.get(path) !== "file") return;
-            const clickedSelectedRow = event.nativeEvent
-              .composedPath()
-              .some(
-                (node) =>
-                  node instanceof HTMLElement && node.getAttribute("data-item-path") === path,
-              );
-            if (!clickedSelectedRow) return;
-            treeSelectionPathRef.current = path;
-            onOpenFile(panelPath(path), event.detail >= 2 ? "kept" : "preview");
-          }}
-          style={pierreTreeStyle(resolvedTheme)}
-          onPointerOver={titleClippedPierreTreeRow}
-        />
+        <div ref={setFileTreeHost} className="relative min-h-0 flex-1">
+          <FileTree
+            model={model}
+            aria-label={gt`${{ projectName }} files`}
+            className="size-full min-h-0 overflow-hidden"
+            onClickCapture={(event) => {
+              if (
+                event.defaultPrevented ||
+                event.button !== 0 ||
+                event.ctrlKey ||
+                event.metaKey ||
+                event.shiftKey ||
+                event.altKey ||
+                dragMention.isDragInProgress()
+              ) {
+                return;
+              }
+              // Pierre emits no change for its sole selected row; read before the click to avoid double opens.
+              const selected = model.getSelectedPaths();
+              const path = selected.length === 1 ? selected[0] : undefined;
+              if (!path || entryKindsRef.current.get(path) !== "file") return;
+              const clickedSelectedRow = event.nativeEvent
+                .composedPath()
+                .some(
+                  (node) =>
+                    node instanceof HTMLElement && node.getAttribute("data-item-path") === path,
+                );
+              if (!clickedSelectedRow) return;
+              treeSelectionPathRef.current = path;
+              onOpenFile(panelPath(path), event.detail >= 2 ? "kept" : "preview");
+            }}
+            style={pierreTreeStyle(resolvedTheme)}
+            onPointerOver={titleClippedPierreTreeRow}
+          />
+          <OverlayScrollbar
+            scrollable={fileTreeScrollable}
+            autoHide
+            triangles
+            scrollFade
+            className="[--overlay-scrollbar-track:var(--background)]"
+          />
+        </div>
       )}
     </div>
   );

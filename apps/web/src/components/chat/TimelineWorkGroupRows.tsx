@@ -90,20 +90,12 @@ export const WorkGroupSection = memo(function WorkGroupSection({
   isExpandedToolGroup: boolean;
   displayLabel?: string | undefined;
 }) {
-  const { workspaceRoot, routeThreadKey, conversationStructure, pendingApprovals } =
-    use(TimelineRowCtx);
+  const { workspaceRoot, routeThreadKey } = use(TimelineRowCtx);
   const gt = useGT();
-  const nonEmptyEntries = groupedEntries.filter((entry) => {
-    const item = entry.projectedItem?.item;
-    return (
-      (item?.type === "approval_request" && pendingApprovals.has(item.requestId)) ||
-      workEntryIsVisibleInGroup(
-        entry,
-        isExpandedToolGroup,
-        conversationStructure === "restructured",
-      )
-    );
-  });
+  // Row selection already accounts for failed runs, approvals and the selected layout.
+  const nonEmptyEntries = groupedEntries.filter(
+    (entry) => entry.itemType !== "reasoning" || workEntryIsVisibleInGroup(entry),
+  );
 
   if (nonEmptyEntries.length === 0) return null;
   if (isExpandedToolGroup && nonEmptyEntries.every((entry) => entry.itemType === "reasoning")) {
@@ -153,7 +145,6 @@ function WorkingTimer({ createdAt }: { createdAt: string }) {
 
 const groupedWorkEntryHeight = 28;
 const workGroupOverflowAllowance = 2 * groupedWorkEntryHeight;
-const workGroupOverflowAllowanceVar = "--work-group-overflow-allowance";
 
 // The thumbnail strip below the group is its own virtualized row, so the gallery an expanded
 // entry opens is built from the same entries rather than from the strip's mounted images.
@@ -284,14 +275,28 @@ export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
     >
       <div className="pb-1.5">
         <div className="border-b border-border/60 pb-2 pt-1">
-          <div className="flex h-6 min-w-0 items-baseline gap-2 px-1 text-sm leading-relaxed text-muted-foreground tabular-nums">
-            <span
-              ref={shimmer ? observeVisibleAnimation : undefined}
-              className="relative shrink-0 overflow-hidden whitespace-nowrap"
-            >
-              {label}
-              {shimmer ? <ActivityShimmerOverlay>{label}</ActivityShimmerOverlay> : null}
-            </span>
+          <div
+            className={cn(
+              "flex min-w-0 gap-2 text-sm leading-relaxed text-muted-foreground tabular-nums",
+              agents ? "min-h-6 items-center" : "h-6 items-baseline px-1",
+            )}
+          >
+            {agents ? (
+              <WorkDisclosure
+                label={label}
+                expanded={agents.expanded}
+                agents={agents}
+                onToggle={() => ctx.onToggleWorkGroup(agents.groupId, row.id)}
+              />
+            ) : (
+              <span
+                ref={shimmer ? observeVisibleAnimation : undefined}
+                className="relative shrink-0 overflow-hidden whitespace-nowrap"
+              >
+                {label}
+                {shimmer ? <ActivityShimmerOverlay>{label}</ActivityShimmerOverlay> : null}
+              </span>
+            )}
             {backgroundWorktreeSetup ? (
               <BackgroundWorktreeSetupChip snapshot={backgroundWorktreeSetup} />
             ) : null}
@@ -380,7 +385,7 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
     (providerStartingLabel === null ? null : m(providerStartingLabel)) ??
     row.label ??
     liveAnswerPreview ??
-    gt`Thinking`;
+    fallbackLabel;
   const activity = (
     <LiveActivityRow
       label={label}

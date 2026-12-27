@@ -837,16 +837,15 @@ export function SettingsPageContainer({
       highlightTarget={highlightTarget}
       onTargetHandled={clearTargetHash}
     >
-      <div
-        className="topbar-scroll-fade scrollbar-gutter-both flex-1 overflow-y-auto"
-        data-settings-page-scroll
-      >
-        <WorkspacePageContainer width={width} className={cn("gap-8", className)}>
-          {banner}
-          <SettingsScopeSentence />
-          {children}
-        </WorkspacePageContainer>
-      </div>
+      <ScrollFrame variant="page" className="flex-1">
+        <div className="topbar-scroll-fade h-full overflow-y-auto" data-settings-page-scroll>
+          <WorkspacePageContainer width={width} className={cn("gap-8", className)}>
+            {banner}
+            <SettingsScopeSentence />
+            {children}
+          </WorkspacePageContainer>
+        </div>
+      </ScrollFrame>
     </SettingsSearchTargetProvider>
   );
 }

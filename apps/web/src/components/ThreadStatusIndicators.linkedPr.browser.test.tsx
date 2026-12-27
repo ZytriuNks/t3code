@@ -2,10 +2,11 @@ import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import { expect, it, vi } from "vite-plus/test";
 
+import "../index.css";
 import { render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { makeThreadFixture } from "../test-fixtures";
-import { ThreadRowLeadingStatus } from "./ThreadStatusIndicators";
+import { ThreadRowLeadingStatus, ThreadStatusLabel } from "./ThreadStatusIndicators";
 
 const environmentId = EnvironmentId.make("environment-test");
 
@@ -14,6 +15,21 @@ vi.mock(import("../state/entities"), async (original) => ({
   useProject: () => null,
   useServerConfigEnvironmentIds: () => new Set([environmentId]),
 }));
+
+it("hides the status text without hiding the accessible status in dot-only mode", async () => {
+  const status = {
+    label: "Working",
+    dotClass: "bg-primary",
+    colorClass: "text-primary",
+    pulse: false,
+  };
+  await using screen = await render(<ThreadStatusLabel status={status} compact />);
+  const indicator = screen.getByRole("img", { name: "Working" });
+  await expect.element(indicator).toBeVisible();
+  expect(indicator.element().textContent).toBe("");
+  await screen.rerender(<ThreadStatusLabel status={status} />);
+  expect(indicator.element().textContent).toBe("Working");
+});
 
 it("updates palette PR status from linked snapshots without a legacy link or branch PR", async () => {
   const link: ThreadPullRequestLink = {

@@ -1021,49 +1021,76 @@ function QuestionAnswerHistory({
 function ReasoningTraceEntryMarkdown({ entry }: { entry: TimelineWorkEntry }) {
   const ctx = use(TimelineRowCtx);
   const { isWorking, latestRunId } = use(TimelineRowActivityCtx);
+  const projected = entry.projectedItem;
+  const fetches = projected?.item.type === "reasoning" && turnItemNeedsDetailFetch(projected.item);
+  const detail = useTurnItemDetail(
+    fetches && projected !== undefined
+      ? {
+          environmentId: ctx.activeThreadEnvironmentId,
+          threadId: projected.sourceThreadId,
+          itemId: projected.sourceItemId,
+          revision: turnItemDetailRevision(projected.item),
+        }
+      : null,
+    ctx.turnItemSource?.detail,
+  );
+  const fetched = fetches && detail.data?.item?.type === "reasoning" ? detail.data.item : null;
+  const text = fetched?.text ?? entry.detail ?? "";
+  const pending = fetches && !fetched && detail.isPending;
+  const unavailable = fetches && !fetched && detail.data?.item === null;
+  const error = fetches && !fetched && !unavailable ? detail.error : null;
   const playbackResume = useTextPlaybackResume(
     ctx,
-    entry.projectedItem?.item.id,
+    projected?.item.id,
     entry.id,
     entry.runId ?? null,
     "reasoning",
-    entry.detail ?? "",
+    text,
   );
   // A fresh closure per render would defeat ChatMarkdown's memo on every
   // streamed fragment of any other row.
   const { claimInitialSmoothText: claimSmoothText } = ctx;
   const claimInitialSmoothText = () => claimSmoothText(entry.id, entry.createdAt);
   return (
-    <ChatMarkdown
-      className="text-foreground"
-      text={entry.detail ?? ""}
-      cwd={ctx.markdownCwd}
-      threadRef={ctx.threadRef ?? undefined}
-      skills={ctx.skills}
-      isStreaming={
-        isWorking && entry.runId === latestRunId && entry.toolLifecycleStatus === "inProgress"
-      }
-      smoothStreaming={ctx.smoothStreaming}
-      smoothOutputMode={ctx.smoothOutputMode}
-      smoothOutputLineMode={ctx.smoothOutputLineMode}
-      smoothMarkdownPreload={ctx.smoothMarkdownPreload}
-      smoothTextFadeDurationMs={ctx.smoothTextFadeDurationMs}
-      smoothTextYieldDurationMs={ctx.smoothTextYieldDurationMs}
-      footnotesAutoCollapse={ctx.footnotesAutoCollapse}
-      registerFootnoteTail={
-        entry.runId != null && entry.runId === latestRunId ? ctx.registerTailAnchor : undefined
-      }
-      smoothTextResume={playbackResume}
-      smoothComplete={
-        ctx.smoothStreaming &&
-        (!isWorking || (entry.runId != null && latestRunId !== null && entry.runId !== latestRunId))
-      }
-      claimInitialSmoothText={claimInitialSmoothText}
-      headingLevelOffset={MESSAGE_HEADING_LEVEL}
-      onUseArtifactTemplate={ctx.onUseArtifactTemplate}
-      onImageExpand={ctx.onImageExpand}
-      lineBreaks
-    />
+    <>
+      {text ? (
+        <ChatMarkdown
+          className="text-foreground"
+          text={text}
+          streamingId={entry.id}
+          cwd={ctx.markdownCwd}
+          threadRef={ctx.threadRef ?? undefined}
+          skills={ctx.skills}
+          isStreaming={
+            isWorking && entry.runId === latestRunId && entry.toolLifecycleStatus === "inProgress"
+          }
+          smoothStreaming={ctx.smoothStreaming}
+          smoothOutputMode={ctx.smoothOutputMode}
+          smoothOutputLineMode={ctx.smoothOutputLineMode}
+          smoothMarkdownPreload={ctx.smoothMarkdownPreload}
+          smoothTextFadeDurationMs={ctx.smoothTextFadeDurationMs}
+          smoothTextYieldDurationMs={ctx.smoothTextYieldDurationMs}
+          footnotesAutoCollapse={ctx.footnotesAutoCollapse}
+          registerFootnoteTail={
+            entry.runId != null && entry.runId === latestRunId ? ctx.registerTailAnchor : undefined
+          }
+          smoothTextResume={playbackResume}
+          smoothComplete={
+            ctx.smoothStreaming &&
+            (!isWorking ||
+              (entry.runId != null && latestRunId !== null && entry.runId !== latestRunId))
+          }
+          claimInitialSmoothText={claimInitialSmoothText}
+          headingLevelOffset={MESSAGE_HEADING_LEVEL}
+          onUseArtifactTemplate={ctx.onUseArtifactTemplate}
+          onImageExpand={ctx.onImageExpand}
+          lineBreaks
+        />
+      ) : null}
+      {pending || error || unavailable ? (
+        <TurnItemDetailStatus pending={pending} error={error} unavailable={unavailable} />
+      ) : null}
+    </>
   );
 }
 

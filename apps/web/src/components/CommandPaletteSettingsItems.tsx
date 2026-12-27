@@ -70,6 +70,14 @@ export function useCommandPaletteSettingsItems(
       title,
       description: gt`Settings · ${{ section }}`,
       ...(item.secondary ? { secondary: true } : {}),
+      ...(item.keybindingCommand
+        ? {
+            shortcutCommand: item.keybindingCommand,
+            shortcutContext: shortcutContextForCommand(keybindings, item.keybindingCommand, {
+              context: { composerRequiresModifier: requiresModifier },
+            }),
+          }
+        : {}),
       icon: <SettingsIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         await navigate({

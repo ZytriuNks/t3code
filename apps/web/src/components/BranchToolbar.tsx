@@ -1,4 +1,3 @@
-import { resolveEnvModeLabel, resolveCurrentWorkspaceLabel } from "./BranchToolbar.logic";
 import { useI18n } from "../i18n/I18nProvider";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { contextMenuSourceOf } from "../contextMenuSource";
@@ -17,7 +16,6 @@ import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environ
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { type M, msg, T, useGT, useMessages } from "gt-react";
 import { useLocalizedCopy } from "../i18n/localizedCopy";
-import { m as resolveMessage } from "../i18n/messages";
 import { FolderGit2Icon, FolderGitIcon, FolderIcon, PlusIcon, ScaleIcon } from "lucide-react";
 import {
   Fragment,
@@ -55,7 +53,10 @@ import {
   type EnvironmentOption,
   type PreviousWorktreeSeed,
   resolveContextStripLabelsCompact,
+  resolveCurrentWorkspaceLabel,
+  resolveEnvModeLabel,
   resolveLockedWorkspaceLabel,
+  resolvePreviousWorktreeLabel,
   resolvePreviousWorktreeSeed,
   shouldShowEnvironmentIndicator,
 } from "./BranchToolbar.logic";
@@ -208,7 +209,7 @@ function showWorkspaceContextMenu(event: ReactMouseEvent, workspacePath: string,
 }
 
 interface RunContextSelectorProps {
-  mode?: "toolbar" | "machine" | "workspace";
+  mode?: "toolbar" | "machine" | "workspace" | "combined";
   badgeWorkspaceMode?: boolean;
   workspaceRoot?: string;
   forceNewWorktree: boolean;
@@ -297,9 +298,9 @@ const RunContextSelector = memo(function RunContextSelector({
   const showMachineMenu = mode !== "workspace" && (showEnvironmentPicker || addTargets.length > 0);
   const showWorkspaceMenu =
     mode !== "machine" && offersWorkspaceModes && (mode === "toolbar" || !forceNewWorktree);
-  const isLocked =
-    envLocked || (mode === "machine" ? !showMachineMenu : envModeLocked || !showWorkspaceMenu);
-  const showEnvironmentIndicator = mode === "machine" || (mode === "toolbar" && showToolbarMachine);
+  const isLocked = envLocked || (!showMachineMenu && (envModeLocked || !showWorkspaceMenu));
+  const showEnvironmentIndicator =
+    mode === "machine" || ((mode === "toolbar" || mode === "combined") && showToolbarMachine);
   const machineLabel = autoEnvironmentLabel ?? activeEnvironment?.label ?? gt`Run on`;
   const context = showEnvironmentIndicator ? machineLabel : workspaceLabel;
   const panelLabel = isPanel ? gt`Run context: ${{ context }}` : undefined;
@@ -791,13 +792,7 @@ export const BranchToolbar = memo(function BranchToolbar({
       : EMPTY_PREVIOUS_WORKTREE_SEED_ATOM,
   );
   const previousWorktreeLabel = previousWorktreeSeed
-    ? previousWorktreeSeed.branch
-      ? copy(
-          "toolbar.workspace.previousWorktreeWithBranch",
-          msg`Previous worktree (${{ branch: previousWorktreeSeed.branch }})`,
-          { branch: previousWorktreeSeed.branch },
-        )
-      : copy("toolbar.workspace.previousWorktree", msg("Previous worktree"))
+    ? resolvePreviousWorktreeLabel(previousWorktreeSeed, copy)
     : null;
   const onUsePreviousWorktree = () => {
     if (!previousWorktreeSeed) return;
@@ -902,7 +897,16 @@ export const BranchToolbar = memo(function BranchToolbar({
             badgeWorkspaceMode={badgeWorkspaceMode && showGitControls}
           />
         ) : null}
-        {showWorkspaceRow ? <RunContextSelector {...runContextProps} mode="workspace" /> : null}
+        {showWorkspaceRow ? (
+          <RunContextSelector
+            {...runContextProps}
+            mode={
+              !showMachineRow && machineRowHidden && showEnvironmentPicker
+                ? "combined"
+                : "workspace"
+            }
+          />
+        ) : null}
         {showBranchRow ? (
           <BranchToolbarBranchSelector
             displayMode="panel"

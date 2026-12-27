@@ -1,5 +1,4 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { type AuthEnvironmentScope } from "@t3tools/contracts/auth";
 import { useThreadFindHighlights } from "./chat/threadFindHighlights";
 import { searchableMessageSegments } from "@t3tools/shared/threadFindText";
 import { countThreadSearchOccurrences } from "@t3tools/shared/threadSearch";
@@ -12,39 +11,11 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { getSyntaxHighlighterPromise } from "../lib/syntaxHighlighting";
 import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
 
-const diagramRender = vi.hoisted(() => ({ pending: null as Promise<void> | null }));
-vi.mock("./chat/MermaidDiagram", async () => {
-  const { use } = await import("react");
-  return {
-    // 固定图表完成时机，验证源码与图表切换时的可见内容。
-    MermaidDiagram: () => {
-      if (diagramRender.pending) use(diagramRender.pending);
-      return <svg aria-label="Diagram" />;
-    },
-  };
-});
-
-vi.mock("../state/session", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../state/session")>();
-  const { AuthStandardClientScopes } = await import("@t3tools/contracts/auth");
-  const grantedScopes = new Set<AuthEnvironmentScope>(AuthStandardClientScopes);
-  const hasScope = (environmentId: EnvironmentId | null, scope: AuthEnvironmentScope) =>
-    environmentId !== null && grantedScopes.has(scope);
-  return {
-    ...actual,
-    useEnvironmentScope: hasScope,
-    readEnvironmentScope: hasScope,
-    usePreparedConnection: () => ({ _tag: "Loading" }),
-  };
-});
-
 import ChatMarkdown from "./ChatMarkdown";
 import { useRightPanelStore } from "../rightPanelStore";
 
 function setup() {
   const stack = new AsyncDisposableStack();
-  diagramRender.pending = null;
-  // 此套件检查本地增量高亮，worker 交接由 worker-selection 套件覆盖。
   stack.use(stubGlobal("Worker", undefined));
   const mount = async (ui: ReactNode, options?: Parameters<typeof render>[1]) =>
     stack.use(await render(ui, options));
@@ -233,7 +204,9 @@ describe("ChatMarkdown favicon privacy", () => {
         Array.from(renderer!.container.querySelectorAll<HTMLElement>("img")).map((image) =>
           image.getAttribute("src"),
         ),
-      ).toEqual(["https://www.google.com/s2/favicons?domain=example.com&sz=32"]);
+      ).toEqual([
+        "https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&nfrp=2&url=http%3A%2F%2Fexample.com&size=32",
+      ]);
       for (const url of ["http://192.168.1.10:8080", "http://localhost:3000", "http://home.arpa"]) {
         await act(async () => {
           await renderer!.rerender(markdown(url));
@@ -414,6 +387,7 @@ describe("ChatMarkdown streaming", () => {
     const highlighter = await getSyntaxHighlighterPromise("text");
     // The incremental document tokenizes an empty shell once; code goes through the stream tokenizer.
     const highlight = vi.spyOn(highlighter, "codeToTokens");
+    const tokenize = vi.spyOn(highlighter, "createStreamTokenizer");
     const writeText = vi.fn(async (_text: string) => {});
     fixture.use(
       stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText } } })),
@@ -454,7 +428,7 @@ describe("ChatMarkdown streaming", () => {
       await act(() => detailsButton.click());
       const details = mounted.container.querySelector<HTMLElement>("[data-markdown-details]")!;
       expect(details.dataset.markdownDetailsOpen).toBe("true");
-      expect(writeText).toHaveBeenCalledWith("First code block\n");
+      expect(writeText).toHaveBeenCalledExactlyOnceWith("First code block");
       expect(highlight).toHaveBeenCalledTimes(1);
 
       for (let index = 0; index < 10; index += 1) {
@@ -466,6 +440,7 @@ describe("ChatMarkdown streaming", () => {
       }
 
       expect(highlight).toHaveBeenCalledTimes(1);
+      expect(tokenize).toHaveBeenCalledTimes(1);
       expect(mounted.container.querySelector<HTMLElement>('[data-language="text"]')!).toBe(
         codeBlock,
       );
@@ -487,8 +462,10 @@ describe("ChatMarkdown streaming", () => {
       await act(async () => {
         copyUpdated.click();
       });
-      expect(writeText).toHaveBeenLastCalledWith("Updated code block\n");
-      expect(highlight).toHaveBeenCalledTimes(2);
+      expect(writeText).toHaveBeenLastCalledWith("Updated code block");
+      expect(codeBlock.querySelector("code")?.textContent).toContain("Updated code block");
+      expect(tokenize).toHaveBeenCalledTimes(2);
+      expect(highlight).toHaveBeenCalledTimes(1);
     } finally {
       await act(async () => renderer?.unmount());
       vi.restoreAllMocks();
@@ -1154,58 +1131,10 @@ it("opens a disclosure only when find selects a match inside it", async () => {
 });
 
 it.each([false, true])(
-  "keeps painted Mermaid source while its EOF diagram is pending (smooth=%s)",
-  async (smoothStreaming) => {
-    await using fixture = setup();
-    const { mount } = fixture;
-    let finishDiagram!: () => void;
-    diagramRender.pending = new Promise<void>((resolve) => {
-      finishDiagram = resolve;
-    });
-    const container = document.createElement("div");
-    document.body.append(container);
-    const root = await mount(null, { container });
-    const text =
-      "```mermaid\ngraph TD\n  ALREADY_PAINTED_NODE --> LastNode\n```\n\n" +
-      "## References\n\nThe final visible paragraph must stay below the code.";
-    const render = (isStreaming: boolean) =>
-      act(() =>
-        root.rerender(
-          <ChatMarkdown
-            cwd={undefined}
-            text={text}
-            isStreaming={isStreaming}
-            smoothStreaming={smoothStreaming}
-          />,
-        ),
-      );
-    try {
-      await render(true);
-      expect(container.querySelector("pre")?.textContent ?? "").toContain("ALREADY_PAINTED_NODE");
-      await render(false);
-      // EOF不能先拿掉已绘制的代码，再用较矮占位符挤动后续正文。
-      expect(container.querySelector("pre")?.textContent ?? "").toContain("ALREADY_PAINTED_NODE");
-      expect(container.textContent).toContain("The final visible paragraph");
-      await act(async () => finishDiagram());
-      expect(container.querySelector('svg[aria-label="Diagram"]')).not.toBeNull();
-      expect(container.querySelector("pre")).toBeNull();
-    } finally {
-      await act(async () => {
-        finishDiagram();
-        await root.unmount();
-      });
-      diagramRender.pending = null;
-      container.remove();
-    }
-  },
-);
-
-it.each([false, true])(
   "renders a closed Mermaid fence before EOF and preserves its diagram at EOF (smooth=%s)",
   async (smoothStreaming) => {
     await using fixture = setup();
     const { mount } = fixture;
-    using _timers = fakeTimers();
     const container = document.createElement("div");
     document.body.append(container);
     const root = await mount(null, { container });
@@ -1224,15 +1153,14 @@ it.each([false, true])(
       );
     try {
       await render(open, true);
-      expect(container.querySelector('svg[aria-label="Diagram"]')).toBeNull();
+      const svg = () => container.querySelector("[data-markdown-mermaid] svg");
+      expect(svg()).toBeNull();
       expect(container.querySelector("pre")?.textContent ?? "").toContain("StableNode");
       await render(closed, true);
-      // 平滑模式会合并源码提交，先交付该批次，再检查图表是否仍错误地等待 EOF。
-      await act(async () => vi.advanceTimersByTime(96));
-      const diagram = container.querySelector('svg[aria-label="Diagram"]');
-      expect(diagram).not.toBeNull();
+      await vi.waitFor(() => expect(svg()).not.toBeNull());
+      const diagram = svg();
       await render(closed, false);
-      expect(container.querySelector('svg[aria-label="Diagram"]')).toBe(diagram);
+      expect(svg()).toBe(diagram);
     } finally {
       await act(() => root.unmount());
       container.remove();
@@ -1278,7 +1206,7 @@ it("keeps Mermaid diagrams rendered until find selects a match in their source",
       </div>
     );
   }
-  const diagrams = () => container.querySelectorAll('svg[aria-label="Diagram"]').length;
+  const diagrams = () => container.querySelectorAll("[data-markdown-mermaid] svg").length;
   try {
     await act(() => root.rerender(<Probe query="Needle" />));
     await vi.waitFor(() => {

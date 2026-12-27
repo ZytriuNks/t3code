@@ -188,6 +188,15 @@ describe("CommandPalette open intents", () => {
     await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/local/parent"));
   });
 
+  it("shows the configured shortcut next to a keybinding search result", async () => {
+    setup();
+    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+    openCommandPalette({ query: "thread.jump.1" });
+    await expect
+      .element(page.getByRole("option", { name: /Thread: Jump: 1/ }))
+      .toMatchTextContent("Ctrl1");
+  });
+
   it("numbers filtered New thread in... rows from 1 and jumps to them", async () => {
     using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
     setup({ projects: [makeProject("server"), makeProject("lima")] });

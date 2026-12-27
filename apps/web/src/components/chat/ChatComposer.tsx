@@ -149,7 +149,6 @@ import {
   resolveComposerInteractionMode,
   type findLatestProposedPlan,
 } from "../ChatView.logic";
-import { proposedPlanTitle } from "@t3tools/shared/proposedPlanText";
 import { threadHasStarted } from "../../lib/chatThreadActions";
 import {
   dataTransferHasComposerMention,

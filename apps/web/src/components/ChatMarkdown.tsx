@@ -205,7 +205,6 @@ import {
   normalizeMarkdownLinkHrefKey,
   resolveInlineCodeFileLinkMeta,
   resolveMarkdownFileLinkMeta,
-  rewriteMarkdownFileUriHref,
   isUnsupportedMarkdownFileLink,
   type MarkdownFileLinkMeta,
 } from "../markdown-links";
@@ -700,7 +699,9 @@ function useStableMarkdownFileLinks(next: Map<string, MarkdownFileLinkMeta>) {
         old.workspaceRelativePath === value.workspaceRelativePath &&
         old.basename === value.basename &&
         old.line === value.line &&
-        old.column === value.column
+        old.column === value.column &&
+        old.endLine === value.endLine &&
+        old.workspaceLookupPath === value.workspaceLookupPath
       );
     })
       ? previous
@@ -1231,8 +1232,18 @@ function useChatMarkdownState(
     ? EMPTY_PREFIX_FILE_LINK_SOURCES.key
     : // oxlint-disable-next-line typescript/no-unnecessary-template-expression -- Keep the key a primitive for React Compiler.
       `${tree ? treeFileLinkSourcesKey(tree, { cwd, dir: imageBaseDir ?? cwd, homeDirectory, windowsDrivePaths }) : fileLinkSourcesKey(text, cwd, imageBaseDir, homeDirectory, resolvedStreamingBlocks)}`;
-  const { markdownFileLinkMetaByHref, inlineCodeFileLinkMetaByText, fileLinkParentSuffixByPath } =
-    resolveFileLinkSources(fileLinksKey, cwd, imageBaseDir, homeDirectory, windowsDrivePaths);
+  const links = resolveFileLinkSources(
+    fileLinksKey,
+    cwd,
+    imageBaseDir,
+    homeDirectory,
+    windowsDrivePaths,
+  );
+  const markdownFileLinkMetaByHref = useStableMarkdownFileLinks(links.markdownFileLinkMetaByHref);
+  const inlineCodeFileLinkMetaByText = useStableMarkdownFileLinks(
+    links.inlineCodeFileLinkMetaByText,
+  );
+  const { fileLinkParentSuffixByPath } = links;
   const resolveThreadPullRequest = (
     href: string,
   ): (ThreadPullRequestKey & { readonly url: string }) | null => {
@@ -1746,10 +1757,12 @@ const CHAT_MARKDOWN_COMPONENTS = {
     }
     return <div {...props}>{children}</div>;
   },
-  p: function MarkdownParagraph({ node: _node, children, ...props }) {
+  p: function MarkdownParagraph({ node, children, ...props }) {
     const skills = use(ChatMarkdownSkillsContext);
-    // Only paragraphs with skills read the renderer context, for the chips' thread.
-    const state = skills.length > 0 ? use(ChatMarkdownRendererContext) : null;
+    const state =
+      skills.length > 0 || (node && hastTextHasChip(node, skills))
+        ? use(ChatMarkdownRendererContext)
+        : null;
     return (
       <p {...props}>
         {renderSkillInlineMarkdownChildren(
@@ -1802,7 +1815,10 @@ const CHAT_MARKDOWN_COMPONENTS = {
   },
   li: function MarkdownListItem({ node, children, ...props }) {
     const skills = use(ChatMarkdownSkillsContext);
-    const skillContext = skills.length > 0 ? use(ChatMarkdownRendererContext) : null;
+    const skillContext =
+      skills.length > 0 || (node && hastTextHasChip(node, skills))
+        ? use(ChatMarkdownRendererContext)
+        : null;
     const footnotes = use(StreamingFootnoteItemVisibilityContext);
     const { smooth } = use(SmoothMarkdownContext);
     if (footnotes?.items.some((item) => item.id === props.id))
@@ -1854,9 +1870,8 @@ const CHAT_MARKDOWN_COMPONENTS = {
   input: function MarkdownInput({ node, type, checked, disabled: _disabled, ...props }) {
     const gt = useGT();
     const { onTaskListChange } = use(ChatMarkdownRendererContext);
-    const text = use(ChatMarkdownSourceContext);
-    const markerOffset = node?.position?.start.offset;
-    if (type !== "checkbox" || !onTaskListChange || markerOffset === undefined) {
+    const inputOffset = node?.position?.start.offset;
+    if (type !== "checkbox" || !onTaskListChange) {
       return (
         <input
           {...props}
@@ -1875,7 +1890,12 @@ const CHAT_MARKDOWN_COMPONENTS = {
         aria-label={gt`Toggle task`}
         checked={checked === true}
         onChange={(event) => {
-          onTaskListChange({ markerOffset, checked: event.currentTarget.checked });
+          // Retained Markdown stores the source offset on the list item; Words uses the input.
+          const markerOffset =
+            inputOffset ?? Number(event.currentTarget.closest("li")?.dataset.taskMarkerOffset);
+          if (Number.isSafeInteger(markerOffset)) {
+            onTaskListChange({ markerOffset, checked: event.currentTarget.checked });
+          }
         }}
       />
     );
@@ -2318,7 +2338,8 @@ const CHAT_MARKDOWN_COMPONENTS = {
         : // Drive paths keep backslash escapes literally, so character references stand in.
           `[${(label || fileLinkMeta.basename).replace(/[\\[\]]/g, (char) => `&#${char.charCodeAt(0)};`)}](${markdownDestination(normalizedHref)})`;
     // Path, blank, and image-only labels render as a chip; any other label is the link itself.
-    const labelledWithFile = isMarkdownFileLinkLabel(label, normalizedHref);
+    const labelledWithFile =
+      isMarkdownFileLinkLabel(label, normalizedHref) || isWindowsDrivePath(fileLinkMeta.filePath);
     // Media previews resolve the parsed host path; they do not understand the sandbox: scheme.
     return fileLinkChip(
       fileLinkMeta,
@@ -4341,9 +4362,7 @@ function WordsChatMarkdown({
 
   return (
     <Root
-      ref={(node) => {
-        markdownRef.current = node;
-      }}
+      ref={bindMarkdownRef}
       className={cn(
         "chat-markdown w-full min-w-0 [overflow-wrap:anywhere] [word-break:break-word]",
         !inline &&
@@ -4542,11 +4561,13 @@ function RetainedChatMarkdown({
   useLayoutEffect(() => {
     inlineBuffer.commit();
   });
+  const mathEnabled = componentState.mathEnabled;
+  const hasInsights = renderInsights && text.includes("★ Insight");
   const remarkPlugins = [
     ...(lineBreaks ? CHAT_MARKDOWN_REMARK_PLUGINS_WITH_BREAKS : CHAT_MARKDOWN_REMARK_PLUGINS),
     ...(smoothStreaming ? [remarkStableTaskCheckboxes] : []),
-    ...(componentState.mathEnabled ? [REMARK_MATH] : []),
-    ...(renderInsights && text.includes("★ Insight") ? [remarkAssistantInsights] : []),
+    ...(mathEnabled ? [REMARK_MATH] : []),
+    ...(hasInsights ? [remarkAssistantInsights] : []),
     incrementalParser,
   ];
   const rehypePlugins = parseRawHtml
@@ -4600,7 +4621,11 @@ function ChatMarkdown(props: ChatMarkdownProps) {
     (props.extensions === undefined || props.extensions === NO_EXTENSIONS) &&
     (props.smoothStreaming ||
       props.smoothTextResume !== undefined ||
-      props.footnotesAutoCollapse) ? (
+      props.footnotesAutoCollapse ||
+      // Words escapes the raw-text tags but not their contents, so a literal </a> can close a real link.
+      (props.parseRawHtml !== false &&
+        props.tree === undefined &&
+        /<script(?:\s|>)/i.test(props.text))) ? (
     <RetainedChatMarkdown {...props} />
   ) : (
     <WordsChatMarkdown {...props} />

@@ -20,7 +20,7 @@ import {
 } from "@t3tools/contracts/baseSchemas";
 import type { VcsRef } from "@t3tools/contracts/git";
 import type { ContextMenuItem } from "@t3tools/contracts/ipc";
-import { msg, T, useGT, useMessages, Var, plural, part, select } from "gt-react";
+import { msg, useGT, useMessages, plural, part } from "gt-react";
 import { GitBranchIcon } from "lucide-react";
 import {
   useEffect,

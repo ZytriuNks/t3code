@@ -391,8 +391,8 @@ function Panel({
           activeProjectScripts={withScripts ? [] : undefined}
           preferredScriptId={null}
           keybindings={[]}
-          availableEditors={[]}
-          showOpenInPicker={false}
+          availableEditors={withExternalOpen ? ["vscode"] : []}
+          showOpenInPicker={withExternalOpen}
           openInShortcutEnabled={false}
           gitCwd={state.folder}
           workspaceMutationId={null}
@@ -408,7 +408,7 @@ function Panel({
           onStartFromOriginChange={noop}
           onComposerFocusRequest={noop}
           onRunProjectScript={noop}
-          onAddProjectScript={scriptResult}
+          onAddProjectScript={onAddProjectScript ?? scriptResult}
           onUpdateProjectScript={scriptResult}
           onDeleteProjectScript={scriptResult}
           usage={{} as never}

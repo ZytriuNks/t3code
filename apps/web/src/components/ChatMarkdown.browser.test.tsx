@@ -600,6 +600,40 @@ function buttonsLabelled(container: HTMLElement, label: string) {
   );
 }
 
+it.each([false, true])(
+  "keeps painted Mermaid source while its EOF diagram is pending (smooth=%s)",
+  async (smoothStreaming) => {
+    setup();
+    const diagram = Promise.withResolvers<string>();
+    renderDiagram.mockReturnValue(diagram.promise);
+    const text =
+      "```mermaid\ngraph TD\n  ALREADY_PAINTED_NODE --> LastNode\n```\n\n" +
+      "## References\n\nThe final visible paragraph must stay below the code.";
+    const message = (isStreaming: boolean) => (
+      <ChatMarkdown
+        cwd={undefined}
+        text={text}
+        isStreaming={isStreaming}
+        smoothStreaming={smoothStreaming}
+      />
+    );
+    await using screen = await render(message(true));
+    const { container } = screen;
+    try {
+      expect(container.querySelector("pre")?.textContent).toContain("ALREADY_PAINTED_NODE");
+      await screen.rerender(message(false));
+      expect(container.querySelector("pre")?.textContent).toContain("ALREADY_PAINTED_NODE");
+      expect(container.textContent).toContain("The final visible paragraph");
+      await act(async () => diagram.resolve("Diagram"));
+      expect(container.querySelector('svg[aria-label="Diagram"]')).not.toBeNull();
+      expect(container.querySelector("pre")).toBeNull();
+    } finally {
+      diagram.resolve("Diagram");
+      renderDiagram.mockReset();
+    }
+  },
+);
+
 describe("ChatMarkdown collapsed fragment navigation", () => {
   it("opens collapsed footnotes before scrolling to their target", async () => {
     setup();

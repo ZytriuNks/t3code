@@ -376,7 +376,7 @@ export function ChatMarkdownImage(props: {
             alt={props.alt}
             decoding="async"
             loading="lazy"
-            draggable={false}
+            draggable={settled}
             className={
               settled
                 ? cn(

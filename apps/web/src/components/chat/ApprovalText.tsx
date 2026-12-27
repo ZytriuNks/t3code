@@ -7,6 +7,7 @@ import { useState } from "react";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
+import { ScrollFrame } from "../ui/scroll-frame";
 
 /**
  * What an approval asks to run, as it will run: characters a screen would not draw are shown by
@@ -94,26 +95,28 @@ function ApprovalTextBox({
     return observeResize(box, measure);
   };
   return (
-    <code
-      ref={watch}
-      aria-label={label}
-      className={cn(
-        "block max-h-40 min-w-0 overflow-auto whitespace-pre-wrap font-mono text-xs leading-5 text-foreground select-text! wrap-anywhere [scrollbar-width:thin] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
-        className,
-      )}
-      data-approval-detail={detail}
-      tabIndex={0}
-    >
-      {parts.map((part, index) =>
-        part.named ? (
-          // oxlint-disable-next-line react/no-array-index-key -- parts never reorder and two may read alike
-          <span key={index} className="rounded-xs bg-warning-surface text-warning-foreground">
-            {part.text}
-          </span>
-        ) : (
-          part.text
-        ),
-      )}
-    </code>
+    <ScrollFrame variant="compact" className="w-full">
+      <code
+        ref={watch}
+        aria-label={label}
+        className={cn(
+          "block max-h-40 min-w-0 overflow-auto whitespace-pre-wrap font-mono text-xs leading-5 text-foreground select-text! wrap-anywhere [scrollbar-width:thin] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
+          className,
+        )}
+        data-approval-detail={detail}
+        tabIndex={0}
+      >
+        {parts.map((part, index) =>
+          part.named ? (
+            // oxlint-disable-next-line react/no-array-index-key -- parts never reorder and two may read alike
+            <span key={index} className="rounded-xs bg-warning-surface text-warning-foreground">
+              {part.text}
+            </span>
+          ) : (
+            part.text
+          ),
+        )}
+      </code>
+    </ScrollFrame>
   );
 }

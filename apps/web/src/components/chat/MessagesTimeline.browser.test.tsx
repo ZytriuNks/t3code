@@ -740,6 +740,28 @@ describe("MessagesTimeline work rows", () => {
     },
   );
 
+  it("loads omitted reasoning when its work row is expanded", async () => {
+    setup();
+    environmentQuery.error = null;
+    environmentQuery.data = { item: { type: "reasoning", text: "Recovered trace" } };
+    await using screen = await renderTimeline([
+      work("trace", {
+        label: "Thinking",
+        tone: "thinking",
+        itemType: "reasoning",
+        toolLifecycleStatus: "completed",
+        projectedItem: v2Item("reasoning", {
+          text: "",
+          textOmitted: true,
+          updatedAt: DateTime.makeUnsafe(CREATED_AT),
+        }),
+      }),
+    ]);
+    expect(screen.text()).not.toContain("Recovered trace");
+    await click(screen.button(/Thinking|Thought/));
+    await expect.element(screen.getByText("Recovered trace")).toBeVisible();
+  });
+
   it("keeps the work disclosure per thread when a fork shares its agents", async () => {
     setup();
     using _threadAtom = vi
@@ -1612,7 +1634,7 @@ describe("MessagesTimeline citations", () => {
       setTimelineAnchor,
     });
     return (
-      <div className="relative flex h-80 w-[640px] flex-col">
+      <div data-chat-canvas className="relative mt-12 flex h-80 w-[640px] flex-col">
         <MessagesTimeline
           {...staticProps}
           listRef={listRef}
@@ -1658,7 +1680,9 @@ describe("MessagesTimeline citations", () => {
     viewport.addEventListener("wheel", record);
     using _listener = { [Symbol.dispose]: () => viewport.removeEventListener("wheel", record) };
 
-    await userEvent.wheel(screen.button(/^Jump to message/), { delta: { x: 180, y: -100 } });
+    const button = screen.button(/^Jump to message/);
+    await vi.waitFor(() => expect(button.getBoundingClientRect().width).toBeGreaterThan(0));
+    await userEvent.wheel(button, { delta: { x: 180, y: -100 } });
 
     await vi.waitFor(() => expect(viewport.scrollTop).toBeLessThan(start));
     expect(
@@ -1732,7 +1756,7 @@ describe("MessagesTimeline citations", () => {
     const lastAnswer = screen.container.querySelector<HTMLElement>(
       '[data-timeline-row-id="entry-select-assistant-15"]',
     )!;
-    const answerBox = lastAnswer.getBoundingClientRect();
+    const answerBox = lastAnswer.querySelector("p")!.getBoundingClientRect();
     const box = viewport.getBoundingClientRect();
     const x = Math.round(answerBox.left + 60);
     const startY = Math.round(Math.min(answerBox.bottom, box.bottom) - 30);

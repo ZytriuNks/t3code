@@ -9,6 +9,7 @@ import { refSearchMatches, sanitizeNewRefName } from "@t3tools/shared/git";
 import { workspaceRelativeFilePath } from "@t3tools/shared/path";
 import { toSortableTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import type { MessageResolver } from "../i18n/messages";
+import type { useLocalizedCopy } from "../i18n/localizedCopy";
 import { deriveCanInterruptRunningThread } from "../session-logic";
 export { deriveLocalBranchNameFromRemoteRef, sanitizeNewRefName } from "@t3tools/shared/git";
 
@@ -188,11 +189,15 @@ export function resolvePreviousWorktreeSeed(input: {
 
 export function resolvePreviousWorktreeLabel(
   seed: PreviousWorktreeSeed,
-  resolve: MessageResolver = mSource,
+  copy: ReturnType<typeof useLocalizedCopy>,
 ): string {
   return seed.branch
-    ? resolve(msg`Previous worktree (${{ branch: seed.branch }})`)
-    : resolve(msg("Previous worktree"));
+    ? copy(
+        "toolbar.workspace.previousWorktreeWithBranch",
+        msg`Previous worktree (${{ branch: seed.branch }})`,
+        { branch: seed.branch },
+      )
+    : copy("toolbar.workspace.previousWorktree", msg("Previous worktree"));
 }
 
 export function resolveEffectiveEnvMode(input: {

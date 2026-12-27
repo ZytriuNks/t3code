@@ -2765,6 +2765,12 @@ function ComposerPromptEditorTiptapInner(
               onCopyCapture={(event) => handleCopyCut(event, false)}
               onCutCapture={(event) => handleCopyCut(event, true)}
             />
+            <OverlayScrollbar
+              scrollable={editor?.isInitialized && !editor.isDestroyed ? editor.view.dom : null}
+              autoHide
+              thumbInset="gutter"
+              embedded
+            />
             {isEmpty && contextRecords.size === 0 && placeholder ? (
               <div
                 dir="auto"

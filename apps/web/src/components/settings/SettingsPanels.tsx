@@ -3,7 +3,6 @@ import type { MessageKey } from "../../i18n/messages";
 import { ServerSettings } from "@t3tools/contracts/settings";
 import { scopedIdleCompaction } from "@t3tools/client-runtime/provider-advanced";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { m as resolveMessage } from "~/i18n/messages";
 import { useLocalizedCopy } from "~/i18n/localizedCopy";
 import { useAtomValue } from "@effect/atom-react";
 import { NotificationSettings } from "./NotificationSettings";

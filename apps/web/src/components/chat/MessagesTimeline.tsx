@@ -2066,17 +2066,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
     if (settledSameThread) handleScrollStable();
   }, [citationPositioning, handleScrollStable, listIdentityKey]);
 
-  const handleItemSizeChanged = useStableCallback((info: { itemKey: string; size: number }) => {
-    listLayout.itemSizeChanged(layoutRef.current, info);
-    requestSmoothFollow();
-    if (disclosurePinsEndRef.current) {
-      queueMicrotask(pinDisclosureToEnd);
-      scheduleDisclosureSettle();
-    }
-    scheduleMinimapRefresh();
-    if (layoutResizedRef.current) pinEndOnResize();
-  });
-
   // Step triangles at the ends of the overlay scrollbar. A click eases ~30% of
   // the viewport; the overlay advances scrollTop continuously for a hold.
   const handleScrollbarStep = (direction: -1 | 1) => {
@@ -2123,6 +2112,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
     reportContentOverflow();
   });
   const maintainScrollAtEnd =
+    smoothStreaming ||
+    disclosureToggleSettling ||
     citationPositioning ||
     (restoringThreadPosition && opensAwayFromEnd) ||
     anchoredEndSpace ||
@@ -2134,8 +2125,12 @@ const ConversationTimeline = memo(function ConversationTimeline({
           !prefersReducedMotion &&
           settlingListIdentity === null &&
           !insetSettling
-        ? TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH
-        : TIMELINE_MAINTAIN_SCROLL_AT_END;
+        ? conversationStructure === "restructured"
+          ? TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH_RESTRUCTURED
+          : TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH
+        : conversationStructure === "restructured"
+          ? TIMELINE_MAINTAIN_SCROLL_AT_END_RESTRUCTURED
+          : TIMELINE_MAINTAIN_SCROLL_AT_END;
   // Legend animates every end pin of an animated list and queues resize pins behind a running
   // smooth scroll, so narrowing the timeline or shrinking its height pushes the live end away.
   // The scroll observer fires before Legend's item ResizeObserver, so also pin after rewrapped
@@ -2158,7 +2153,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     });
   };
   const pinEndOnResize = useStableCallback((previousHeight?: number) => {
-    if (maintainScrollAtEnd !== TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH) return;
+    if (!maintainScrollAtEnd || !maintainScrollAtEnd.animated) return;
     const list = listRef.current;
     if (!list) return;
     const state = list.getState();
@@ -2187,6 +2182,16 @@ const ConversationTimeline = memo(function ConversationTimeline({
       pinEndOnResize(previous.height);
     },
   );
+  const handleItemSizeChanged = useStableCallback((info: { itemKey: string; size: number }) => {
+    listLayout.itemSizeChanged(layoutRef.current, info);
+    requestSmoothFollow();
+    if (disclosurePinsEndRef.current) {
+      queueMicrotask(pinDisclosureToEnd);
+      scheduleDisclosureSettle();
+    }
+    scheduleMinimapRefresh();
+    if (layoutResizedRef.current) pinEndOnResize();
+  });
   // The content lane only moves or changes width with the viewport, the chat
   // width setting or the canvas insets (which resize its row frame), never with
   // streamed content; measuring per content frame would force a layout on every chunk.
@@ -2746,7 +2751,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
                     data-thread-find-key={listIdentityKey}
                     data-timeline-loading={loading ? "true" : undefined}
                     data-thread-find-highlights={findActive ? "" : undefined}
-                    style={restoringThreadPosition ? { visibility: "hidden" } : undefined}
+                    style={
+                      restoringThreadPosition &&
+                      (!anchorLastUserMessage ||
+                        (restoreRowIndex >= 0 && alignedThreadKey !== listIdentityKey))
+                        ? { visibility: "hidden" }
+                        : undefined
+                    }
                     data-assistant-citation-viewport="true"
                     data-timeline-empty={rows.length === 0 ? "true" : undefined}
                   >
@@ -2781,26 +2792,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
                       onLoad={handleListLoad}
                       {...(anchoredEndSpace ? { anchoredEndSpace } : {})}
                       contentInsetEndAdjustment={anchoredEndSpace ? contentInsetEndAdjustment : 0}
-                      maintainScrollAtEnd={
-                        smoothStreaming ||
-                        fullscreenAppRowId !== null ||
-                        citationPositioning ||
-                        (restoringThreadPosition && rememberedPosition?.atEnd === false) ||
-                        anchoredEndSpace ||
-                        !liveFollowEnabled ||
-                        disclosureToggleSettling
-                          ? false
-                          : isWorking &&
-                              !syncing &&
-                              !prefersReducedMotion &&
-                              settlingListIdentity === null
-                            ? conversationStructure === "restructured"
-                              ? TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH_RESTRUCTURED
-                              : TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH
-                            : conversationStructure === "restructured"
-                              ? TIMELINE_MAINTAIN_SCROLL_AT_END_RESTRUCTURED
-                              : TIMELINE_MAINTAIN_SCROLL_AT_END
-                      }
+                      maintainScrollAtEnd={maintainScrollAtEnd}
+                      onLayout={pinEndOnViewportResize}
                       maintainVisibleContentPosition={
                         shouldMaintainVisibleTimelineContent({
                           smoothStreaming,
@@ -2820,7 +2813,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
                       }
                       onScroll={handleScroll}
                       onItemSizeChanged={handleItemSizeChanged}
-                      onMetricsChange={scheduleMinimapRefresh}
+                      onMetricsChange={handleListMetricsChange}
                       showsHorizontalScrollIndicator={false}
                       tabIndex={-1}
                       data-workspace-focus-default
@@ -3025,7 +3018,6 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
     row.kind === "event" &&
     (row.projectedItem.item.type === "subagent" ||
       row.projectedItem.item.type === "run_interrupt_result");
-  const isSubagentGroup = row.kind === "event" && row.projectedItem.item.type === "subagent";
   const isWorkLogRow =
     row.kind === "work" ||
     row.kind === "work-live" ||
@@ -3040,7 +3032,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
       className={cn(
         // Commentary (non-terminal assistant) rows carry no metadata row, so
         // they sit closer to the work that follows them.
-        isWorkLogRow || isSubagentGroup || row.kind === "working"
+        isWorkLogRow || isWorkLogEvent || row.kind === "working"
           ? undefined
           : row.kind === "turn-fold"
             ? "pb-1.5"

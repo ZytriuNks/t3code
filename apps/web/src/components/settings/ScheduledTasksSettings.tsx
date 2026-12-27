@@ -1870,7 +1870,10 @@ function ScheduledTaskEditorForm({
       draft.scheduleMode === "webhook" &&
       (sendWebhookSettings || webhookFilterDraftsChanged(draft.savedFilters, draft.filters))
     ) {
-      const parsedFilters = parseWebhookFilterDrafts(draft.filters, messages);
+      const parsedFilters = parseWebhookFilterDrafts(
+        draft.filters,
+        language === "zh-CN" ? webhookFilterErrorCopy(t) : messages,
+      );
       if ("error" in parsedFilters) {
         reportFailure(gt`Invalid filter`, parsedFilters.error);
         return;

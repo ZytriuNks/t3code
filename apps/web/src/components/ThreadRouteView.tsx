@@ -1,5 +1,4 @@
 import { useMessages } from "gt-react";
-import { useEnvironmentThreadRefs } from "../state/entities";
 import { useAtomValue } from "@effect/atom-react";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
@@ -111,7 +110,6 @@ export function ThreadRouteView({
     select: (location) =>
       (location.state as { readonly allowArchivedThread?: boolean }).allowArchivedThread === true,
   });
-  const environmentThreadRefs = useEnvironmentThreadRefs(serverThreadRef?.environmentId ?? null);
   const environmentUnreachable = useAtomValue(
     environmentUnreachableAtom(serverThreadRef?.environmentId ?? null),
   );

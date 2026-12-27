@@ -6,7 +6,8 @@ import {
   turnHasChanges,
 } from "@t3tools/client-runtime/state/thread-repositories";
 import { useAtomValue } from "@effect/atom-react";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { vcsEnvironment } from "../../state/vcs";
 import { useFileContextMenuHandler } from "../../fileContextMenu";
 import { useUiStateStore } from "~/uiStateStore";

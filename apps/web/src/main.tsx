@@ -11,7 +11,6 @@ import { isElectron } from "./env";
 import { startAppServices } from "./appInit";
 import { ensureClientSettingsHydrated } from "./hooks/useSettings";
 import { AppRoot } from "./AppRoot";
-import { installDesktopSystemContextMenu } from "./lib/desktopSystemContextMenu";
 import { whenLocaleReady } from "./i18n/runtime";
 import { chunkLoadState } from "./lib/chunkReloadGuard";
 
@@ -19,10 +18,6 @@ const stopTrackingKeyboardLayout = trackKeyboardLayout();
 import.meta.hot?.dispose(stopTrackingKeyboardLayout);
 
 const router = startAppServices();
-
-if (isElectron) {
-  installDesktopSystemContextMenu(window.desktopBridge);
-}
 
 const cloudConfig = resolveCloudPublicConfig();
 const { clerkPublishableKey } = cloudConfig;
@@ -48,8 +43,10 @@ if (isElectron) {
 
 export const startup = Promise.all([
   managedAuthShellModule?.then((module) => module.default) ?? null,
-  // Chained so settings have usually hydrated; English resolves without a chunk load.
-  initialRouteLoad.then(whenLocaleReady),
+  // Resolve the initial catalog only after the saved language can replace the system default.
+  Promise.all([initialRouteLoad, ensureClientSettingsHydrated().catch(() => undefined)]).then(
+    whenLocaleReady,
+  ),
 ])
   .then(([ManagedAuthShell]) => {
     // Route chunk failures resolve router.load() and surface later through the error boundary.
