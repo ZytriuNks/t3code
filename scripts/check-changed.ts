@@ -69,6 +69,7 @@ export const compactStepOutput = (output: string, maxLines = 40): string => {
   const lines = raw.slice(first);
   if (lines.length <= maxLines) return lines.join("\n");
   let firstDiag = -1;
+  let fallback = -1;
   for (let index = 0; index < lines.length; index++) {
     const rawLine = lines[index]!;
     const line = rawLine.includes("\u001b[") ? rawLine.replace(ANSI_ESCAPE, "") : rawLine;
@@ -76,14 +77,24 @@ export const compactStepOutput = (output: string, maxLines = 40): string => {
       firstDiag = index;
       break;
     }
-    if (firstDiag < 0 && FALLBACK_DIAGNOSTIC_LINE.test(line)) firstDiag = index;
+    if (fallback < 0 && FALLBACK_DIAGNOSTIC_LINE.test(line)) fallback = index;
   }
+  if (firstDiag < 0) firstDiag = fallback;
   if (firstDiag >= 0) {
     const start = Math.min(Math.max(0, firstDiag - 2), Math.max(0, lines.length - maxLines));
     const end = Math.min(lines.length, start + maxLines);
     const out: Array<string> = [];
-    if (start > 0) out.push(`... (${start} earlier lines omitted)`);
-    out.push(...lines.slice(start, end));
+    // stderr may deliver the actual error long before buffered stdout reaches the FAIL line.
+    if (fallback >= 0 && fallback < start && firstDiag > start) {
+      out.push(
+        lines[fallback]!,
+        `... (${start} earlier lines omitted)`,
+        ...lines.slice(start + 1, end),
+      );
+    } else {
+      if (start > 0) out.push(`... (${start} earlier lines omitted)`);
+      out.push(...lines.slice(start, end));
+    }
     if (end < lines.length) {
       out.push(
         `... (${lines.length - end} more lines omitted; rerun without --compact for full output)`,
@@ -344,13 +355,16 @@ export const collectTests = Effect.fn("checkChanged.collectTests")(function* (
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const tests = new Set(code.filter((file) => TEST.test(file)));
+  // Vitest excludes **/.repos/**. Don't scan vendored sources or spend Windows argument batches on them.
+  const vendored = /(?:^|[\\/])\.repos[\\/]/;
+  const tests = new Set(code.filter((file) => TEST.test(file) && !vendored.test(file)));
   const listings = new Map<string, ReadonlyArray<string>>();
   const presentCode = new Set(code);
   const deletedSources = files.filter(
     (file) => CODE.test(file) && !TEST.test(file) && !presentCode.has(file),
   );
   for (const file of [...code, ...deletedSources]) {
+    if (vendored.test(file)) continue;
     const dir = path.dirname(file);
     if (!presentCode.has(file) && !listings.has(dir)) {
       // A removed source can have a surviving sibling test, but the parent

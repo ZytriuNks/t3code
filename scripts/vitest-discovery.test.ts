@@ -52,6 +52,7 @@ it("routes current server and root tests while excluding nested Claude worktree 
     ];
     for (const file of files) {
       write(file, 'throw new Error("Discovery must not execute tests");');
+      write(`.repos/lib/${file}`, 'throw new Error("Vendored tests must be excluded");');
       write(
         `.claude/worktrees/copy/${file}`,
         'throw new Error("Nested checkout must be excluded");',
@@ -69,7 +70,9 @@ it("routes current server and root tests while excluding nested Claude worktree 
       try {
         const files = ${JSON.stringify(files)};
         const specs = await ctx.globTestSpecifications(files);
-        const nested = await ctx.globTestSpecifications(files.map(file => ".claude/worktrees/copy/" + file));
+        const nested = await ctx.globTestSpecifications(files.flatMap(file => [
+          ".claude/worktrees/copy/" + file, ".repos/lib/" + file,
+        ]));
         console.log("DISCOVERY:" + JSON.stringify({
           files: specs.map(spec => [spec.project.name, path.relative(process.argv[1], spec.moduleId).replaceAll("\\\\", "/")]).sort(),
           nested: nested.map(spec => spec.moduleId),

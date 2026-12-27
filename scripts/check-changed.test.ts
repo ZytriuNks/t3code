@@ -88,6 +88,31 @@ describe("check:changed", () => {
     ),
   );
 
+  it.effect("does not select or scan vendored .repos tests excluded by Vitest", () => {
+    const visited: string[] = [];
+    return Effect.gen(function* () {
+      const code = [
+        ".repos/lib/source.ts",
+        ".repos/lib/direct.test.ts",
+        "src/.repos-extra/source.ts",
+      ];
+      const tests = yield* collectTests(code, "C:/fixture", [...code, ".repos/lib/removed.ts"]);
+      assert.deepStrictEqual([...tests], ["src/.repos-extra/source.test.ts"]);
+      assert.deepStrictEqual(visited, [NodePath.win32.join("C:/fixture", "src/.repos-extra")]);
+    }).pipe(
+      Effect.provideService(
+        FileSystem.FileSystem,
+        FileSystem.makeNoop({
+          readDirectory: (directory) => {
+            visited.push(directory);
+            return Effect.succeed(["source.test.ts", "removed.test.ts"]);
+          },
+        }),
+      ),
+      Effect.provide(NodePlatformPath.layerWin32),
+    );
+  });
+
   it.effect(
     "passes literal arguments to the Windows Vite+ entry point and captures its output",
     () =>
@@ -477,6 +502,17 @@ it("extracts the first diagnostic line in compactStepOutput and handles non-diag
   expect(focused).toContain("FAIL");
   expect(focused).toContain("AssertionError: expected true to be false");
   expect(focused).toContain("more lines omitted; rerun without --compact for full output");
+
+  // Subprocess stderr can arrive ahead of a buffered stdout burst ending in FAIL.
+  const interleaved = [
+    "AssertionError: expected 1 to be 2",
+    ...Array.from({ length: 50 }, (_, i) => `✓ ok line ${i + 1}`),
+    "FAIL packages/example/foo.test.ts",
+  ].join("\n");
+  const combined = compactStepOutput(interleaved, 6);
+  expect(combined).toContain("AssertionError: expected 1 to be 2");
+  expect(combined).toContain("FAIL packages/example/foo.test.ts");
+  expect(combined).toContain("earlier lines omitted");
 
   const plain = Array.from({ length: 20 }, (_, i) => `output ${i + 1}`).join("\n");
   const split = compactStepOutput(plain, 6);
