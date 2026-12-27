@@ -159,8 +159,8 @@ describe("resolvePathLinkTarget", () => {
     ["~/notes.md:3", "/rootfs/project", "~/notes.md:3"],
     // A terminal path keeps `..`: through a symlinked `link` it names a file the text does not.
     ["link/../only.txt", "/workspace", "/workspace/link/../only.txt"],
-  ])("resolves %s using the connected environment cwd %s", (path, cwd, expected) => {
-    expect(resolvePathLinkTarget(path, cwd)).toBe(expected);
+  ])("resolves terminal path %s using the connected environment cwd %s", (path, cwd, expected) => {
+    expect(resolvePathLinkTarget(path, cwd, undefined, "terminal")).toBe(expected);
   });
 
   it("keeps Windows absolute paths with forward slashes unchanged", () => {

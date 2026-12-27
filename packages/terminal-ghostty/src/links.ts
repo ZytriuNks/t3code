@@ -119,7 +119,7 @@ export function resolveTerminalLinkTarget(
   homeDirectory?: string,
 ): string {
   const fileUrl = /^file:\/\//iu.test(text) ? parseFileUrlHref(text, hostname) : null;
-  if (!fileUrl) return resolvePathLinkTarget(text, cwd, homeDirectory);
+  if (!fileUrl) return resolvePathLinkTarget(text, cwd, homeDirectory, "terminal");
   // Keep URI identity until consumers decode the filename, separately from its position.
   const uri = new URL(text);
   if (!fileUrl.path.startsWith("\\")) uri.hostname = "";

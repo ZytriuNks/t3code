@@ -179,6 +179,7 @@ export function resolvePathLinkTarget(
   rawPath: string,
   cwd: string,
   homeDirectory?: string,
+  source: "file" | "terminal" = "file",
 ): string {
   const position = splitFilePathPosition(rawPath);
   const { path } = position;
@@ -191,11 +192,10 @@ export function resolvePathLinkTarget(
     resolvedPath = joinPath(cwd, path.replace(/^(?:\.\/)+/, ""), separator);
   }
 
-  if (/(?:^|[\\/])\.{1,2}(?:[\\/]|$)/.test(resolvedPath)) {
-    resolvedPath = normalizePathSegments(
-      resolvedPath,
-      isWindowsAbsolutePath(resolvedPath) ? "\\" : "/",
-    );
+  // POSIX 终端的 link/.. 需要先由宿主跟随符号链接。Windows 文件操作仍使用规整后的路径。
+  const windows = isWindowsAbsolutePath(resolvedPath);
+  if ((source !== "terminal" || windows) && /(?:^|[\\/])\.{1,2}(?:[\\/]|$)/.test(resolvedPath)) {
+    resolvedPath = normalizePathSegments(resolvedPath, windows ? "\\" : "/");
   }
 
   return formatFilePathPosition({ ...position, path: resolvedPath });

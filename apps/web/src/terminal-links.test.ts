@@ -134,6 +134,14 @@ describe("resolvePathLinkTarget", () => {
     ).toBe("C:/Users/julius/project/src/main.ts:12");
   });
 
+  it.each([
+    ["link/../only.txt:12:3", "/workspace/link/../only.txt:12:3"],
+    ["./src/../main.ts", "/workspace/src/../main.ts"],
+    ["/host/link/../only.txt", "/host/link/../only.txt"],
+  ])("preserves a POSIX terminal traversal through a possible symlink: %s", (input, expected) => {
+    expect(resolveTerminalLinkTarget(input, "/workspace")).toBe(expected);
+  });
+
   it("normalizes parent traversal before revealing an external Windows path", () => {
     expect(
       resolvePathLinkTarget(

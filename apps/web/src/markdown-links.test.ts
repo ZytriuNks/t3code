@@ -16,6 +16,10 @@ describe("isUnsupportedMarkdownFileLink", () => {
   it("identifies files that cannot be shown in the sidebar editor", () => {
     expect(isUnsupportedMarkdownFileLink("D:/installers/T3-Code.exe")).toBe(true);
     expect(isUnsupportedMarkdownFileLink("D:/installers/T3-Code.blockmap")).toBe(true);
+    expect(isUnsupportedMarkdownFileLink("D:/installers/Setup.EXE.blockmap")).toBe(true);
+    expect(isUnsupportedMarkdownFileLink("D:/installers/SETUP.EXE")).toBe(true);
+    expect(isUnsupportedMarkdownFileLink("D:/installers/Setup.exe.build.json")).toBe(false);
+    expect(isUnsupportedMarkdownFileLink("D:/workspace/source.unrecognized")).toBe(false);
     expect(isUnsupportedMarkdownFileLink("D:/workspace/src/main.ts")).toBe(false);
     expect(isUnsupportedMarkdownFileLink("D:/workspace/report.pdf")).toBe(false);
   });

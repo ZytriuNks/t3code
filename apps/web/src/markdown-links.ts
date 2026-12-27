@@ -35,7 +35,7 @@ export function shouldOpenMarkdownFileLinkInEditor(
 
 /** Binary files open through the host instead of the text panel. */
 export function isUnsupportedMarkdownFileLink(path: string): boolean {
-  return filePreviewKind({ name: path }) === "unsupported";
+  return /\.(?:exe|blockmap)$/i.test(path) || filePreviewKind({ name: path }) === "unsupported";
 }
 
 export function rewriteMarkdownFileUriHref(href: string | undefined): string | null {
