@@ -3861,7 +3861,7 @@ export const layerWithOptions = (
             ? {}
             : {
                 compactThread: (input: ProviderAdapter.ProviderAdapterTurnInput) =>
-                  withBinding(input.threadId, runtime.compactThread!(input)),
+                  withBinding(input.threadId, decorated.compactThread!(input)),
               }),
           ...(runtime.injectHistory === undefined
             ? {}

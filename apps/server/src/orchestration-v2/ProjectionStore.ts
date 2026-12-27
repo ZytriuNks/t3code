@@ -2226,7 +2226,7 @@ const decodeNodePayload = Schema.decodeUnknownEffect(
 const decodeSubagentPayload = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2SubagentJsonSchema),
 );
-const decodeProviderSessionPayload = Schema.decodeUnknownEffect(
+export const decodeProviderSessionPayload = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2ProviderSessionJsonSchema),
 );
 export const decodeProviderThreadPayload = Schema.decodeUnknownEffect(
@@ -7053,8 +7053,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             SELECT payload_json FROM orchestration_v2_projection_runtime_requests
             WHERE thread_id = ${threadId}
               AND (status IN ('pending','waiting')
-                ${filter?.lifecycleOnly ? sql`` : sql`OR node_id IN (SELECT value FROM json_each(${cohortNodeIds}))
-                OR provider_turn_id IN (SELECT value FROM json_each(${cohortProviderTurnIds}))`})
+                ${
+                  filter?.lifecycleOnly
+                    ? sql``
+                    : sql`OR node_id IN (SELECT value FROM json_each(${cohortNodeIds}))
+                OR provider_turn_id IN (SELECT value FROM json_each(${cohortProviderTurnIds}))`
+                })
             ORDER BY created_at ASC, runtime_request_id ASC
           `,
           (fields !== undefined && !fields.includes("messages")) ||

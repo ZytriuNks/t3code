@@ -11,6 +11,7 @@ import {
 } from "@t3tools/contracts/baseSchemas";
 import {
   type OrchestrationV2Run,
+  type OrchestrationV2ProviderSession,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
@@ -729,6 +730,41 @@ const layerBase: Layer.Layer<
       };
     });
 
+    const stoppedSession = (
+      {
+        startupPhase: _phase,
+        startupPhaseThreadId: _thread,
+        ...current
+      }: OrchestrationV2ProviderSession,
+      { status, lastError, updatedAt }: OrchestrationV2ProviderSession,
+    ): OrchestrationV2ProviderSession => ({
+      ...current,
+      status,
+      lastError,
+      updatedAt,
+      extensionStatuses: [],
+    });
+
+    // The last detach removed the binding before the shared process stopped. Preserve the
+    // stored session fields, and publish the stop and detach atomically for live readers.
+    const detachedRelease = (
+      events: ReadonlyArray<OrchestrationV2DomainEvent>,
+      guard: ThreadLifecycleGuard.LifecycleWriteGuard,
+    ) => {
+      const [stop, detach] = events;
+      if (
+        events.length !== 2 ||
+        stop?.type !== "provider-session.updated" ||
+        (stop.payload.status !== "stopped" && stop.payload.status !== "error") ||
+        stop.threadId !== guard.threadId ||
+        detach?.type !== "provider-session.detached" ||
+        detach.threadId !== guard.threadId ||
+        detach.payload.providerSessionId !== stop.payload.id
+      )
+        return undefined;
+      return { stop, detach };
+    };
+
     const normalizeEvents = Effect.fn("EventSink.normalizeEvents")(function* (
       offered: ReadonlyArray<OrchestrationV2DomainEvent>,
       options: LifecycleWriteOptions & { readonly keepStoredContextUsage?: boolean } & Pick<
@@ -736,6 +772,24 @@ const layerBase: Layer.Layer<
           "moveTurnItemToEnd"
         > = {},
     ) {
+      if (options.lifecyclePurpose === "terminal_cleanup" && options.lifecycleGuard) {
+        const pair = detachedRelease(offered, options.lifecycleGuard);
+        if (pair) {
+          const { stop, detach } = pair;
+          const [row] = yield* sql<{ payload_json: string }>`
+            SELECT payload_json FROM orchestration_v2_projection_provider_sessions session
+            WHERE session.provider_session_id = ${stop.payload.id}
+              AND session.provider_instance_id = ${stop.payload.providerInstanceId}
+              AND session.driver = ${stop.payload.driver}
+              AND NOT EXISTS (
+                SELECT 1 FROM orchestration_v2_projection_provider_session_bindings binding
+                WHERE binding.provider_session_id = session.provider_session_id
+              )`;
+          if (!row) return [];
+          const current = yield* ProjectionStore.decodeProviderSessionPayload(row.payload_json);
+          return [{ ...stop, payload: stoppedSession(current, stop.payload) }, detach];
+        }
+      }
       const prepared = yield* Effect.forEach(offered, (event, index) =>
         Effect.gen(function* () {
           const source = options.lifecycleGuard;
@@ -794,15 +848,7 @@ const layerBase: Layer.Layer<
               ]);
               const current = providerSessions.find((session) => session.id === event.payload.id);
               if (current === undefined) return undefined;
-              return {
-                ...event,
-                payload: {
-                  ...current,
-                  status: event.payload.status,
-                  lastError: event.payload.lastError,
-                  updatedAt: event.payload.updatedAt,
-                },
-              };
+              return { ...event, payload: stoppedSession(current, event.payload) };
             }
             case "runtime-request.updated": {
               const current = yield* projectionStore.getRuntimeRequest(
@@ -910,6 +956,7 @@ const layerBase: Layer.Layer<
       input: LifecycleWriteOptions & {
         readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
         readonly commandType?: string;
+        readonly onlyIf?: Effect.Effect<boolean>;
         readonly effects?: ReadonlyArray<EffectOutbox.PendingOrchestrationEffectV2>;
       },
     ) {
@@ -956,6 +1003,8 @@ const layerBase: Layer.Layer<
         return false;
       if (input.lifecyclePurpose === "terminal_cleanup") {
         if ((input.effects?.length ?? 0) > 0) return false;
+        // The release writer checks the open generation via onlyIf in this transaction.
+        if (input.onlyIf && detachedRelease(input.events, input.lifecycleGuard)) return true;
         // Cleanup can acknowledge termination, never replay a snapshot of live work or a thread row.
         return input.events.every(
           (event) =>

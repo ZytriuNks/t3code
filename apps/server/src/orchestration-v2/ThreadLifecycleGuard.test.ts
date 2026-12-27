@@ -495,6 +495,9 @@ it.effect(
         interactionMode: "default" as const,
         model: "fixture-model",
         cwd: "/current",
+        startupPhase: "plugins",
+        startupPhaseThreadId: R,
+        extensionStatuses: [{ key: "index", text: "Indexing" }],
         createdAt: now,
         startedAt: now,
         updatedAt: now,
@@ -547,10 +550,34 @@ it.effect(
         })).length,
         1,
       );
-      assert.equal(
-        (yield* store.getThreadRecords(R, ["providerSessions"])).providerSessions[0]?.cwd,
-        "/current",
-      );
+      const stopped = (yield* store.getThreadRecords(R, ["providerSessions"])).providerSessions[0]!;
+      assert.equal(stopped.cwd, "/current");
+      assert.isUndefined(stopped.startupPhase);
+      assert.isUndefined(stopped.startupPhaseThreadId);
+      assert.deepEqual(stopped.extensionStatuses, []);
+      const detach = {
+        ...event,
+        id: EventId.make("cleanup:detached"),
+        type: "provider-session.detached" as const,
+        payload: { providerSessionId: session.id, detachedAt: now },
+      };
+      const release = {
+        lifecycleGuard: old,
+        lifecyclePurpose: "terminal_cleanup" as const,
+        onlyIf: Effect.succeed(true),
+        events: [
+          {
+            ...event,
+            id: EventId.make("cleanup:final-stop"),
+            payload: { ...session, status: "stopped" as const },
+          },
+          detach,
+        ],
+      };
+      // A replacement still has a binding. A late release must not detach it.
+      assert.isEmpty(yield* sink.write(release));
+      assert.lengthOf((yield* store.getThreadRecords(R, ["providerSessions"])).providerSessions, 1);
+      assert.isEmpty(yield* sink.write({ ...release, events: [detach] }));
       assert.equal(
         (yield* sink.write({
           lifecycleGuard: old,
