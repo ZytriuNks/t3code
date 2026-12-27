@@ -4241,6 +4241,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           availableAt: DateTime.add(yield* DateTime.now, { milliseconds: delayMs }),
         },
       ],
+      { sourceRun: run },
     );
     return true;
   });
@@ -20955,9 +20956,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const awaitingCapture = terminal && (yield* awaitsCheckpointCapture(run));
       if (awaitingCapture) yield* reactAfterFailedCapture(stored);
       if (terminal && !awaitingCapture) {
-        // Startup recovery ends by cancelling every unsettled provider start, so a queued run
-        // promoted before that would never start.
-        yield* activated;
         if (run.restartContinuationOfRunId !== undefined) {
           // Before the parent hears of the failure: a pending continuation keeps the task open.
           const retries =
@@ -21047,7 +21045,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return run.id;
     },
     (effect, stored, _afterCaptureFailure?: boolean) =>
-      withThreadRoot(stored.event.threadId, effect).pipe(
+      // Recovery cancels pending starts and needs the same root lock before activation.
+      // Park terminal reactions first, then validate their source under the lock.
+      Effect.andThen(
+        stored.event.type === "run.updated" &&
+          delegatedTaskTerminalStatus(stored.event.payload.status) !== null
+          ? activated
+          : Effect.void,
+        withThreadRoot(stored.event.threadId, effect),
+      ).pipe(
         // Parent synchronization acquires the same non-reentrant root lock as this reaction.
         Effect.flatMap((runId) =>
           runId === undefined
