@@ -226,11 +226,11 @@ it.each(["local-exec", "remote-links"] as const)(
     if (mode === "local-exec") {
       expect(state.run).toHaveBeenCalledExactlyOnceWith({
         environmentId: selected,
-        input: { cwd: "/work/project", editor: "vscode" },
+        input: { cwd: "/work/project", editor: "vscode", position: {} },
       });
     } else {
       expect(state.openUrl).toHaveBeenCalledExactlyOnceWith(
-        "vscode://vscode-remote/ssh-remote+test-host/work/project",
+        "vscode://vscode-remote/ssh-remote+test-host/work/project?windowId=_blank",
       );
     }
   },
@@ -252,7 +252,7 @@ describe("file reveal and external-open completion", () => {
     await click(primaryButton());
     expect(state.run).toHaveBeenCalledExactlyOnceWith({
       environmentId: selected,
-      input: { cwd: "/work/project", editor: "file-manager", reveal: true },
+      input: { cwd: "/work/project", editor: "file-manager", position: {}, reveal: true },
     });
     expect(onExternalOpen).not.toHaveBeenCalled();
     resolveOpen(AsyncResult.success(undefined));
@@ -331,7 +331,7 @@ describe("host editor access", () => {
     await click(primaryButton());
     expect(state.run).toHaveBeenCalledExactlyOnceWith({
       environmentId: selected,
-      input: { cwd: "/work/project", editor: "vscode" },
+      input: { cwd: "/work/project", editor: "vscode", position: {} },
     });
   });
 });
@@ -345,7 +345,7 @@ describe("client editor links", () => {
     expect(primaryButton().disabled).toBe(false);
     await click(primaryButton());
     expect(state.openUrl).toHaveBeenCalledExactlyOnceWith(
-      "vscode://vscode-remote/ssh-remote+test-host/work/project",
+      "vscode://vscode-remote/ssh-remote+test-host/work/project?windowId=_blank",
     );
     expect(state.run).not.toHaveBeenCalled();
     expect(state.markHintSeen).toHaveBeenCalledOnce();
