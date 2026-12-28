@@ -1,7 +1,9 @@
 import * as NodeEvents from "node:events";
+import * as NodeModule from "node:module";
 
 import { it as effectIt } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodePath from "@effect/platform-node/NodePath";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import type {
   DesktopPreviewFindResultEvent,
@@ -11,6 +13,7 @@ import type {
 } from "@t3tools/contracts/ipc";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { parseKeybindingShortcut } from "@t3tools/shared/keybindings";
+import { linkTestDirectory, symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import * as Cause from "effect/Cause";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Deferred from "effect/Deferred";
@@ -221,7 +224,7 @@ const managerLayer = (
         ? layerFileSystem
         : Layer.succeed(FileSystem.FileSystem, artifacts.fileSystem),
     ),
-    Layer.provideMerge(Path.layer),
+    Layer.provideMerge(artifacts === undefined ? Path.layer : NodePath.layer),
     Layer.provideMerge(NodeCrypto.layer),
     Layer.provideMerge(Layer.succeed(HostProcess.Platform, platform)),
   );
@@ -2560,7 +2563,7 @@ describe("PreviewManager", () => {
         manager: PreviewManager.PreviewManager["Service"],
         dir: string,
         fs: FileSystem.FileSystem,
-      ) => Effect.Effect<A, E, Scope.Scope | ChildProcessSpawner.ChildProcessSpawner>,
+      ) => Effect.Effect<A, E, Scope.Scope | ChildProcessSpawner.ChildProcessSpawner | Path.Path>,
       wrapFileSystem: (fs: FileSystem.FileSystem) => FileSystem.FileSystem = (fs) => fs,
     ) =>
       Effect.gen(function* () {
@@ -2619,21 +2622,56 @@ describe("PreviewManager", () => {
     effectIt.effect("refuses a saved capture replaced by a symlink or another file", () =>
       withArtifactManager((manager, dir, fs) =>
         Effect.gen(function* () {
-          const outside = `${dir}/outside`;
+          const path = yield* Path.Path;
+          const outside = path.join(dir, "outside");
           yield* fs.makeDirectory(outside);
-          // The link points at the saved file itself, so only refusing the link can reject it.
           const linked = yield* manager.saveRecording("tab_a", "video/webm", new Uint8Array([1]));
-          yield* fs.rename(linked.path, `${dir}/saved-capture`);
-          yield* fs.symlink(`${dir}/saved-capture`, linked.path);
-          expect(yield* failureOf(manager.readArtifact(linked.id, 1024))).toMatchObject({
-            _tag: "PreviewArtifactUnavailableError",
-          });
+          const saved = path.join(dir, "saved-capture");
+          yield* fs.rename(linked.path, saved);
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              if (HostProcess.Platform.defaultValue() === "win32" && !symlinksSupported) {
+                // 无文件符号链接权限时，用硬链接保留可读取的原文件身份；只在 lstat
+                // 边界提供真实联接的链接信息。若跳过链接检查，读取同一文件就会成功。
+                yield* fs.link(saved, linked.path);
+                expect(yield* manager.readArtifact(linked.id, 1024)).toEqual(new Uint8Array([1]));
+                const junction = path.join(dir, "junction");
+                yield* linkTestDirectory(outside, junction);
+                const files = NodeModule.createRequire(import.meta.url)("node:fs/promises") as {
+                  lstat: (name: string) => Promise<unknown>;
+                };
+                const lstat = files.lstat;
+                yield* Effect.acquireRelease(
+                  Effect.sync(() => {
+                    const spy = vi
+                      .spyOn(files, "lstat")
+                      .mockImplementation((name) => lstat(name === linked.path ? junction : name));
+                    NodeModule.syncBuiltinESMExports();
+                    return spy;
+                  }),
+                  (spy) =>
+                    Effect.sync(() => {
+                      spy.mockRestore();
+                      NodeModule.syncBuiltinESMExports();
+                    }),
+                );
+              } else {
+                yield* fs.symlink(saved, linked.path);
+              }
+              expect(yield* failureOf(manager.readArtifact(linked.id, 1024))).toMatchObject({
+                _tag: "PreviewArtifactUnavailableError",
+              });
+            }),
+          );
 
           const moved = yield* manager.saveRecording("tab_b", "video/webm", new Uint8Array([2]));
-          const name = moved.path.slice(moved.path.lastIndexOf("/") + 1);
-          yield* fs.writeFileString(`${outside}/${name}`, "secret");
-          yield* fs.rename(`${dir}/artifacts`, `${dir}/artifacts-old`);
-          yield* fs.symlink(outside, `${dir}/artifacts`);
+          const name = path.basename(moved.path);
+          yield* fs.writeFile(path.join(outside, name), new Uint8Array([3]));
+          const directory = path.join(dir, "artifacts");
+          yield* fs.rename(directory, path.join(dir, "artifacts-old"));
+          yield* linkTestDirectory(outside, directory);
+          // 替换文件与原件等长，不能只靠大小检查挡住读取。
+          expect(Array.from(yield* fs.readFile(moved.path))).toEqual([3]);
           expect(yield* failureOf(manager.readArtifact(moved.id, 1024))).toMatchObject({
             _tag: "PreviewArtifactUnavailableError",
           });
