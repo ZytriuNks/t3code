@@ -919,7 +919,7 @@ export function showContextMenuFallback<T extends string>(
                 return;
               }
               case "ArrowRight":
-                if (openSubmenu) {
+                if (hasChildren) {
                   event.preventDefault();
                   openSubmenu(true);
                 }
@@ -1017,7 +1017,7 @@ export function showContextMenuFallback<T extends string>(
     ownerDocument.addEventListener("keydown", onKeyDown, true);
     ownerDocument.addEventListener("pointerdown", onPointerDown, true);
     ownerDocument.addEventListener("contextmenu", onContextMenu, true);
-    openMenu(items, position?.x ?? 0, position?.y ?? 0, 0);
+    openMenu(visibleItems, position?.x ?? 0, position?.y ?? 0, 0);
     menuButton?.setAttribute("aria-expanded", "true");
     activeContextMenuDismiss = dismiss;
     // A keyboard-opened menu starts on its first action, a pointer-opened one on the menu itself.

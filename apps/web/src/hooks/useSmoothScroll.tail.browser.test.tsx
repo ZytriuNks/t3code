@@ -435,11 +435,18 @@ describe("smooth scroll tail coordinates", () => {
     };
     await f.renderExtra(
       createPortal(
-        <ChatMarkdown text="Local footnote host" cwd={undefined} registerFootnoteTail={register} />,
+        <ChatMarkdown
+          text="Local footnote host"
+          cwd={undefined}
+          smoothStreaming
+          registerFootnoteTail={register}
+        />,
         f.bodyRow,
       ),
     );
     const host = f.bodyRow.querySelector<HTMLElement>("[data-stream-footnote-local-host]")!;
+    expect(host).not.toBeNull();
+    expect(tails.has(host)).toBe(true);
     let noteHeight = 40;
     host.getBoundingClientRect = () =>
       new DOMRect(0, 1600.3 - f.scroll.scrollTop + y(f.content) + y(host), 600, noteHeight);
@@ -467,8 +474,13 @@ describe("smooth scroll tail coordinates", () => {
         expect(f.copy.getBoundingClientRect().top).toBeCloseTo(243.8, 6);
       }
       await f.renderExtra(
-        createPortal(<ChatMarkdown text="Local footnote host" cwd={undefined} />, f.bodyRow),
+        createPortal(
+          <ChatMarkdown text="Local footnote host" cwd={undefined} smoothStreaming />,
+          f.bodyRow,
+        ),
       );
+      expect(host.isConnected).toBe(true);
+      expect(tails.has(host)).toBe(false);
       layout.request();
       const callbacks = [...frames.values()];
       frames.clear();

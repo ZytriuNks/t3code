@@ -1,4 +1,8 @@
-import { expect, it } from "vite-plus/test";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
+import { stubGlobal } from "../test/render";
+import { createLocalApi } from "./localApi";
 import {
   dismissContextMenu,
   isContextMenuOpen,
@@ -42,6 +46,33 @@ function press(key: string, shiftKey = false) {
 }
 
 const label = () => document.activeElement?.textContent;
+
+it("keeps themed context menus in the renderer while delegating host capabilities", async () => {
+  using _fixture = setup();
+  const showContextMenu = vi.fn().mockResolvedValue("delete");
+  const pickFolder = vi.fn().mockResolvedValue("/tmp/project");
+  const getClientSettings = vi.fn().mockResolvedValue(DEFAULT_CLIENT_SETTINGS);
+  const setClientSettings = vi.fn().mockResolvedValue(undefined);
+  using _bridge = stubGlobal("desktopBridge", {
+    showContextMenu,
+    pickFolder,
+    getClientSettings,
+    setClientSettings,
+  });
+  const api = createLocalApi();
+  const selection = api.contextMenu.show([{ id: "delete", label: "Delete" }]);
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await expect(selection).resolves.toBe("delete");
+  expect(isContextMenuOpen()).toBe(false);
+  await expect(api.dialogs.confirm("Install update?")).resolves.toBe(false);
+  await expect(api.dialogs.pickFolder({ initialPath: "/tmp" })).resolves.toBe("/tmp/project");
+  await expect(api.persistence.getClientSettings()).resolves.toEqual(DEFAULT_CLIENT_SETTINGS);
+  await api.persistence.setClientSettings(DEFAULT_CLIENT_SETTINGS);
+  expect(showContextMenu).not.toHaveBeenCalled();
+  expect(pickFolder).toHaveBeenCalledWith({ initialPath: "/tmp" });
+  expect(getClientSettings).toHaveBeenCalledTimes(1);
+  expect(setClientSettings).toHaveBeenCalledWith(DEFAULT_CLIENT_SETTINGS);
+});
 
 it("opens and cancels one submenu level at a time, then returns to the thread", async () => {
   using fixture = setup();

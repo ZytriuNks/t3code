@@ -582,9 +582,16 @@ describe("showContextMenuFallback", () => {
     setHideUnavailableContextMenuItems(true);
     const selectionPromise = showContextMenuFallback([
       { id: "copy", label: "Copy", disabled: true },
-      { id: "rename", label: "Rename" },
+      { id: "empty", label: "Empty", children: [{ id: "child", label: "Child", disabled: true }] },
+      { id: "rename", label: "Rename", separatorBefore: true },
     ]);
-    expect(findButton("Copy")).toBeUndefined();
+    expect(findButton("Copy") === undefined).toBe(true);
+    expect(findButton("Empty") === undefined).toBe(true);
+    expect(
+      (document as unknown as FakeDocument)
+        .querySelectorAll("div")
+        .some((element) => element.dataset.contextMenuSeparator === "true"),
+    ).toBe(false);
     expect(findButton("Rename")).toBeDefined();
     findButton("Rename")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     await expect(selectionPromise).resolves.toBe("rename");
