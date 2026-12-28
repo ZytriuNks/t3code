@@ -3,6 +3,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { expect, it } from "vite-plus/test";
 
 import { RESTORE_OOMD_WATCH_SCRIPT } from "./userManagerOom.ts";
@@ -39,17 +40,23 @@ it.each([
       ].join("\n"),
       { mode: 0o755 },
     );
-    const result = NodeChildProcess.spawnSync("/bin/sh", ["-c", RESTORE_OOMD_WATCH_SCRIPT], {
-      encoding: "utf8",
-      env: {
-        PATH: `${root}:/usr/bin:/bin`,
-        CALLS: calls,
-        CGROUP: system.cgroup,
-        MODE: system.mode,
-        LIMIT: system.limit,
-        DURATION: system.duration,
+    const windows = HostProcess.Platform.defaultValue() === "win32";
+    const result = NodeChildProcess.spawnSync(
+      windows ? "sh" : "/bin/sh",
+      ["-c", `export PATH="$HOME:/usr/bin:/bin"\n${RESTORE_OOMD_WATCH_SCRIPT}`],
+      {
+        encoding: "utf8",
+        env: {
+          HOME: root,
+          PATH: windows ? process.env.PATH : "/usr/bin:/bin",
+          CALLS: calls.split(NodePath.sep).join("/"),
+          CGROUP: system.cgroup,
+          MODE: system.mode,
+          LIMIT: system.limit,
+          DURATION: system.duration,
+        },
       },
-    });
+    );
     expect(result.stderr).toBe("");
     expect(result.status).toBe(0);
     const setProperty = NodeFS.readFileSync(calls, "utf8")

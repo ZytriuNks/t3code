@@ -3,6 +3,7 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import * as EffectNodePath from "@effect/platform-node/NodePath";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, expect, it } from "@effect/vitest";
 import { AgentScope } from "@t3tools/shared/AgentScope";
@@ -115,12 +116,16 @@ const withFakeSystemd = <A, E>(
       units.set(ownedAgentSlice(stateDir), { activeState: "active", result: "success" });
     }
     const acquire = make.pipe(
+      Effect.provide(EffectNodePath.layerPosix),
       Effect.provideService(ProviderProcesses.ProviderProcesses, { hasOtherLiveOwner: liveOwner }),
       Effect.provideService(ProcessRunner.ProcessRunner, runner),
       Effect.provideService(HostProcess.Platform, "linux"),
       Effect.provideService(HostProcess.TotalMemoryBytes, () => memory.total),
       Effect.provideService(HostProcess.Environment, {
-        PATH: bin,
+        PATH: bin
+          .replace(/^[A-Za-z]:/, "")
+          .split(NodePath.sep)
+          .join("/"),
         XDG_RUNTIME_DIR: "/run/user/1",
       }),
       Effect.provideService(FileSystem.FileSystem, {
@@ -280,7 +285,7 @@ describe("AgentScope service", () => {
           // Anchored to the cwd for systemd-run, with its ".." kept; it names the same file.
           const anchored = String(codex.args.at(-2));
           expect(NodePath.isAbsolute(anchored)).toBe(true);
-          expect(NodePath.resolve(anchored)).toBe(executable);
+          expect(NodePath.resolve(anchored)).toBe(NodePath.resolve(executable));
           expect(codex.args).toContain("--property=OOMPolicy=continue");
           expect(codex.args).not.toContain("--property=OOMPolicy=stop");
           expect(codex.args).toContain("--property=TimeoutStopSec=10s");
