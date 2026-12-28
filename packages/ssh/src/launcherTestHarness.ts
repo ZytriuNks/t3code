@@ -4,6 +4,7 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeSqlite from "node:sqlite";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
@@ -101,6 +102,7 @@ export function runLauncher(
     };
   },
 ) {
+  const windows = HostProcess.Platform.defaultValue() === "win32";
   const root = NodeURL.fileURLToPath(new URL("../../../", import.meta.url));
   const home = NodeFS.mkdtempSync(NodePath.join(root, "packages/ssh/.ssh-launcher-test-"));
   try {
@@ -201,6 +203,11 @@ if [ -n "$TEST_SERVER_UID$TEST_SERVER_RUID" ] && [ "$*" = "-o ruid= -o uid= -p $
   printf '%s %s\\n' "\${TEST_SERVER_RUID:-$(id -u)}" "\${TEST_SERVER_UID:-$(id -u)}"
   exit 0
 fi
+if [ "$TEST_MSYS" = 1 ] && [ "$*" = "-o stat= -p $TEST_SERVER_PID" ]; then echo S; exit 0; fi
+if [ "$TEST_MSYS" = 1 ] && [ "$*" = "-o ruid= -o uid= -p $TEST_SERVER_PID" ]; then
+  printf '%s %s\\n' "$(id -u)" "$(id -u)"
+  exit 0
+fi
 PATH=/usr/bin:/bin exec ps "$@"`,
     );
     const sshLaunchDir = NodePath.join(home, ".t3/ssh-launch");
@@ -235,7 +242,7 @@ PATH=/usr/bin:/bin exec ps "$@"`,
 import * as Effect from "effect/Effect";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Command from "effect/cli/Command";
-import { sshHelperCommand } from ${JSON.stringify(NodePath.join(root, "apps/server/src/cli/sshHelper.ts"))};
+import { sshHelperCommand } from ${JSON.stringify(NodeURL.pathToFileURL(NodePath.join(root, "apps/server/src/cli/sshHelper.ts")).href)};
 await Effect.runPromise(Command.runWith(sshHelperCommand, { version: "1.2.3" })(process.argv.slice(2)).pipe(Effect.provide(NodeServices.layer)));
 `,
       );
@@ -267,8 +274,14 @@ esac
     using _machine = options.serverOwner
       ? holdLock(NodePath.join(machines, options.serverOwner.machine), options.serverOwner.held)
       : undefined;
-    const result = NodeChildProcess.spawnSync("/bin/sh", ["-s", "--", "test-target"], {
-      input: `kill() {
+    // Git for Windows 用 MSYS PID，不能拿 Node 的 Win32 PID 查询其进程表。只映射本测试的已知持有者。
+    const result = NodeChildProcess.spawnSync(
+      windows ? "sh" : "/bin/sh",
+      ["-s", "--", "test-target"],
+      {
+        input: `export PATH="$HOME/bin:/usr/bin:/bin"
+kill() {
+  if [ "$1" = -0 ] && [ "$TEST_MSYS" = 1 ] && [ "$2" = "$TEST_SERVER_PID" ]; then command kill -0 "$$"; return; fi
   if [ "$1" = -0 ]; then command kill "$@"; else
     printf 'kill %s\\n' "$*" >> "$HOME/events"
     return 1
@@ -281,30 +294,36 @@ printf() {
   command printf "$@"
 }
 ${script}`,
-      encoding: "utf8",
-      timeout: 30_000,
-      env: {
-        ...process.env,
-        HOME: home,
-        PATH: `${bin}:/usr/bin:/bin`,
-        TEST_REAL_NODE: process.execPath,
-        TEST_CLEAR_MARKER: options.clearMarkerOnReady ? "1" : "0",
-        TEST_CLOCK_JUMP: options.clockJump === undefined ? "" : String(options.clockJump),
-        TEST_SERVER_PID: String(process.pid),
-        TEST_READY_AT: String(options.readyAt ?? 1_000_000),
-        TEST_INITIAL_PORT: options.initialPort === undefined ? "" : String(options.initialPort),
-        TEST_SERVER_STAT: options.recordedServer?.stat ?? "",
-        TEST_PS_WITHOUT_PID: options.psWithoutPid ? "1" : "0",
-        TEST_SERVER_UID:
-          options.recordedServer?.uid === undefined ? "" : String(options.recordedServer.uid),
-        TEST_SERVER_RUID:
-          options.recordedServer?.ruid === undefined ? "" : String(options.recordedServer.ruid),
-        TEST_PUBLISH_AFTER_FIRST_READ: options.publishAfterFirstRuntimeRead ? "1" : "0",
-        TEST_LOCK_WRITES_FAIL_UNTIL: String(options.lockWritesFailUntil ?? 0),
-        TEST_RELEASE_LOCKS_AT:
-          options.launchLocks?.releaseAt === undefined ? "" : String(options.launchLocks.releaseAt),
+        encoding: "utf8",
+        timeout: 30_000,
+        env: {
+          ...process.env,
+          HOME: home,
+          PATH: windows ? process.env.PATH : `${bin}:/usr/bin:/bin`,
+          ENV: "",
+          BASH_ENV: "",
+          TEST_MSYS: windows ? "1" : "0",
+          TEST_REAL_NODE: process.execPath.split(NodePath.sep).join("/"),
+          TEST_CLEAR_MARKER: options.clearMarkerOnReady ? "1" : "0",
+          TEST_CLOCK_JUMP: options.clockJump === undefined ? "" : String(options.clockJump),
+          TEST_SERVER_PID: String(process.pid),
+          TEST_READY_AT: String(options.readyAt ?? 1_000_000),
+          TEST_INITIAL_PORT: options.initialPort === undefined ? "" : String(options.initialPort),
+          TEST_SERVER_STAT: options.recordedServer?.stat ?? "",
+          TEST_PS_WITHOUT_PID: options.psWithoutPid ? "1" : "0",
+          TEST_SERVER_UID:
+            options.recordedServer?.uid === undefined ? "" : String(options.recordedServer.uid),
+          TEST_SERVER_RUID:
+            options.recordedServer?.ruid === undefined ? "" : String(options.recordedServer.ruid),
+          TEST_PUBLISH_AFTER_FIRST_READ: options.publishAfterFirstRuntimeRead ? "1" : "0",
+          TEST_LOCK_WRITES_FAIL_UNTIL: String(options.lockWritesFailUntil ?? 0),
+          TEST_RELEASE_LOCKS_AT:
+            options.launchLocks?.releaseAt === undefined
+              ? ""
+              : String(options.launchLocks.releaseAt),
+        },
       },
-    });
+    );
     if (result.error || (result.status !== 0 && !options.allowFailure))
       throw new Error(
         `launcher failed: ${result.error ?? result.status}\n${result.stderr}\n${result.stdout}\n${NodeFS.readFileSync(NodePath.join(home, "events"), "utf8")}`,
