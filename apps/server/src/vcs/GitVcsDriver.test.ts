@@ -210,6 +210,19 @@ const makeCheckpointFixture = Effect.fn("makeCheckpointFixture")(function* (
   return { git, checkpointRef };
 });
 
+// Git for Windows 强制结束过滤器时 TCP 可能回报重置。开始中断前和正常完成时仍须报告错误。
+function filterShutdown() {
+  let stopping = false;
+  return {
+    start: () => {
+      stopping = HostProcess.Platform.defaultValue() === "win32";
+    },
+    onError: (error: NodeJS.ErrnoException) => {
+      if (!stopping || error.code !== "ECONNRESET") throw error;
+    },
+  };
+}
+
 it.effect.each(["interrupt", "timeout", "success"] as const)(
   "checkpoint bulk staging cleans operation-owned packs after $0 and can retry",
   (stop) =>
@@ -235,10 +248,12 @@ it.effect.each(["interrupt", "timeout", "success"] as const)(
       // The socket is a barrier, not a race against the speed of compression.
       const connected = Promise.withResolvers<NodeNet.Socket>();
       const sockets = new Set<NodeNet.Socket>();
+      const shutdown = filterShutdown();
       let released = false;
       const server = yield* Effect.acquireRelease(
         Effect.sync(() =>
           NodeNet.createServer((socket) => {
+            socket.on("error", shutdown.onError);
             sockets.add(socket);
             connected.resolve(socket);
             // Git can run the filter again while refreshing the staged entry.
@@ -264,7 +279,7 @@ it.effect.each(["interrupt", "timeout", "success"] as const)(
       const filter = path.join(sandbox, "filter.cjs");
       yield* fs.writeFileString(
         filter,
-        `const s = require('node:net').connect(${address.port}, '127.0.0.1'); s.resume(); process.stdin.resume(); s.on('end', () => process.exit(0));`,
+        `const s = require('node:net').connect(${address.port}, '127.0.0.1'); s.resume(); process.stdin.resume(); s.on('end', () => s.end());`,
       );
       yield* git(["config", "filter.barrier.clean", `"${process.execPath}" "${filter}"`]);
       yield* git(["config", "filter.barrier.required", "true"]);
@@ -320,6 +335,7 @@ it.effect.each(["interrupt", "timeout", "success"] as const)(
       const packName = sharedPackNames.find((name) => name.endsWith(".pack"));
       assert.isDefined(packName);
       const sharedPackBytes = yield* fs.readFile(path.join(cwd, ".git/objects/pack", packName!));
+      if (stop !== "success") shutdown.start();
       if (stop === "interrupt") yield* Fiber.interrupt(fiber);
       else if (stop === "timeout") yield* TestClock.adjust("30 seconds");
       released = true;
@@ -461,10 +477,12 @@ it.effect.each(
 
       const connected = Promise.withResolvers<void>();
       const connectedAgain = Promise.withResolvers<void>();
+      const shutdown = filterShutdown();
       const sockets = new Set<NodeNet.Socket>();
       const server = yield* Effect.acquireRelease(
         Effect.sync(() =>
           NodeNet.createServer((socket) => {
+            socket.on("error", shutdown.onError);
             sockets.add(socket);
             connected.resolve();
             if (sockets.size > 1) connectedAgain.resolve();
@@ -520,6 +538,7 @@ it.effect.each(
         .statusDetailsLocal(cwd, { includeBranchChanges: during === "branch totals" })
         .pipe(Effect.exit, Effect.forkScoped);
       yield* Effect.promise(() => connected.promise);
+      shutdown.start();
       if (stop === "interrupt") yield* Fiber.interrupt(fiber);
       else {
         yield* TestClock.adjust("30 seconds");
@@ -2626,6 +2645,9 @@ it.effect("prepared targeted restore updates only changed paths and cleans empty
     yield* git(["init"]);
     yield* git(["config", "user.email", "test@test.com"]);
     yield* git(["config", "user.name", "Test"]);
+    // 明确还原时的目标行尾，不继承宿主的 core.autocrlf 或 core.eol。
+    yield* git(["config", "core.autocrlf", "false"]);
+    yield* git(["config", "core.eol", "lf"]);
     yield* fileSystem.writeFileString(path.join(cwd, "keep.txt"), "original\n");
     yield* fileSystem.writeFileString(path.join(cwd, "deleted.txt"), "bring back\n");
     yield* fileSystem.writeFileString(path.join(cwd, "endings.txt"), "one\ntwo\n");

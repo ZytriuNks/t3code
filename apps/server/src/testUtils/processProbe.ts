@@ -1,3 +1,4 @@
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeNet from "node:net";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -7,8 +8,12 @@ export const makeProcessProbe = Effect.gen(function* () {
   const started = yield* Deferred.make<number>();
   const exited = yield* Deferred.make<void>();
   const sockets = new Set<NodeNet.Socket>();
+  let stopping = false;
   const server = NodeNet.createServer((socket) => {
     sockets.add(socket);
+    socket.on("error", (error: NodeJS.ErrnoException) => {
+      if (!stopping || error.code !== "ECONNRESET") throw error;
+    });
     let output = "";
     socket.on("data", (chunk) => {
       output += chunk.toString();
@@ -41,6 +46,9 @@ export const makeProcessProbe = Effect.gen(function* () {
   }
   return {
     port: address.port,
+    expectTermination: Effect.sync(() => {
+      stopping = HostProcess.Platform.defaultValue() === "win32";
+    }),
     started: Deferred.await(started).pipe(
       Effect.timeout("4 seconds"),
       TestClock.withLive,

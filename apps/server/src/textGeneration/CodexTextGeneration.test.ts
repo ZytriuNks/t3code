@@ -9,6 +9,8 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
+import { linkTestDirectory } from "@t3tools/shared/testing/symlinks";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { createModelSelection } from "@t3tools/shared/model";
 import { expect } from "vite-plus/test";
 
@@ -145,11 +147,12 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
 }
 
 function setTempDirectory(directory: string): () => void {
-  const previous = process.env.TMPDIR;
-  process.env.TMPDIR = directory;
+  const key = HostProcess.Platform.defaultValue() === "win32" ? "TEMP" : "TMPDIR";
+  const previous = process.env[key];
+  process.env[key] = directory;
   return () => {
-    if (previous === undefined) delete process.env.TMPDIR;
-    else process.env.TMPDIR = previous;
+    if (previous === undefined) delete process.env[key];
+    else process.env[key] = previous;
   };
 }
 
@@ -202,7 +205,7 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
             })
             .pipe(Effect.forkScoped);
           yield* probe.started;
-
+          yield* probe.expectTermination;
           const interrupted = yield* Fiber.interrupt(fiber).pipe(Effect.forkScoped);
           yield* probe.exited;
           yield* Fiber.join(interrupted);
@@ -424,7 +427,7 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
       const realTemp = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-codex-real-" });
       const linkParent = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-codex-link-" });
       const linkedTemp = path.join(linkParent, "tmp");
-      yield* fs.symlink(realTemp, linkedTemp);
+      yield* linkTestDirectory(realTemp, linkedTemp);
       const restoreTempDirectory = setTempDirectory(linkedTemp);
       yield* Effect.addFinalizer(() => Effect.sync(restoreTempDirectory));
       yield* withFakeCodexEnv(
