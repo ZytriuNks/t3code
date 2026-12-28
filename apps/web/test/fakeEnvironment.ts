@@ -3,17 +3,14 @@
 // stay pending so nothing retries on timers. Everything above the wire is the app's own.
 import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
 import {
-  EnvironmentId,
+  type EnvironmentId,
   MessageId,
   ProjectId,
   RunId,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
-import {
-  ExecutionEnvironmentDescriptor,
-  ORCHESTRATION_PROTOCOL_VERSION,
-} from "@t3tools/contracts/environment";
+import { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
 import type { VcsStatusStreamEvent } from "@t3tools/contracts/git";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
@@ -34,7 +31,7 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
-import { ServerConfig } from "@t3tools/contracts/server";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import type { TerminalMetadataStreamEvent } from "@t3tools/contracts/terminal";
 import type {
   ConnectionAttemptError,
@@ -44,7 +41,7 @@ import type {
 } from "@t3tools/client-runtime/connection";
 import type { WsRpcProtocolClient } from "@t3tools/client-runtime/rpc";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
-import { APP_VERSION } from "~/branding";
+import { auth, descriptor, ENVIRONMENT_ID, makeServerConfig } from "./serverConfig";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -54,36 +51,13 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as RpcSchema from "effect/rpc/RpcSchema";
 
-export const ENVIRONMENT_ID = EnvironmentId.make("environment-render");
+export { ENVIRONMENT_ID };
 export const PROJECT_ID = ProjectId.make("project-render");
 const CODEX = ProviderInstanceId.make("codex");
 const MODEL = { instanceId: CODEX, model: "gpt-5.4" };
 const AT = DateTime.makeUnsafe("2026-03-17T19:12:28.000Z");
 // After the last visit, so the wake is unseen.
 const WOKE_AT = DateTime.makeUnsafe("2026-03-17T20:12:28.000Z");
-
-const descriptor = {
-  environmentId: ENVIRONMENT_ID,
-  label: "Render scenarios",
-  platform: { os: "linux", arch: "x64" },
-  // A matching version, since a mismatch adds an update banner a typical user never sees.
-  serverVersion: APP_VERSION,
-  orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
-  capabilities: {
-    repositoryIdentity: true,
-    sideChats: true,
-    freshContext: true,
-    worktreeLaunchWithoutBaseRef: true,
-    fileAttachments: { maxUploadBytes: 10_000_000 },
-    threadStop: true,
-  },
-};
-const auth = {
-  policy: "loopback-browser",
-  bootstrapMethods: ["one-time-token"],
-  sessionMethods: ["browser-session-cookie"],
-  sessionCookieName: "t3_session",
-};
 
 const readyProvider = (
   instanceId: string,
@@ -111,39 +85,6 @@ export const CLAUDE_PROVIDER = {
   slashCommands: [{ name: "compact" }],
 };
 
-const decodeServerConfig = Schema.decodeUnknownSync(ServerConfig);
-export const makeServerConfig = (
-  providers: ReadonlyArray<unknown>,
-  supportsIssues = false,
-  settings: Record<string, unknown> = {},
-  scratchWorkspaceRoot?: string,
-): ServerConfig => ({
-  ...decodeServerConfig({
-    environment: {
-      ...descriptor,
-      capabilities: { ...descriptor.capabilities, issues: supportsIssues },
-    },
-    auth,
-    cwd: "/workspace/render",
-    ...(scratchWorkspaceRoot !== undefined ? { scratchWorkspaceRoot } : {}),
-    keybindingsConfigPath: "/workspace/.t3/keybindings.json",
-    keybindings: [],
-    issues: [],
-    providers,
-    availableEditors: [],
-    observability: {
-      logsDirectoryPath: "/workspace/.t3/logs",
-      localTracingEnabled: false,
-      otlpTracesEnabled: false,
-      otlpMetricsEnabled: false,
-    },
-    settings,
-    threadSnapshotPagination: true,
-    threadResumeCompletionMarker: true,
-    shellResumeCompletionMarker: true,
-  }),
-  keybindings: DEFAULT_RESOLVED_KEYBINDINGS,
-});
 let baseServerConfig = makeServerConfig([CODEX_PROVIDER]);
 // A server only leaves threads out of the shell when it serves their families.
 const serverConfig = (): ServerConfig =>

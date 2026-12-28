@@ -1,6 +1,6 @@
 import "~/index.css";
 import { RegistryContext } from "@effect/atom-react";
-import { ENVIRONMENT_ID } from "../../../test/fakeEnvironment";
+import { ENVIRONMENT_ID } from "../../../test/serverConfig";
 import { settingsEnvironment } from "../../../test/settingsEnvironment";
 import { startAppLanguage, switchAppLanguage } from "../../../test/appLocale";
 import * as Effect from "effect/Effect";

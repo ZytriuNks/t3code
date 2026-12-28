@@ -1,6 +1,6 @@
 import { RegistryContext } from "@effect/atom-react";
 import { settingsEnvironment } from "../../../test/settingsEnvironment";
-import { ENVIRONMENT_ID } from "../../../test/fakeEnvironment";
+import { ENVIRONMENT_ID } from "../../../test/serverConfig";
 import { render } from "../../../test/render";
 import { startAppLanguage, switchAppLanguage } from "../../../test/appLocale";
 import { page, userEvent } from "vite-plus/test/browser";

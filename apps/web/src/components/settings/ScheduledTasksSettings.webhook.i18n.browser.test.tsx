@@ -13,7 +13,7 @@ import { render } from "../../../test/render";
 import { settingsEnvironment } from "../../../test/settingsEnvironment";
 import { startAppLanguage, switchAppLanguage } from "../../../test/appLocale";
 import { I18nProvider } from "../../i18n/I18nProvider";
-import { ENVIRONMENT_ID as environmentId } from "../../../test/fakeEnvironment";
+import { ENVIRONMENT_ID as environmentId } from "../../../test/serverConfig";
 import { environmentSession } from "../../state/session";
 import { serverEnvironment } from "../../state/server";
 import { SettingsScopeProvider } from "./SettingsScopeContext";

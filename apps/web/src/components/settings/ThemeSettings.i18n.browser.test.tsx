@@ -1,4 +1,4 @@
-import { ENVIRONMENT_ID } from "../../../test/fakeEnvironment";
+import { ENVIRONMENT_ID } from "../../../test/serverConfig";
 import { settingsEnvironment } from "../../../test/settingsEnvironment";
 import JSZip from "jszip";
 import { RegistryContext } from "@effect/atom-react";

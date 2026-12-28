@@ -1,3 +1,4 @@
+import "./withoutLocalDiscovery";
 import {
   AVAILABLE_CONNECTION_STATE,
   BearerConnectionTarget,
@@ -18,7 +19,7 @@ import { environmentCatalog } from "../src/connection/catalog";
 import { authEnvironment } from "../src/state/auth";
 import { environmentProjects } from "../src/state/projects";
 import { environmentSession } from "../src/state/session";
-import { ENVIRONMENT_ID as environmentId, makeServerConfig } from "./fakeEnvironment";
+import { ENVIRONMENT_ID as environmentId, makeServerConfig } from "./serverConfig";
 
 // 给实际设置页提供一台已连接且有标准客户端权限的环境，不向服务器订阅。
 export function settingsEnvironment(
@@ -26,9 +27,10 @@ export function settingsEnvironment(
     readonly target?: PrimaryConnectionTarget | BearerConnectionTarget;
     readonly initialValues?: ReadonlyArray<ReturnType<typeof Atom.initialValue>>;
     readonly offline?: boolean;
+    readonly serverConfig?: ReturnType<typeof makeServerConfig>;
   } = {},
 ) {
-  const serverConfig = makeServerConfig([]);
+  const serverConfig = options.serverConfig ?? makeServerConfig([]);
   const entry: ConnectionCatalogEntry = {
     target:
       options.target ??

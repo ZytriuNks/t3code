@@ -3,7 +3,7 @@ import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environ
 import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { ENVIRONMENT_ID as environmentId, makeServerConfig } from "../../test/fakeEnvironment";
+import { ENVIRONMENT_ID as environmentId, makeServerConfig } from "../../test/serverConfig";
 import { render } from "../../test/render";
 import { settingsEnvironment } from "../../test/settingsEnvironment";
 import { appAtomRegistry } from "../rpc/atomRegistry";
