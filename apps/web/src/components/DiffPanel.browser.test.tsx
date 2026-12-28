@@ -988,9 +988,9 @@ it("hides Latest turn in the diff scope menu until a turn completes", async () =
 
   const scopeButton = screen.getByRole("button", { name: "Diff scope: Changes" });
   await userEvent.click(scopeButton);
-  await expect
-    .element(page.getByRole("menuitemradio", { name: "Changes", exact: true }))
-    .toBeVisible();
+  const branch = page.getByRole("menuitemradio", { name: "Branch changes", exact: true });
+  await expect.element(branch).toBeVisible();
+  await expect.element(branch).toHaveAttribute("aria-checked", "true");
   await expect
     .element(page.getByRole("menuitemradio", { name: "Latest turn", exact: true }))
     .not.toBeInTheDocument();

@@ -582,6 +582,7 @@ it.each([
 
 it("reopens setup on a running download without abandoning it", async () => {
   setup({ destination: "env-a" });
+  using _languages = vi.spyOn(navigator, "languages", "get").mockReturnValue(["en-US"]);
   mocks.modelState = "missing-model";
   mocks.statusModelId = "english";
   mocks.models = [catalogModel("english", ["en"], true)];
@@ -598,6 +599,8 @@ it("reopens setup on a running download without abandoning it", async () => {
   );
   await using _screen = await render(<Probe />);
   await act(() => mocks.voice.start());
+  expect(mocks.voice.setup.language).toBe("en");
+  expect(mocks.voice.setup.model?.id).toBe("english");
   const download = mocks.voice.setup.download();
   await vi.waitFor(() => expect(mocks.voice.setup.downloading).toBe(true));
   await act(() => mocks.voice.setup.setOpen(false));

@@ -517,6 +517,7 @@ it("treats a silent model test as a quiet note, not an error to retry", async ()
 });
 
 it("loads relay models using the server tier", async () => {
+  using _languages = vi.spyOn(navigator, "languages", "get").mockReturnValue(["en-US"]);
   const target = new RelayConnectionTarget({
     environmentId: EnvironmentId.make("voice-relay"),
     label: "MacBook Pro",
