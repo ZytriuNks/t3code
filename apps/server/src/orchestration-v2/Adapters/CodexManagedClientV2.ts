@@ -1,5 +1,7 @@
 import { ProviderSetupError } from "@t3tools/contracts/providerSetup";
+import type * as CodexError from "effect-codex-app-server/errors";
 import type * as CodexSchema from "effect-codex-app-server/schema";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Scope from "effect/Scope";
@@ -31,7 +33,12 @@ export const makeCodexManagedClientV2 = Effect.fn("makeCodexManagedClientV2")(fu
             settings: effective.config,
             environment: effective.environment,
           });
-          return { client, scope, revision: effective.revision };
+          return {
+            client,
+            scope,
+            revision: effective.revision,
+            programReplaced: Effect.succeed(false),
+          };
         }),
       )
       .pipe(
@@ -40,11 +47,32 @@ export const makeCodexManagedClientV2 = Effect.fn("makeCodexManagedClientV2")(fu
       );
   });
   let current = yield* open;
+  // 适配器只订阅一次退出信号。每个进程的监听随其作用域释放，只有已接管的进程可以报告退出。
+  const termination = yield* Deferred.make<never, CodexError.CodexAppServerError>();
+  const watchTermination = (owner: typeof current) =>
+    owner.client.awaitTermination.pipe(
+      Effect.catch((error) =>
+        owner === current ? Deferred.fail(termination, error) : Effect.void,
+      ),
+      Effect.forkIn(owner.scope, { startImmediately: true }),
+    );
+  yield* watchTermination(current);
+  // 旧进程的异步查找即使较晚完成，也只能更新自己的检查器。
+  const watchProgram = Effect.gen(function* () {
+    const owner = current;
+    if (owner.client.watchProgram) owner.programReplaced = yield* owner.client.watchProgram;
+    return Effect.suspend(() => current.programReplaced);
+  });
   // 原生处理器绑定到新进程；适配器保留同一个事件队列、turn 状态和子代理投影。
   const register = (bind: (client: Client) => Effect.Effect<void>) =>
     Effect.sync(() => registrations.push(bind)).pipe(Effect.andThen(bind(current.client)));
   const client: Client = {
     ...current.client,
+    awaitTermination: Deferred.await(termination),
+    watchProgram,
+    windowsShellThreads: Effect.suspend(
+      () => current.client.windowsShellThreads ?? Effect.succeed([]),
+    ),
     raw: {
       ...current.client.raw,
       get notifications() {
@@ -95,9 +123,17 @@ export const makeCodexManagedClientV2 = Effect.fn("makeCodexManagedClientV2")(fu
             excludeTurns: true,
           });
         }).pipe(Effect.onError(() => Scope.close(next.scope, Exit.void)));
-        const previous = current;
-        current = next;
-        yield* Scope.close(previous.scope, Exit.void);
+        yield* Effect.uninterruptible(
+          Effect.gen(function* () {
+            const previous = current;
+            current = next;
+            yield* watchTermination(next);
+            if (next.client.watchProgram) {
+              yield* watchProgram.pipe(Effect.forkIn(next.scope, { startImmediately: true }));
+            }
+            yield* Scope.close(previous.scope, Exit.void);
+          }),
+        );
       }),
     );
   return { client, refresh };

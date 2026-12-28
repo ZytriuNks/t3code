@@ -16,7 +16,11 @@ import {
 } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { type OrchestrationV2ProviderThread } from "@t3tools/contracts/orchestrationV2";
-import * as CodexClient from "effect-codex-app-server/client";
+import {
+  codexTransportError,
+  makeFakeCodexClient,
+  type FakeCodexClientController,
+} from "./CodexFakeClient.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -41,6 +45,7 @@ it.effect(
       const opened: string[] = [];
       const closed: string[] = [];
       const calls: string[] = [];
+      const controllers: FakeCodexClientController[] = [];
       const bindings: string[] = [];
       const resumes: unknown[] = [];
       const initializations: unknown[] = [];
@@ -55,49 +60,30 @@ it.effect(
                 closed.push(credential);
               }),
             );
-            const context = yield* Layer.build(
-              Layer.mock(CodexClient.CodexAppServerClient)({
-                request: (method, payload) =>
-                  Effect.sync(() => {
-                    calls.push(`${credential}:${method}`);
-                    if (method === "initialize") initializations.push(payload);
-                    return (
-                      method === "config/read"
-                        ? { config: { mcp_servers: {} } }
-                        : { turn: { id: "native-turn", startedAt: 1 } }
-                    ) as never;
-                  }),
-                notify: () => Effect.void,
-                raw: {
-                  notifications: Stream.empty,
-                  requests: Stream.empty,
-                  request: (method, payload) =>
-                    Effect.sync(() => {
-                      calls.push(`${credential}:${method}`);
-                      if (method === "thread/resume") resumes.push(payload);
-                      return {};
-                    }),
-                  notify: () => Effect.void,
-                  respond: () => Effect.void,
-                  respondError: () => Effect.void,
-                },
-                handleServerRequest: (method) =>
-                  Effect.sync(() => {
-                    bindings.push(`${credential}:${method}`);
-                  }),
-                handleServerNotification: (method) =>
-                  Effect.sync(() => {
-                    bindings.push(`${credential}:${method}`);
-                  }),
-                handleUnknownServerRequest: () => Effect.void,
-                handleUnknownServerNotification: () => Effect.void,
-                // The fake app-server stays up for the whole test.
-                awaitTermination: Effect.never,
-              }),
-            );
-            return yield* Effect.service(CodexClient.CodexAppServerClient).pipe(
-              Effect.provide(context),
-            );
+            const { client, controller } = yield* makeFakeCodexClient({
+              // 让当前轮次保持活跃，直到显式模拟进程退出。
+              onTurnStart: () => Effect.void,
+              onRequest: (method, payload, _controller, reply) => {
+                calls.push(`${credential}:${method}`);
+                if (method === "initialize") initializations.push(payload);
+                if (method === "thread/resume") resumes.push(payload);
+                return reply();
+              },
+            });
+            controllers.push(controller);
+            const record = (method: string) =>
+              Effect.sync(() => {
+                bindings.push(`${credential}:${method}`);
+              });
+            return {
+              ...client,
+              handleServerRequest: (method, handler) =>
+                client.handleServerRequest(method, handler).pipe(Effect.tap(() => record(method))),
+              handleServerNotification: (method, handler) =>
+                client
+                  .handleServerNotification(method, handler)
+                  .pipe(Effect.tap(() => record(method))),
+            } satisfies typeof client;
           }),
       };
       const instanceId = ProviderInstanceId.make("managed");
@@ -215,6 +201,8 @@ it.effect(
       );
       assert.equal((resumes[0] as { threadId: string }).threadId, "native-managed-thread");
       assert.isTrue((resumes[0] as { excludeTurns: boolean }).excludeTurns);
+      assert.include(bindings, "second:error");
+      assert.include(bindings, "second:item/commandExecution/requestApproval");
       assert.sameMembers(
         bindings
           .filter((binding) => binding.startsWith("first:"))
@@ -227,6 +215,13 @@ it.effect(
       const error = yield* runtime.startTurn(turn).pipe(Effect.flip);
       assert.equal(error._tag, "ProviderAdapterTurnStartError");
       assert.deepEqual(opened, ["first", "second"]);
+      const failure = codexTransportError("new session exited");
+      yield* controllers[0]!.crash(codexTransportError("old session exited"));
+      yield* controllers[1]!.crash(failure);
+      const retired = yield* runtime.events.pipe(Stream.runDrain, Effect.flip);
+      assert.equal(retired._tag, "ProviderAdapterEventStreamError");
+      if (retired._tag === "ProviderAdapterEventStreamError")
+        assert.strictEqual(retired.cause, failure);
     }).pipe(
       Effect.scoped,
       Effect.provide(
