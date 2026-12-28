@@ -11935,10 +11935,15 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         { timeoutMs: 15_000, allowNonZeroExit: true },
       );
     const target = path.resolve(input.cwd, input.path);
+    const gitTarget = hostPlatform === "win32" ? target.replaceAll("\\", "/") : target;
     const reason = `t3-forget ${target}`;
-    const { stderr } = yield* forget(target);
-    if (stderr.includes("/.git' does not exist") || stderr.includes(reason)) {
-      yield* withWorktreeCreationLock(reason, forgetEmptied(input.cwd, target, reason));
+    const { stderr } = yield* forget(gitTarget);
+    if (
+      stderr.includes("/.git' does not exist") ||
+      stderr.includes(reason) ||
+      isMissingWorktreeStderr(stderr)
+    ) {
+      yield* withWorktreeCreationLock(reason, forgetEmptied(input.cwd, gitTarget, reason));
     }
     const held =
       input.branch === undefined ? null : yield* readBranchWorktree(input.cwd, input.branch);

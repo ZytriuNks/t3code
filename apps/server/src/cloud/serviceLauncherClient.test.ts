@@ -6,7 +6,7 @@ import * as Path from "effect/Path";
 import { assert, expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { gitForWindowsBash, resolveCommandPath } from "@t3tools/shared/shell";
-import { linkTestDirectory, symlinksSupported } from "@t3tools/shared/testing/symlinks";
+import { linkTestDirectory, linkedFixtureFileSystem } from "@t3tools/shared/testing/symlinks";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
@@ -65,31 +65,7 @@ class FakeLauncherProcess {
 
 const windows = HostProcess.Platform.defaultValue() === "win32";
 
-// 无符号链接权限时，硬链接保留旧启动器的真实内容和文件身份；只在该身份仍匹配时提供链接目标。
-const withLauncherLinks = Effect.updateService(FileSystem.FileSystem, (fs) => {
-  if (!windows || symlinksSupported) return fs;
-  const links = new Map<string, string>();
-  return FileSystem.FileSystem.of({
-    ...fs,
-    symlink: (file, link) =>
-      fs.link(file, link).pipe(Effect.tap(() => Effect.sync(() => links.set(link, file)))),
-    readLink: (link) =>
-      Effect.gen(function* () {
-        const target = links.get(link);
-        if (target !== undefined) {
-          const current = yield* fs.stat(link);
-          const original = yield* fs.stat(target);
-          if (
-            current.ino._tag === "Some" &&
-            original.ino._tag === "Some" &&
-            current.ino.value === original.ino.value
-          )
-            return target;
-        }
-        return yield* fs.readLink(link);
-      }),
-  });
-});
+const withLauncherLinks = Effect.updateService(FileSystem.FileSystem, linkedFixtureFileSystem);
 
 // POSIX PATH 以冒号分隔，不能把盘符传给它。
 const pathLauncher = (path: Path.Path, root: string) => {

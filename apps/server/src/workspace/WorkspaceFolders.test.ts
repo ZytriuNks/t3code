@@ -7,6 +7,7 @@ import { assert, it } from "@effect/vitest";
 import { EventId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { PROJECT_TRACKED_FOLDERS_MAX, type ProjectTrackedFolder } from "@t3tools/contracts/project";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { linkTestDirectory, linkedFixtureFileSystem } from "@t3tools/shared/testing/symlinks";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -273,8 +274,8 @@ it.layer(NodeServices.layer)("WorkspaceFolders", (it) => {
       if (!(yield* HostProcess.isWindows)) {
         yield* fileSystem.makeDirectory(path.join(root, "trailing "), { recursive: true });
       }
-      yield* fileSystem.symlink(outside, path.join(root, "linked"));
-      yield* fileSystem.symlink(root, path.join(root, "self"));
+      yield* linkTestDirectory(outside, path.join(root, "linked"));
+      yield* linkTestDirectory(root, path.join(root, "self"));
       // A worktree of `api`: its history is that repository's.
       yield* fileSystem.writeFileString(
         path.join(root, "tree", ".git"),
@@ -467,7 +468,7 @@ it.layer(NodeServices.layer)("WorkspaceFolders", (it) => {
       );
       yield* fileSystem.makeDirectory(path.join(outside, ".git"), { recursive: true });
       // A link to a repository elsewhere is not inside the project.
-      yield* fileSystem.symlink(outside, path.join(workspaceRoot, "linked"));
+      yield* linkTestDirectory(outside, path.join(workspaceRoot, "linked"));
       yield* fileSystem.writeFileString(
         path.join(workspaceRoot, "t3.json"),
         JSON.stringify({ ignoreRepositories: ["vendor/big"] }),
@@ -618,7 +619,7 @@ it.layer(NodeServices.layer)("WorkspaceFolders", (it) => {
         { ignoredProbes: 0, gitmodulesReads: 1 },
         "discovery probed ignored packages or reread .gitmodules",
       );
-    }),
+    }).pipe(Effect.updateService(FileSystem.FileSystem, linkedFixtureFileSystem)),
   );
 
   it.effect("reports each tracked folder's state and grants a thread the ones outside", () =>
@@ -657,11 +658,11 @@ it.layer(NodeServices.layer)("WorkspaceFolders", (it) => {
       for (const directory of [inside.path, shared]) {
         yield* fileSystem.makeDirectory(directory, { recursive: true });
       }
-      yield* fileSystem.symlink(shared, linked.path);
+      yield* linkTestDirectory(shared, linked.path);
       yield* fileSystem.makeDirectory(path.join(tmp, "elsewhere", "x", ".git"), {
         recursive: true,
       });
-      yield* fileSystem.symlink(path.join(tmp, "elsewhere"), path.join(workspaceRoot, "ext"));
+      yield* linkTestDirectory(path.join(tmp, "elsewhere"), path.join(workspaceRoot, "ext"));
 
       yield* Effect.gen(function* () {
         yield* gitRepository(repository.path);
@@ -746,7 +747,7 @@ it.layer(NodeServices.layer)("WorkspaceFolders", (it) => {
       ]) {
         yield* fileSystem.makeDirectory(directory, { recursive: true });
       }
-      yield* fileSystem.symlink(realWorktrees, worktrees);
+      yield* linkTestDirectory(realWorktrees, worktrees);
       const trackedFolders = [
         { name: "app", path: app },
         { name: "lib", path: lib },

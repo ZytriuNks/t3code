@@ -34,6 +34,50 @@ export const symlinksSupported: boolean = (() => {
   }
 })();
 
+// 仅用于目标文件不会被替换的临时树。无权限的 NTFS 目录用联接，文件用硬链接；
+// 只有链接两端仍是同一文件时，才向调用方报告该链接。不能用于验证跨卷或目标替换。
+export function linkedFixtureFileSystem(fs: FileSystem.FileSystem) {
+  if (HostProcess.Platform.defaultValue() !== "win32" || symlinksSupported) return fs;
+  const files = new Map<string, string>();
+  const targetOf = Effect.fnUntraced(function* (file: string) {
+    const target = files.get(file);
+    if (target === undefined) return undefined;
+    const current = yield* fs.stat(file);
+    const original = yield* fs.stat(target);
+    return current.ino._tag === "Some" &&
+      original.ino._tag === "Some" &&
+      current.ino.value === original.ino.value &&
+      current.dev === original.dev
+      ? target
+      : undefined;
+  });
+  return FileSystem.FileSystem.of({
+    ...fs,
+    symlink: (target, link) =>
+      Effect.gen(function* () {
+        if ((yield* fs.stat(target)).type === "Directory")
+          return yield* linkTestDirectory(target, link);
+        yield* fs.link(target, link);
+        files.set(link, target);
+      }),
+    readLink: (file) =>
+      Effect.gen(function* () {
+        return (yield* targetOf(file)) ?? (yield* fs.readLink(file));
+      }),
+    readDirectoryEntries: (dir) =>
+      Effect.gen(function* () {
+        const entries = yield* fs.readDirectoryEntries(dir);
+        return yield* Effect.forEach(entries, (entry) =>
+          Effect.gen(function* () {
+            if (entry.type !== "File" || !(yield* targetOf(NodePath.join(dir, entry.name))))
+              return entry;
+            return { name: entry.name, type: "SymbolicLink" as const };
+          }),
+        );
+      }),
+  });
+}
+
 // Windows 无文件符号链接权限时，用指向目标目录的真实 NTFS 联接承载文件名。
 // 只适用于读取文本、解析链接和原子替换目标的用例，不能代替文件 stat 测试。
 export const withLinkedTextFiles = Effect.updateService(FileSystem.FileSystem, (fs) => {

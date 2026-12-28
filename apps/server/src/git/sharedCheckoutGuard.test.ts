@@ -7,6 +7,7 @@ import { VcsUnsupportedOperationError } from "@t3tools/contracts/vcs";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import { linkTestDirectory } from "@t3tools/shared/testing/symlinks";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -559,7 +560,7 @@ describe("assertCheckoutIdle", () => {
         const workspaceRoot = path.join(root, "app");
         yield* fs.makeDirectory(workspaceRoot);
         yield* fs.makeDirectory(path.join(repo, ".git"), { recursive: true });
-        yield* fs.symlink(repo, alias);
+        yield* linkTestDirectory(repo, alias);
         const trackedFolders = [{ path: spelling === "direct" ? repo : alias, name: "api" }];
         const refusal = yield* assertCheckoutIdle("GitWorkflowService.switchRef", repo).pipe(
           Effect.match({ onFailure: (error) => error.detail, onSuccess: () => "allowed" }),
@@ -591,7 +592,7 @@ describe("assertCheckoutIdle", () => {
       for (const dir of [repoSub, path.join(nestedRepo, ".git"), path.join(otherRepo, ".git")]) {
         yield* fs.makeDirectory(dir, { recursive: true });
       }
-      yield* fs.symlink(repoSub, aliasSub);
+      yield* linkTestDirectory(repoSub, aliasSub);
 
       const check = (worktreePath: string) =>
         assertCheckoutIdle("GitWorkflowService.switchRef", repo).pipe(

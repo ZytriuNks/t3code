@@ -1,5 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { linkTestDirectory } from "@t3tools/shared/testing/symlinks";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- a clone needs a remote that never answers.
 import * as NodeHttp from "node:http";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- the hook signals through a FIFO.
@@ -33,6 +34,7 @@ import * as TaskFolders from "./TaskFolders.ts";
 import * as TaskFolderStore from "./TaskFolderStore.ts";
 import {
   approveLayoutCommands,
+  layerLinkedFiles,
   layerTaskFoldersWithGit,
   revokeCreateCommand,
   taskFoldersTestProjectId as projectId,
@@ -48,7 +50,7 @@ const layerFor = (state: TaskFoldersTestState, policy?: ManagedPolicyDocument) =
     Layer.provideMerge(
       GitVcsDriver.layer.pipe(
         Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-task-folders-" })),
-        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        Layer.provideMerge(Layer.mergeAll(layerLinkedFiles, NodeCrypto.layer)),
       ),
     ),
   );
@@ -704,7 +706,7 @@ it.live("keeps a worktree while another project's folder lies inside it", () =>
       const plain = path.join(tmp, "plain");
       yield* run(api, "worktree", "add", "-q", "-b", "plain", plain);
       const link = path.join(tmp, "link");
-      yield* fileSystem.symlink(plain, link);
+      yield* linkTestDirectory(plain, link);
       state.otherProjectRoots = [link];
       assert.include((yield* remove(plain).pipe(Effect.flip)).message, "still used");
       assert.isTrue(yield* fileSystem.exists(plain));
@@ -798,9 +800,21 @@ it.live(
         state.workspaceRoot = shop;
         const taskFolders = yield* TaskFolders.TaskFolders;
         const attempt = Effect.fnUntraced(function* (command: string) {
+          let effectiveCommand = command;
+          if (HostProcess.Platform.defaultValue() === "win32") {
+            const script = command.includes("git clone")
+              ? `const {execFileSync}=require("node:child_process");const fs=require("node:fs");const r=process.env;fs.mkdirSync(r.T3_WORKTREE_PROJECT_PATH,{recursive:true});execFileSync("git",["clone","-q",r.T3_PROJECT_ROOT+"/api",r.T3_WORKTREE_PROJECT_PATH+"/api"],{stdio:"inherit"});`
+              : command.includes("-b other")
+                ? `const {execFileSync}=require("node:child_process");const fs=require("node:fs");const r=process.env;fs.mkdirSync(r.T3_WORKTREE_PROJECT_PATH,{recursive:true});execFileSync("git",["-C",r.T3_PROJECT_ROOT+"/api","worktree","add","-q","-b","other",r.T3_WORKTREE_PROJECT_PATH+"/api"],{stdio:"inherit"});`
+                : command.includes("T3_PROJECT_ROOT/web")
+                  ? `const {execFileSync}=require("node:child_process");const fs=require("node:fs");const r=process.env;fs.mkdirSync(r.T3_WORKTREE_PROJECT_PATH,{recursive:true});execFileSync("git",["-C",r.T3_PROJECT_ROOT+"/web","worktree","add","-q",r.T3_WORKTREE_PROJECT_PATH+"/web",r.T3_WORKTREE_BRANCH],{stdio:"inherit"});process.exit(1);`
+                  : `const {execFileSync}=require("node:child_process");const fs=require("node:fs");const r=process.env;fs.mkdirSync(r.T3_WORKTREE_PROJECT_PATH,{recursive:true});execFileSync("git",["-C",r.T3_PROJECT_ROOT+"/api","worktree","add","-q","-b",r.T3_WORKTREE_BRANCH,r.T3_WORKTREE_PROJECT_PATH+"/api"],{stdio:"inherit"});process.exit(1);`;
+            yield* fileSystem.writeFileString(path.join(shop, "layout.cjs"), script);
+            effectiveCommand = "node layout.cjs";
+          }
           yield* fileSystem.writeFileString(
             path.join(shop, "t3.json"),
-            JSON.stringify({ worktreeLayout: { create: command } }),
+            JSON.stringify({ worktreeLayout: { create: effectiveCommand } }),
           );
           yield* approveLayoutCommands;
           const plan = yield* taskFolders.plan({ projectId, repositories: [{ path: api }] });
@@ -1197,40 +1211,44 @@ it.live("keeps a branch another process made while a cancelled checkout waited",
   ),
 );
 
-it.live("deletes the branch it made when cancelled during a checkout hook", () =>
-  withState((state) =>
-    Effect.gen(function* () {
-      const { fileSystem, tmp, path, run, repository, worktreeCount } = yield* fixture;
-      const api = yield* repository("shop/api");
-      const app = yield* repository("shop/app");
-      state.workspaceRoot = path.join(tmp, "shop");
-      state.trackedFolders = tracked(api, app);
-      // Unlocked, the registration no longer carries createWorktree's reason, so it cannot be
-      // released and the branch cannot be deleted while the checkout still holds it.
-      const started = path.join(tmp, "hook-started");
-      yield* Effect.promise(
-        () =>
-          new Promise<void>((resolve, reject) =>
-            NodeChildProcess.execFile("mkfifo", [started], (error) =>
-              error ? reject(error) : resolve(),
+it.live.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+  "deletes the branch it made when cancelled during a checkout hook",
+  () =>
+    withState((state) =>
+      Effect.gen(function* () {
+        const { fileSystem, tmp, path, run, repository, worktreeCount } = yield* fixture;
+        const api = yield* repository("shop/api");
+        const app = yield* repository("shop/app");
+        state.workspaceRoot = path.join(tmp, "shop");
+        state.trackedFolders = tracked(api, app);
+        // Unlocked, the registration no longer carries createWorktree's reason, so it cannot be
+        // released and the branch cannot be deleted while the checkout still holds it.
+        const started = path.join(tmp, "hook-started");
+        yield* Effect.promise(
+          () =>
+            new Promise<void>((resolve, reject) =>
+              NodeChildProcess.execFile("mkfifo", [started], (error) =>
+                error ? reject(error) : resolve(),
+              ),
             ),
-          ),
-      );
-      const hook = path.join(app, ".git", "hooks", "post-checkout");
-      yield* fileSystem.writeFileString(
-        hook,
-        `#!/bin/sh\ngit worktree unlock "$PWD"\necho started > "${started}"\nsleep 2\n`,
-      );
-      yield* fileSystem.chmod(hook, 0o755);
+        );
+        const hook = path.join(app, ".git", "hooks", "post-checkout");
+        yield* fileSystem.writeFileString(
+          hook,
+          `#!/bin/sh\ngit worktree unlock "$PWD"\necho started > "${started}"\nsleep 2\n`,
+        );
+        yield* fileSystem.chmod(hook, 0o755);
 
-      const fiber = yield* create("feature", [{ path: api }, { path: app }]).pipe(Effect.forkChild);
-      yield* Effect.promise(() => NodeFSP.readFile(started, "utf8"));
-      yield* Fiber.interrupt(fiber);
+        const fiber = yield* create("feature", [{ path: api }, { path: app }]).pipe(
+          Effect.forkChild,
+        );
+        yield* Effect.promise(() => NodeFSP.readFile(started, "utf8"));
+        yield* Fiber.interrupt(fiber);
 
-      assert.equal(yield* run(app, "branch", "--list", "feature"), "");
-      assert.equal(yield* worktreeCount(app), 1);
-    }),
-  ),
+        assert.equal(yield* run(app, "branch", "--list", "feature"), "");
+        assert.equal(yield* worktreeCount(app), 1);
+      }),
+    ),
 );
 
 it.live("stops a multi-repository folder when interrupted while a submodule clones", () =>
@@ -1933,7 +1951,7 @@ it.effect("findWorktreeThreadIds matches threads that store a symlink alias of t
     const worktree = path.join(tmp, "feature");
     const alias = path.join(tmp, "feature-alias");
     yield* fileSystem.makeDirectory(worktree);
-    yield* fileSystem.symlink(worktree, alias);
+    yield* linkTestDirectory(worktree, alias);
 
     const aliasOwnerId = ThreadId.make("thread:worktree-alias-owner");
     const otherId = ThreadId.make("thread:worktree-other");

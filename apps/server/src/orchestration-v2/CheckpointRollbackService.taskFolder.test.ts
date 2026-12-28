@@ -32,6 +32,7 @@ import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import {
+  layerLinkedFiles,
   layerTaskFoldersWithGit,
   taskFoldersTestProjectId as projectId,
   type TaskFoldersTestState,
@@ -88,7 +89,7 @@ const layerFor = (state: State) => {
   );
   const layerGit = GitVcsDriver.layer.pipe(
     Layer.provideMerge(layerConfig),
-    Layer.provideMerge(layerNode),
+    Layer.provideMerge(layerLinkedFiles),
   );
   const layerTaskFolders = layerTaskFoldersWithGit(state).pipe(Layer.provide(layerGit));
   const layerDatabase = SqlitePersistence.layerMemory;
