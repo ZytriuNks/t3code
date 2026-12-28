@@ -1,4 +1,5 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import { linkTestDirectory } from "@t3tools/shared/testing/symlinks";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
@@ -535,7 +536,7 @@ it.effect("counts a task folder's repository worktrees as part of what a restore
     const named = path.join(parent, "linked", "task");
     yield* fileSystem.makeDirectory(path.join(real, "shop"), { recursive: true });
     yield* fileSystem.makeDirectory(path.join(real, "web"));
-    yield* fileSystem.symlink(path.join(parent, "real"), path.join(parent, "linked"));
+    yield* linkTestDirectory(path.join(parent, "real"), path.join(parent, "linked"));
     const worktreePath = path.join(named, "shop");
     const otherId = ThreadId.make("restore-task-folder-other");
     yield* projections.apply(

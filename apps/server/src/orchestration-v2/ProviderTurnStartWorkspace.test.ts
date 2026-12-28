@@ -1,3 +1,4 @@
+import { linkTestDirectory } from "@t3tools/shared/testing/symlinks";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { EventId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -321,7 +322,7 @@ it.effect(
       const outside = path.join(baseDir, "outside");
       yield* fs.makeDirectory(outside);
       yield* fs.makeDirectory(worktreesDir, { recursive: true });
-      yield* fs.symlink(outside, path.join(worktreesDir, "escape"));
+      yield* linkTestDirectory(outside, path.join(worktreesDir, "escape"));
       for (const worktreePath of [
         path.join(workspaceRoot, ".git", "missing"),
         path.join(worktreesDir, "escape", "missing"),
@@ -337,7 +338,7 @@ it.effect(
       yield* fs.remove(path.join(worktreesDir, "escape"));
       yield* fs.remove(worktreesDir);
       yield* fs.makeDirectory(realManaged);
-      yield* fs.symlink(realManaged, worktreesDir);
+      yield* linkTestDirectory(realManaged, worktreesDir);
       const worktreePath = path.join(realManaged, "project", "restore");
       yield* restore.restore({ ...thread, worktreePath });
       assert.isTrue(yield* fs.exists(path.join(worktreePath, ".git")));

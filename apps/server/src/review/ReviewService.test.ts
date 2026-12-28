@@ -6,6 +6,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import { EventId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { linkTestDirectory } from "@t3tools/shared/testing/symlinks";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as ServerConfig from "../config.ts";
@@ -251,7 +252,7 @@ describe("ReviewService", () => {
       const missing = `${outside}/gone`;
       yield* fs.makeDirectory(nested, { recursive: true });
       yield* fs.makeDirectory(untracked);
-      yield* fs.symlink(repository, linked);
+      yield* linkTestDirectory(repository, linked);
 
       const review = (
         cwd: string,

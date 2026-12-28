@@ -17,6 +17,7 @@ import {
   readTranscriptRecords,
 } from "./usageTranscriptReader.ts";
 
+const directoryLink = NodePath.sep === "\\" ? "junction" : "dir";
 let dir: string;
 
 beforeEach(async () => {
@@ -107,7 +108,7 @@ describe("compressed transcripts", () => {
     const real = NodePath.join(root, "-real-project", "a.jsonl");
     await NodeFSP.writeFile(real, claudeLine(1, 5));
     await NodeFSP.writeFile(NodePath.join(moved, "b.jsonl"), claudeLine(2, 7));
-    await NodeFSP.symlink(moved, NodePath.join(root, "-moved-project"), "dir");
+    await NodeFSP.symlink(moved, NodePath.join(root, "-moved-project"), directoryLink);
 
     const listed = await listTranscriptFiles([root], 0);
     assert.deepStrictEqual(listed.files.map((file) => NodePath.relative(root, file.path)).sort(), [
@@ -122,9 +123,9 @@ describe("compressed transcripts", () => {
     await NodeFSP.mkdir(root, { recursive: true });
     await NodeFSP.mkdir(moved, { recursive: true });
     await NodeFSP.writeFile(NodePath.join(moved, "b.jsonl"), claudeLine(2, 7));
-    await NodeFSP.symlink(moved, NodePath.join(root, "-a"), "dir");
-    await NodeFSP.symlink(moved, NodePath.join(root, "-b"), "dir");
-    await NodeFSP.symlink(root, NodePath.join(moved, "loop"), "dir");
+    await NodeFSP.symlink(moved, NodePath.join(root, "-a"), directoryLink);
+    await NodeFSP.symlink(moved, NodePath.join(root, "-b"), directoryLink);
+    await NodeFSP.symlink(root, NodePath.join(moved, "loop"), directoryLink);
 
     const listed = await listTranscriptFiles([root], 0);
     assert.deepStrictEqual(
@@ -140,7 +141,7 @@ describe("compressed transcripts", () => {
     await NodeFSP.mkdir(sessions, { recursive: true });
     await NodeFSP.mkdir(archived, { recursive: true });
     await NodeFSP.writeFile(NodePath.join(archived, "one.jsonl"), claudeLine(1, 5));
-    await NodeFSP.symlink(archived, NodePath.join(sessions, "archive"), "dir");
+    await NodeFSP.symlink(archived, NodePath.join(sessions, "archive"), directoryLink);
 
     const listed = await listTranscriptFiles([sessions, archived], 0);
     assert.deepStrictEqual(

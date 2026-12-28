@@ -4,6 +4,7 @@ import { FileFinder, type GrepResult, type WatchEvent } from "@ff-labs/fff-node"
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { afterEach, expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { linkTestDirectory, symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -1144,8 +1145,14 @@ it.effect("rereads the folders that changed since the last symlink scan", () =>
     }
     // A past mtime makes adding the link change the stamp even on a coarse filesystem clock.
     yield* fs.utimes(path.join(cwd, "linked"), 0, 0);
-    yield* fs.writeFileString(path.join(cwd, "target"), "target\n");
-    yield* fs.writeFileString(path.join(cwd, "kept"), "kept\n");
+    // Windows 无文件链接权限时，目录联接也必须触发相同的重新扫描与失效逻辑。
+    const junction = HostProcess.Platform.defaultValue() === "win32" && !symlinksSupported;
+    const link = junction ? linkTestDirectory : fs.symlink;
+    for (const name of ["target", "kept"]) {
+      const file = path.join(cwd, name);
+      if (junction) yield* fs.makeDirectory(file);
+      else yield* fs.writeFileString(file, `${name}\n`);
+    }
 
     let emit: ((events: ReadonlyArray<WatchEvent>) => void) | undefined;
     const finder = {
@@ -1172,7 +1179,13 @@ it.effect("rereads the folders that changed since the last symlink scan", () =>
     const listLinks = Effect.gen(function* () {
       emit?.([{ kind: "created", path: path.join(outside, "unrelated") }]);
       const { entries } = yield* index.list();
-      return entries.filter((entry) => entry.kind === "file").map((entry) => entry.path);
+      return entries
+        .filter((entry) =>
+          junction
+            ? entry.kind === "directory" && entry.path.endsWith("/link")
+            : entry.kind === "file",
+        )
+        .map((entry) => entry.path);
     });
 
     // The index reads folders through node:fs/promises, whose ESM exports follow this object.
@@ -1201,20 +1214,20 @@ it.effect("rereads the folders that changed since the last symlink scan", () =>
 
     // The first scan's reads are reused: only the changed folder and the unreadable one are read.
     readFolders.length = 0;
-    yield* fs.symlink(path.join(cwd, "target"), path.join(cwd, "linked/link"));
+    yield* link(path.join(cwd, "target"), path.join(cwd, "linked/link"));
     expect(yield* listLinks).toEqual(["linked/link"]);
     expect(readFolders.toSorted(), "folders reread after one change").toEqual(["late", "linked"]);
 
     // A link's target changes outside the link's folder, and `late` could not be read before.
     yield* fs.remove(path.join(cwd, "target"));
     yield* fs.makeDirectory(path.join(cwd, "late"));
-    yield* fs.symlink(path.join(cwd, "kept"), path.join(cwd, "late/link"));
+    yield* link(path.join(cwd, "kept"), path.join(cwd, "late/link"));
     expect(yield* listLinks).toEqual(["late/link"]);
 
     // A tree holding nothing but a link is moved in over folders the last scans found empty.
     const staged = path.join(outside, "tree");
     yield* fs.makeDirectory(path.join(staged, "sub"), { recursive: true });
-    yield* fs.symlink(path.join(cwd, "kept"), path.join(staged, "sub/link"));
+    yield* link(path.join(cwd, "kept"), path.join(staged, "sub/link"));
     yield* fs.rename(path.join(cwd, "tree"), path.join(outside, "old-tree"));
     yield* fs.rename(staged, path.join(cwd, "tree"));
     expect(yield* listLinks).toEqual(["late/link", "tree/sub/link"]);
