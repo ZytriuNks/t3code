@@ -14,6 +14,7 @@ import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as TestClock from "effect/testing/TestClock";
@@ -159,7 +160,6 @@ function runShellEnvironment(input: {
       DesktopShellEnvironment.layer.pipe(
         Layer.provide(
           Layer.mergeAll(
-            layerEnvironment,
             NodeServices.layer,
             layerSpawner,
             Layer.succeed(WindowsPathRegistry, input.windowsPath),
@@ -176,7 +176,8 @@ function runShellEnvironment(input: {
         shell: input.userShell ?? null,
       }),
     ),
-    () => withProcessEnv(input.env, program),
+    // 在替换环境变量前创建临时目录，避免 Windows 从模拟的空 TEMP 和 SystemRoot 推导路径。
+    () => withProcessEnv(input.env, program).pipe(Effect.provide(layerEnvironment)),
     (spy) => Effect.sync(() => spy.mockRestore()),
   );
 }
@@ -760,8 +761,16 @@ describe("DesktopShellEnvironment", () => {
           },
         ];
 
+        const path = yield* Path.Path;
         for (const testCase of cases) {
-          const home = yield* fileSystem.makeTempDirectoryScoped();
+          const dir = yield* fileSystem.makeTempDirectoryScoped();
+          // macOS PATH 以冒号分隔，测试 HOME 不得包含盘符。
+          const home = path
+            .resolve(dir)
+            .replace(/^[A-Za-z]:/, "")
+            .split(path.sep)
+            .join("/");
+          assert.equal(path.resolve(home), path.resolve(dir));
           if (testCase.localBin) {
             yield* fileSystem.makeDirectory(`${home}/.local/bin`, { recursive: true });
           }

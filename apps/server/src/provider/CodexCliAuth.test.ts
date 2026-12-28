@@ -3,6 +3,9 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ProviderAuthState } from "@t3tools/contracts/providerSetup";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -34,11 +37,21 @@ const makeHarness = Effect.fn("CodexCliAuth.test.makeHarness")(function* (
   const log = path.join(dir, "requests.jsonl");
   const binaryPath = path.join(dir, "codex");
   const peer = path.join(import.meta.dirname, "testFixtures", "codexLoginMockPeer.mjs");
-  yield* fileSystem.writeFileString(
-    binaryPath,
-    `#!/bin/sh\nexec "${process.execPath}" "${peer}" "$@"\n`,
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const windows = HostProcess.Platform.defaultValue() === "win32";
+  if (!windows) {
+    yield* fileSystem.writeFileString(
+      binaryPath,
+      `#!/bin/sh\nexec "${process.execPath}" "${peer}" "$@"\n`,
+    );
+    yield* fileSystem.chmod(binaryPath, 0o755);
+  }
+  // Windows 不支持 shebang；只替换本测试明确指定的程序，保留子进程生命周期和缺失路径错误。
+  const peerSpawner = ChildProcessSpawner.make((command) =>
+    windows && ChildProcess.isStandardCommand(command) && command.command === binaryPath
+      ? spawner.spawn(ChildProcess.make(process.execPath, [peer, ...command.args], command.options))
+      : spawner.spawn(command),
   );
-  yield* fileSystem.chmod(binaryPath, 0o755);
   let changed = 0;
   const controller = yield* makeCodexCliAuth({
     instanceId,
@@ -51,7 +64,7 @@ const makeHarness = Effect.fn("CodexCliAuth.test.makeHarness")(function* (
     onChanged: Effect.sync(() => {
       changed += 1;
     }),
-  });
+  }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, peerSpawner));
   const phase = (phase: ProviderAuthState["phase"]) =>
     controller.subscribe("owner").pipe(
       Stream.filter((state) => state.phase === phase),

@@ -2,10 +2,8 @@ import { assert, describe, it } from "@effect/vitest";
 import { Platform as HostProcessPlatform } from "@t3tools/shared/hostProcess";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import { afterEach, vi } from "vite-plus/test";
-
-const { spawn } = vi.hoisted(() => ({ spawn: vi.fn() }));
-vi.mock("node:child_process", () => ({ spawn }));
+import * as NodeModule from "node:module";
+import { vi } from "vite-plus/test";
 import {
   focusExistingWindowsFolder,
   startWindowsFileManager,
@@ -46,16 +44,35 @@ function makeHelper(autoReady = true) {
   };
 }
 
+const interceptHelper = Effect.acquireRelease(
+  Effect.sync(() => {
+    const childProcess = NodeModule.createRequire(import.meta.url)("node:child_process") as {
+      spawn: (
+        command: string,
+        args: string[],
+        options: { windowsHide: boolean },
+      ) => ReturnType<typeof makeHelper>["child"];
+    };
+    const spawn = vi.spyOn(childProcess, "spawn").mockImplementation(() => {
+      throw new Error("Unexpected helper launch");
+    });
+    NodeModule.syncBuiltinESMExports();
+    return spawn;
+  }),
+  (spawn) =>
+    Effect.sync(() => {
+      stopWindowsFileManager();
+      spawn.mockRestore();
+      NodeModule.syncBuiltinESMExports();
+    }),
+);
+
 describe.skipIf(HostProcessPlatform.defaultValue() !== "win32")(
   "Windows file manager helper",
   () => {
-    afterEach(() => {
-      stopWindowsFileManager();
-      spawn.mockReset();
-    });
-
     it.effect("holds the first request until the helper's UTF-8 reader is ready", () =>
       Effect.gen(function* () {
+        const spawn = yield* interceptHelper;
         const fixture = makeHelper(false);
         spawn.mockReturnValue(fixture.child);
         startWindowsFileManager();
@@ -71,6 +88,7 @@ describe.skipIf(HostProcessPlatform.defaultValue() !== "win32")(
 
     it.effect("reuses one hidden process for concurrent Unicode and quoted path requests", () =>
       Effect.gen(function* () {
+        const spawn = yield* interceptHelper;
         const fixture = makeHelper();
         spawn.mockReturnValue(fixture.child);
         startWindowsFileManager();
@@ -102,6 +120,7 @@ describe.skipIf(HostProcessPlatform.defaultValue() !== "win32")(
 
     it.effect("restarts after the helper exits without retaining stale replies", () =>
       Effect.gen(function* () {
+        const spawn = yield* interceptHelper;
         const first = makeHelper();
         const second = makeHelper();
         spawn.mockReturnValueOnce(first.child).mockReturnValueOnce(second.child);
