@@ -1,12 +1,7 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { render } from "../../test/render";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { LEGACY_SIDEBAR_SECTION_ACTION_CLASS, LegacySidebarSection } from "./LegacySidebarSection";
-
-vi.mock("./ui/sidebar", () => ({
-  SidebarGroup: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-}));
-vi.mock("morphicons/react", () => ({ MorphIcon: () => <svg /> }));
 
 describe("legacy sidebar section disclosure", () => {
   it("keeps section actions large enough for coarse pointers", () => {
