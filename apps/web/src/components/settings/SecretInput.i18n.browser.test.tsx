@@ -13,10 +13,8 @@ it("describes a stored secret in the current language", async () => {
     </I18nProvider>
   );
   await using screen = await render(ui(), { locale: false });
-  await expect
-    .element(screen.getByPlaceholder("Stored secret, enter a new value to replace"))
-    .toBeVisible();
+  await expect.element(screen.getByPlaceholder("Saved, type to replace")).toBeVisible();
 
   await switchAppLanguage("zh-CN");
-  await expect.element(screen.getByPlaceholder("已保存凭据，输入新值可替换")).toBeVisible();
+  await expect.element(screen.getByPlaceholder("已保存，输入新值可替换")).toBeVisible();
 });

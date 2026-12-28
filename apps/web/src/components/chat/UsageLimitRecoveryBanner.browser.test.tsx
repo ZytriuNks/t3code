@@ -2,15 +2,13 @@ import { RunId } from "@t3tools/contracts/baseSchemas";
 import { act, render } from "../../../test/render";
 import { expect, it, vi } from "vite-plus/test";
 
+import { ensureLocalApi } from "../../localApi";
 import { usageLimitRecoveryBannerItem } from "./UsageLimitRecoveryBanner";
 
-const openExternal = vi.hoisted(() => vi.fn());
-vi.mock("../../localApi", () => ({
-  ensureLocalApi: () => ({ shell: { openExternal } }),
-}));
-
 it("offers ChatGPT usage management without losing scheduled recovery", async () => {
-  openExternal.mockReset().mockResolvedValue(undefined);
+  using openExternal = vi
+    .spyOn(ensureLocalApi().shell, "openExternal")
+    .mockResolvedValue(undefined);
   const onChange = vi.fn().mockResolvedValue(undefined);
   using _now = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-10-25T00:00:00.000Z"));
   const resetAt = "2026-10-25T01:00:00.000Z";
