@@ -1,5 +1,6 @@
-import * as NodeServices from "@effect/platform-node/NodeServices";
+import { layerPosixLaunchers } from "./posixLaunchers.testkit.ts";
 import { assert, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -47,7 +48,7 @@ const setup = Effect.gen(function* () {
   return { root, npmPackage, runtimeDir, executable, link: path.join(binDir, "t3"), provide };
 });
 
-it.layer(NodeServices.layer)("t3 install", (it) => {
+it.layer(layerPosixLaunchers)("t3 install", (it) => {
   it.effect("installs the running runtime, records it, and never replaces another t3", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -227,7 +228,8 @@ it.layer(NodeServices.layer)("t3 install", (it) => {
       assert.isUndefined(viaJunctionCased.shadowedBy);
       const shadowedWin = yield* windowsOnPath(`${otherWinBin};${binJunction}`);
       assert.isFalse(shadowedWin.onPath);
-      assert.equal(shadowedWin.shadowedBy, path.join(otherWinBin, "t3.exe"));
+      const exeName = HostProcess.Platform.defaultValue() === "win32" ? "t3.EXE" : "t3.exe";
+      assert.equal(shadowedWin.shadowedBy, path.join(otherWinBin, exeName));
       // A higher-precedence t3.exe in binDir (direct or junctioned) still shadows t3.cmd.
       const directBinDir = path.join(root, "bin");
       const sameDirExe = path.join(directBinDir, "t3.exe");
@@ -235,7 +237,7 @@ it.layer(NodeServices.layer)("t3 install", (it) => {
       for (const candidateDir of [binJunction, directBinDir]) {
         const shadowedSameDir = yield* windowsOnPath(`${candidateDir};${otherWinBin}`);
         assert.isFalse(shadowedSameDir.onPath);
-        assert.equal(shadowedSameDir.shadowedBy, path.join(candidateDir, "t3.exe"));
+        assert.equal(shadowedSameDir.shadowedBy, path.join(candidateDir, exeName));
         const cmdFirst = yield* provide(
           installCli().pipe(Effect.provideService(HostProcess.Platform, "win32")),
           { PATH: `${candidateDir};${otherWinBin}`, PATHEXT: ".CMD;.EXE" },
@@ -278,7 +280,9 @@ it.layer(NodeServices.layer)("t3 install", (it) => {
         yield* fs.writeFileString(path.join(outside, "t3"), "", { mode: 0o755 });
         yield* fs.writeFileString(path.join(outside, "bin/t3"), "", { mode: 0o755 });
         yield* fs.symlink(path.join(outside, "d0/d1/d2"), path.join(runtimeDir, "versions/evil"));
-        yield* fs.makeDirectory(path.join(runtimeDir, "versions/0.0.1\\tools"));
+        yield* fs.makeDirectory(path.join(runtimeDir, "versions/0.0.1\\tools"), {
+          recursive: true,
+        });
         yield* fs.writeFileString(path.join(runtimeDir, "versions/0.0.1\\tools/t3"), "", {
           mode: 0o755,
         });
@@ -393,7 +397,25 @@ it.layer(NodeServices.layer)("t3 install", (it) => {
       yield* fs.makeDirectory(path.join(dirBin, "t3"), { recursive: true });
       const nonExecBin = path.join(root, "non-exec-bin");
       yield* fs.makeDirectory(nonExecBin);
-      yield* fs.writeFileString(path.join(nonExecBin, "t3"), "");
+      const nonExec = path.join(nonExecBin, "t3");
+      yield* fs.writeFileString(nonExec, "");
+      if (HostProcess.Platform.defaultValue() === "win32") {
+        // Windows 忽略 X_OK，只对本次创建的不可执行文件模拟 POSIX 的拒绝。
+        const native = process.getBuiltinModule("node:fs");
+        const modules = process.getBuiltinModule("node:module");
+        const access = native.accessSync;
+        const spy = vi.spyOn(native, "accessSync").mockImplementation((target, mode) => {
+          if (target === nonExec && mode === native.constants.X_OK) throw new Error("EACCES");
+          access(target, mode);
+        });
+        modules.syncBuiltinESMExports();
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            spy.mockRestore();
+            modules.syncBuiltinESMExports();
+          }),
+        );
+      }
       assert.isFalse(yield* offer(undefined, { env: { PATH: dirBin } }));
       assert.equal(asked, 1);
       assert.isFalse(yield* offer(undefined, { env: { PATH: nonExecBin } }));

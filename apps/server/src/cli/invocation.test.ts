@@ -1,4 +1,4 @@
-import * as NodeServices from "@effect/platform-node/NodeServices";
+import { layerPosixLaunchers } from "./posixLaunchers.testkit.ts";
 import { expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
@@ -9,7 +9,7 @@ import packageJson from "../../package.json" with { type: "json" };
 import { posixLauncherScript } from "../cloud/pinnedRuntime.ts";
 import { resolveRootCliCommand, resolveServerInstallation } from "./invocation.ts";
 
-it.layer(NodeServices.layer)("root CLI commands", (it) => {
+it.layer(layerPosixLaunchers)("root CLI commands", (it) => {
   const rootCommand = (input: {
     readonly node: string;
     readonly entry: string;
@@ -157,7 +157,7 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
   );
 });
 
-it.layer(NodeServices.layer)("manual server installation ownership", (it) => {
+it.layer(layerPosixLaunchers)("manual server installation ownership", (it) => {
   it.effect("recognizes runner caches for script packages and the npm launcher", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

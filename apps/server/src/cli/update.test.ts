@@ -16,6 +16,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import { layerPosixLaunchers } from "./posixLaunchers.testkit.ts";
 import * as BootService from "../cloud/bootService.ts";
 import { SERVICE_LAUNCHER_PROTOCOL } from "../cloud/serviceProtocol.ts";
 import {
@@ -293,7 +294,12 @@ it.layer(NodeServices.layer)("t3 update launcher", (it) => {
       }
       // Replaced, not written through.
       assert.equal(yield* fs.readFileString(oldExe), "");
-    }).pipe(Effect.scoped, Effect.provideService(HostProcess.Platform, "linux")),
+    }).pipe(
+      Effect.scoped,
+      Effect.provideService(HostProcess.Platform, "linux"),
+      Effect.provideService(HostProcess.Environment, { PATH: "" }),
+      Effect.provide(layerPosixLaunchers),
+    ),
   );
 
   it.effect("repoints a recorded Windows launcher outside PATH", () =>
@@ -535,7 +541,11 @@ it.layer(NodeServices.layer)("t3 update launcher", (it) => {
         yield* readPosixLauncherTarget(launcher),
         path.join(root, "runtime/versions/2.0.0/t3"),
       );
-    }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
+    }).pipe(
+      Effect.provideService(HostProcess.Platform, "linux"),
+      Effect.provideService(HostProcess.Environment, { PATH: "" }),
+      Effect.provide(layerPosixLaunchers),
+    ),
   );
 
   it.effect("leaves a plain copy or a foreign symlink alone", () =>
@@ -568,7 +578,11 @@ it.layer(NodeServices.layer)("t3 update launcher", (it) => {
       }
       assert.equal(yield* fs.readLink(foreign), elsewhere);
       assert.equal(yield* fs.readLink(otherLauncher), otherHome);
-    }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
+    }).pipe(
+      Effect.provideService(HostProcess.Platform, "linux"),
+      Effect.provideService(HostProcess.Environment, { PATH: "" }),
+      Effect.provide(layerPosixLaunchers),
+    ),
   );
 
   it.effect("finds the launcher a bare command name resolved to on PATH", () =>
