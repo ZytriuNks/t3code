@@ -9,6 +9,10 @@ import {
   T3_PI_RUNTIME_MODE_ENV,
   T3_PI_MCP_EXTENSION_PATH_ENV,
 } from "./mcpExtensionSource.ts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Deferred from "effect/Deferred";
+import * as PlatformError from "effect/PlatformError";
+import * as TestClock from "effect/testing/TestClock";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
@@ -159,6 +163,47 @@ describe("pi T3 MCP injection", () => {
 });
 
 describe("materializePiT3McpExtension", () => {
+  it.effect(
+    "keeps the previous extension readable while a Windows reader holds the destination",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* NodeFS.FileSystem;
+        const path = yield* NodePath.Path;
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-pi-lock-" });
+        const destination = path.join(directory, "pi-t3-mcp-extension.ts");
+        yield* fs.writeFileString(destination, "previous");
+        const blocked = yield* Deferred.make<void>();
+        const released = yield* Deferred.make<void>();
+        const writer = yield* materializePiT3McpExtension(directory).pipe(
+          Effect.provideService(HostProcess.Platform, "win32"),
+          Effect.provideService(NodeFS.FileSystem, {
+            ...fs,
+            rename: (from, to) =>
+              Effect.gen(function* () {
+                if (yield* Deferred.isDone(released)) return yield* fs.rename(from, to);
+                yield* Deferred.succeed(blocked, undefined);
+                return yield* PlatformError.systemError({
+                  _tag: "PermissionDenied",
+                  module: "FileSystem",
+                  method: "rename",
+                  pathOrDescriptor: to,
+                  cause: Object.assign(new Error("busy"), { code: "EPERM" }),
+                });
+              }),
+          }),
+          Effect.forkChild,
+        );
+        yield* Deferred.await(blocked);
+        yield* TestClock.adjust("10 millis");
+        assert.equal(yield* fs.readFileString(destination), "previous");
+        yield* Deferred.succeed(released, undefined);
+        yield* TestClock.adjust("1 second");
+        yield* Fiber.join(writer);
+        assert.equal(yield* fs.readFileString(destination), PI_T3_MCP_EXTENSION_SOURCE);
+        assert.deepEqual(yield* fs.readDirectory(directory), ["pi-t3-mcp-extension.ts"]);
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   // A pi launch concurrent with the materialize reads the extension file from
   // disk; a truncate-then-write exposes an empty or partial file mid-write and
   // the launch loads a broken extension.

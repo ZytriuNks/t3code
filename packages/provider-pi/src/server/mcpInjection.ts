@@ -1,7 +1,10 @@
 import { trimUnescapedCliArgEdges } from "@t3tools/contracts/baseSchemas";
+import { isWindowsRenameLock } from "@t3tools/shared/atomicWrite";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { tokenizeCliArgs } from "@t3tools/shared/cliArgs";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Schedule from "effect/Schedule";
 
 import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
 import {
@@ -244,7 +247,19 @@ export const materializePiT3McpExtension = Effect.fn("materializePiT3McpExtensio
         const stagingDir = yield* fs.makeTempDirectoryScoped({ directory: cacheDir });
         const staging = `${stagingDir.replace(/\\/g, "/")}/${PI_T3_MCP_EXTENSION_FILENAME}`;
         yield* fs.writeFileString(staging, PI_T3_MCP_EXTENSION_SOURCE);
-        yield* fs.rename(staging, dest).pipe(Effect.retry({ times: 3 }));
+        const publish = fs.rename(staging, dest).pipe(Effect.uninterruptible);
+        // 立即重试可能全部落在同一次 Windows 读锁内；等待期间不删除或截断旧文件。
+        if (yield* HostProcess.isWindows) {
+          yield* publish.pipe(
+            Effect.retry({
+              times: 8,
+              schedule: Schedule.spaced("25 millis"),
+              while: isWindowsRenameLock,
+            }),
+          );
+        } else {
+          yield* publish.pipe(Effect.retry({ times: 3 }));
+        }
       }),
     );
   }
