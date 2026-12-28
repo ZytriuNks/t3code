@@ -1,92 +1,25 @@
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { settingsEnvironment } from "../../../test/settingsEnvironment";
+import { ENVIRONMENT_ID as environmentId } from "../../../test/serverConfig";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import { type OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
-import { AsyncResult } from "effect/reactivity";
+import * as Effect from "effect/Effect";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { expect, it, vi } from "vite-plus/test";
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
+import { AppAtomRegistryProvider, appAtomRegistry } from "../../rpc/atomRegistry";
+import { orchestrationEnvironment } from "../../state/orchestration";
+import { environmentPresentations } from "../../state/presentation";
+import { environmentSession } from "../../state/session";
+import { threadEnvironment } from "../../state/threads";
+import { SettingsScopeProvider } from "./SettingsScopeContext";
 import { ArchivedThreadsPanel } from "./ArchivedThreadsPanel";
 import "~/index.css";
 
-function deferred() {
-  let resolve!: () => void;
-  const promise = new Promise<void>((complete) => {
-    resolve = complete;
-  });
-  return { promise, resolve };
-}
-const state = vi.hoisted(() => ({
-  threads: [] as OrchestrationV2ThreadShell[],
-  unarchive: vi.fn(),
-  delete: vi.fn(),
-  refresh: vi.fn(),
-  refreshed: null as ReturnType<typeof deferred> | null,
-}));
-const environmentId = EnvironmentId.make("archive");
 const projectId = ProjectId.make("project");
 const now = DateTime.makeUnsafe("2026-10-26T00:00:00Z");
-vi.mock("../../i18n/I18nProvider", async () => {
-  const { translate } = await import("../../i18n/messages");
-  return {
-    useI18n: () => ({
-      t: (key: Parameters<typeof translate>[1], values?: Parameters<typeof translate>[2]) =>
-        translate("en", key, values),
-    }),
-  };
-});
-vi.mock("./SettingsScopeContext", () => ({
-  useSettingsScope: () => ({
-    scope: { kind: "all", environmentIds: [environmentId] },
-    groups: [],
-    environments: [{ environmentId, label: "Archive machine", displayUrl: null }],
-  }),
-  useOptionalSettingsScope: () => null,
-}));
-vi.mock("../../lib/archivedThreadsState", () => ({
-  useArchivedThreadSnapshots: () => ({
-    snapshots: [
-      {
-        environmentId,
-        snapshot: {
-          projects: [{ id: projectId, title: "Project", workspaceRoot: "/work/project" }],
-          threads: state.threads,
-        },
-      },
-    ],
-    error: null,
-    isLoading: false,
-    refresh: state.refresh,
-  }),
-}));
-vi.mock("../../hooks/useThreadActions", () => ({
-  useThreadActions: () => ({
-    unarchiveThread: state.unarchive,
-    confirmAndDeleteThread: state.delete,
-  }),
-}));
-vi.mock("../../hooks/useSettings", async (original) => ({
-  ...(await original<typeof import("../../hooks/useSettings")>()),
-  usePrimarySettingsAvailable: () => true,
-  PRIMARY_SETTINGS_UNAVAILABLE_MESSAGE: "Settings unavailable",
-}));
-vi.mock("../../state/environments", async (original) => ({
-  ...(await original<typeof import("../../state/environments")>()),
-  usePrimaryEnvironmentId: () => environmentId,
-  usePrimaryEnvironment: () => null,
-  useEnvironments: () => ({ environments: [] }),
-}));
-vi.mock("../../state/session", async (original) => ({
-  ...(await original<typeof import("../../state/session")>()),
-  useEnvironmentScope: () => true,
-  useEnvironmentsWithScope: () => new Set([environmentId]),
-}));
-vi.mock("./useScopedSettings", () => ({
-  useClearScopedSettings: () => vi.fn(),
-  useClearProjectOverrides: () => vi.fn(),
-}));
-vi.mock("../ProjectFavicon", () => ({ ProjectFavicon: () => null }));
-vi.mock("../RelativeTime", () => ({ RelativeTime: () => null }));
-
 function thread(
   id: string,
   relationshipToParent: "fork" | "subagent" | null,
@@ -128,17 +61,84 @@ function thread(
     deletedAt: null,
   };
 }
-function setup() {
-  state.threads = [thread("root", null), thread("child", "subagent"), thread("fork", "fork")];
-  state.unarchive.mockReset().mockResolvedValue(AsyncResult.success(undefined));
-  state.delete.mockReset().mockResolvedValue(AsyncResult.success(undefined));
-  state.refreshed = deferred();
-  state.refresh.mockReset().mockImplementation(() => state.refreshed!.resolve());
+
+async function setup(initial: readonly OrchestrationV2ThreadShell[]) {
+  await using stack = new AsyncDisposableStack();
+  const { registry } = stack.use(settingsEnvironment());
+  // 归档命令在应用 registry 中重新核对权限并刷新查询，视图也必须订阅同一份状态。
+  const presentations = environmentPresentations.presentationsAtom;
+  const node = appAtomRegistry.ensureNode(presentations);
+  const previous = node.value();
+  stack.defer(appAtomRegistry.mount(presentations));
+  stack.defer(() => node.setInitialValue(previous));
+  node.setInitialValue(registry.get(presentations));
+  const session = Atom.make(registry.get(environmentSession.sessionStateAtom(environmentId)));
+  stack.use(vi.spyOn(environmentSession, "sessionStateAtom").mockReturnValue(session));
+
+  let threads = initial;
+  const query = Atom.make(() =>
+    AsyncResult.success({
+      schemaVersion: 1 as const,
+      snapshotSequence: 1,
+      projects: [
+        {
+          id: projectId,
+          title: "Project",
+          workspaceRoot: "/work/project",
+          repositoryIdentity: null,
+          defaultModelSelection: null,
+          scripts: [],
+          createdAt: DateTime.formatIso(now),
+          updatedAt: DateTime.formatIso(now),
+        },
+      ],
+      threads,
+    }),
+  );
+  stack.use(
+    vi.spyOn(orchestrationEnvironment, "archivedShellSnapshot").mockImplementation((target) => {
+      expect(target).toEqual({ environmentId, input: {} });
+      return query;
+    }),
+  );
+  const unarchive = stack.use(
+    vi.spyOn(threadEnvironment.unarchive, "run").mockImplementation((_registry, target) =>
+      Effect.sync(() => {
+        threads = threads.filter((row) => row.id !== target.input.threadId);
+        return { sequence: 2 };
+      }),
+    ),
+  );
+  const remove = stack.use(
+    vi.spyOn(threadEnvironment.delete, "run").mockReturnValue(Effect.interrupt),
+  );
+  const screen = stack.use(
+    await render(
+      <AppAtomRegistryProvider>
+        <SettingsScopeProvider search={{}} onChange={() => {}}>
+          <ArchivedThreadsPanel />
+        </SettingsScopeProvider>
+      </AppAtomRegistryProvider>,
+    ),
+  );
+  const owned = stack.move();
+  return {
+    screen,
+    unarchive,
+    remove,
+    addFork: () =>
+      act(() => {
+        threads = [...threads, thread("fork", "fork")];
+        appAtomRegistry.refresh(query);
+      }),
+    [Symbol.asyncDispose]: () => owned.disposeAsync(),
+  };
 }
 
 it("counts independent archive rows, retains forks and unarchives only the selected root", async () => {
-  setup();
-  await using screen = await render(<ArchivedThreadsPanel />);
+  const initial = [thread("root", null), thread("child", "subagent"), thread("fork", "fork")];
+  await using fixture = await setup(initial);
+  const { screen } = fixture;
   await expect.element(screen.getByText("root", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("fork", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("child", { exact: true })).not.toBeInTheDocument();
@@ -149,20 +149,23 @@ it("counts independent archive rows, retains forks and unarchives only the selec
     screen.getByRole("button", { name: "Unarchive fork", exact: true }).elements(),
   ).toHaveLength(1);
   await screen.getByRole("button", { name: "Unarchive root", exact: true }).click();
-  await state.refreshed!.promise;
-  expect(state.unarchive).toHaveBeenCalledExactlyOnceWith({ environmentId, threadId: "root" });
-  expect(state.threads).toHaveLength(3);
-  expect(state.delete).not.toHaveBeenCalled();
+  await expect.element(screen.getByText("root", { exact: true })).not.toBeInTheDocument();
+  await expect.element(screen.getByText("fork", { exact: true })).toBeVisible();
+  expect(fixture.unarchive).toHaveBeenCalledOnce();
+  expect(fixture.unarchive.mock.calls[0]![1]).toEqual({
+    environmentId,
+    input: { threadId: "root" },
+  });
+  expect(initial).toHaveLength(3);
+  expect(fixture.remove).not.toHaveBeenCalled();
 });
 
 it("shows the empty state when the archive contains only subagents and restores a fork row", async () => {
-  setup();
-  state.threads = [thread("child", "subagent")];
-  await using screen = await render(<ArchivedThreadsPanel />);
+  await using fixture = await setup([thread("child", "subagent")]);
+  const { screen } = fixture;
   await expect.element(screen.getByText("No archived threads", { exact: true })).toBeVisible();
   expect(screen.getByRole("button", { name: /^Unarchive / }).elements()).toHaveLength(0);
-  state.threads = [...state.threads, thread("fork", "fork")];
-  await screen.rerender(<ArchivedThreadsPanel />);
+  await fixture.addFork();
   await expect.element(screen.getByText("fork", { exact: true })).toBeVisible();
   await expect
     .element(screen.getByText("No archived threads", { exact: true }))
@@ -170,5 +173,6 @@ it("shows the empty state when the archive contains only subagents and restores 
   expect(
     screen.getByRole("button", { name: "Unarchive fork", exact: true }).elements(),
   ).toHaveLength(1);
-  expect(state.unarchive).not.toHaveBeenCalled();
+  expect(fixture.unarchive).not.toHaveBeenCalled();
+  expect(fixture.remove).not.toHaveBeenCalled();
 });
