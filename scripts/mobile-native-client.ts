@@ -952,9 +952,24 @@ export type NativeBuildMode = "default" | "local" | "remote";
 export const nativeBuildMode = Effect.fn("nativeClient.buildMode")(function* (home: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const marker = yield* fs
-    .exists(path.join(home, remoteOnlyMarker))
-    .pipe(Effect.orElseSucceed(() => null));
+  // Windows 对非目录下的路径也返回 NotFound。只有确实缺失时才允许本机构建。
+  const marker = yield* Effect.gen(function* () {
+    let directory = home;
+    for (const segment of remoteOnlyMarker.split("/")) {
+      directory = path.join(directory, segment);
+      const entry = yield* fs.lstat(directory).pipe(
+        Effect.catchIf(
+          (error) => error.reason._tag === "NotFound",
+          () => Effect.succeed(null),
+        ),
+      );
+      if (entry === null) return false;
+      if (directory === path.join(home, remoteOnlyMarker)) return true;
+      const parent = entry.type === "SymbolicLink" ? yield* fs.stat(directory) : entry;
+      if (parent.type !== "Directory") return null;
+    }
+    return null;
+  }).pipe(Effect.orElseSucceed(() => null));
   if (marker !== false)
     return {
       mode: "remote" as const,

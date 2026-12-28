@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- builds real worktree layouts on disk.
+import * as EffectPath from "@effect/platform-node/NodePath";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -191,7 +192,7 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
     it.effect("expands a home-relative T3 home the way the server does", () =>
       Effect.gen(function* () {
         const path = yield* Path.Path;
-        const homeFor = (t3Home: string) =>
+        const homeFor = (t3Home: string, home = "/home/dev") =>
           createDevRunnerEnv({
             mode: "dev",
             baseEnv: {},
@@ -205,7 +206,7 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
             port: undefined,
             devUrl: undefined,
           }).pipe(
-            Effect.provideService(HostProcess.HomeDirectory, "/home/dev"),
+            Effect.provideService(HostProcess.HomeDirectory, home),
             Effect.map((env) => env.T3CODE_HOME),
           );
 
@@ -219,6 +220,18 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
         // An explicit ~/.t3 would put state in the live userdata; leaving it implicit selects ~/.t3/dev.
         assert.equal(yield* homeFor("~/.t3"), undefined);
         assert.equal(yield* homeFor("/home/dev/.t3/"), undefined);
+        assert.equal(
+          yield* homeFor("c:/dev/USER/.T3/", "C:\\Dev\\user").pipe(
+            Effect.provide(EffectPath.layerWin32),
+          ),
+          undefined,
+        );
+        assert.equal(
+          yield* homeFor("C:/Dev/user/.t3/separate", "C:\\Dev\\user").pipe(
+            Effect.provide(EffectPath.layerWin32),
+          ),
+          "C:\\Dev\\user\\.t3\\separate",
+        );
       }),
     );
 

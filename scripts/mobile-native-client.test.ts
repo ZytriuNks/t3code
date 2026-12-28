@@ -44,15 +44,19 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, FetchHttpClient.la
       }),
     );
 
-    it.effect("keeps local builds off if the marker cannot be checked", () =>
-      Effect.gen(function* () {
-        const { home, env, fs, path } = yield* isolatedHome({ T3_NATIVE_CLIENT_BUILD: "local" });
-        yield* fs.writeFileString(path.join(home, ".config"), "not a directory");
-        const result = yield* nativeBuildMode(home).pipe(
-          Effect.provideService(HostProcess.Environment, env),
-        );
-        assert.strictEqual(result.mode, "remote");
-      }),
+    it.effect.each([".config", ".config/t3-task-cache"])(
+      "keeps local builds off if the marker cannot be checked through %s",
+      (blocked) =>
+        Effect.gen(function* () {
+          const { home, env, fs, path } = yield* isolatedHome({ T3_NATIVE_CLIENT_BUILD: "local" });
+          const file = path.join(home, blocked);
+          yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+          yield* fs.writeFileString(file, "not a directory");
+          const result = yield* nativeBuildMode(home).pipe(
+            Effect.provideService(HostProcess.Environment, env),
+          );
+          assert.strictEqual(result.mode, "remote");
+        }),
     );
 
     it.effect("fails with next steps instead of building after a miss", () =>
