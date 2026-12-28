@@ -4,7 +4,21 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
 import { expect, it } from "vite-plus/test";
+
+// Node 在 Windows 从 USERPROFILE 取主目录；只改 HOME 会让安装器写入实际用户配置。
+function isolatedEnvironment(home: string, env: NodeJS.ProcessEnv) {
+  return {
+    ...process.env,
+    NODE_OPTIONS: "",
+    BASH_ENV: "",
+    VITE_PLUS_HOME: "",
+    ...env,
+    HOME: home,
+    USERPROFILE: home,
+  };
+}
 
 it("rejects invalid setup credentials before installing anything and never prints the token", async () => {
   const home = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "task-cache-setup-"));
@@ -19,13 +33,11 @@ it("rejects invalid setup credentials before installing anything and never print
         process.execPath,
         [NodePath.join(import.meta.dirname, "../scripts/install.ts"), "--non-interactive"],
         {
-          env: {
-            ...process.env,
-            HOME: home,
+          env: isolatedEnvironment(home, {
             T3_CACHE_SETUP_URL: `http://127.0.0.1:${address.port}/projects/test`,
             T3_CACHE_SETUP_NAME: "maria",
             T3_CACHE_SETUP_TOKEN: token,
-          },
+          }),
           stdio: ["ignore", "pipe", "pipe"],
         },
       );
@@ -57,7 +69,7 @@ it("installs without masking .profile and configures CI through bash", async () 
   const run = (args: string[], env: NodeJS.ProcessEnv) =>
     new Promise<string>((resolve, reject) => {
       const child = NodeChildProcess.spawn(args[0]!, args.slice(1), {
-        env: { ...process.env, ...env, HOME: home, NODE_OPTIONS: "" },
+        env: isolatedEnvironment(home, env),
         stdio: ["ignore", "pipe", "pipe"],
       });
       let output = "";
@@ -74,6 +86,11 @@ it("installs without masking .profile and configures CI through bash", async () 
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const address = server.address();
     if (!address || typeof address === "string") throw new Error("Missing HTTP address");
+    const resolvedHome = await run(
+      [process.execPath, "-e", 'process.stdout.write(require("node:os").homedir())'],
+      {},
+    );
+    expect(NodePath.resolve(resolvedHome)).toBe(NodePath.resolve(home));
     await NodeFSP.writeFile(NodePath.join(home, ".profile"), "export EXISTING_PROFILE=preserved\n");
     await NodeFSP.mkdir(NodePath.join(home, ".config/t3-task-cache"), { recursive: true });
     await NodeFSP.writeFile(
@@ -145,7 +162,7 @@ it("installs without masking .profile and configures CI through bash", async () 
       [
         process.execPath,
         "--import",
-        NodePath.join(home, ".local/share/t3-task-cache/preload.mjs"),
+        NodeURL.pathToFileURL(NodePath.join(home, ".local/share/t3-task-cache/preload.mjs")).href,
         "-e",
         'console.log("node survives uninstall")',
       ],
