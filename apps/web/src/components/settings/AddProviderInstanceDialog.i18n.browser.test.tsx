@@ -1,86 +1,76 @@
-import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { type AcpRegistrySearchAgent } from "@t3tools/contracts/acpRegistry";
-import { render } from "../../../test/render";
-import { startAppLanguage, switchAppLanguage } from "../../../test/appLocale";
-import { page } from "vite-plus/test/browser";
+import { RegistryContext } from "@effect/atom-react";
+import { ACP_REGISTRY_MAX_AGENTS } from "@t3tools/contracts/acpRegistry";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { describe, expect, it, vi } from "vite-plus/test";
-
-vi.mock("../../hooks/useSettings", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../hooks/useSettings")>()),
-  useEnvironmentSettings: () => ({ providerInstances: {} }),
-  usePersistEnvironmentProviderInstanceMutation: () => vi.fn(),
-}));
-vi.mock("../../state/session", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../state/session")>()),
-  useEnvironmentScope: () => true,
-  readEnvironmentScope: () => true,
-}));
-vi.mock("../../state/server", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../state/server")>();
-  return {
-    ...actual,
-    serverEnvironment: {
-      ...actual.serverEnvironment,
-      searchAcpRegistry: () => Symbol("search"),
-    },
-  };
-});
-vi.mock("../../state/query", async (original) => ({
-  ...(await original<typeof import("../../state/query")>()),
-  useEnvironmentQuery: () => ({
-    data: { agents: [] as AcpRegistrySearchAgent[] },
-    error: null,
-    isPending: false,
-    refresh: vi.fn(),
-  }),
-}));
-vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => vi.fn() }));
-
-vi.mock("./CodexSetupSection", () => ({ AddManagedCodexAccountDialog: () => null }));
-
+import { page } from "vite-plus/test/browser";
+import { startAppLanguage, switchAppLanguage } from "../../../test/appLocale";
+import { ENVIRONMENT_ID } from "../../../test/fakeEnvironment";
+import { render } from "../../../test/render";
+import { settingsEnvironment } from "../../../test/settingsEnvironment";
 import { I18nProvider } from "../../i18n/I18nProvider";
+import { serverEnvironment } from "../../state/server";
 import { AddProviderInstanceDialog } from "./AddProviderInstanceDialog";
 
 describe("add provider dialog language switching", () => {
   it("translates the wizard and its ACP Registry search step", async () => {
     await startAppLanguage("en");
-    const dialog = () => (
-      <I18nProvider>
-        <AddProviderInstanceDialog
-          open
-          environmentId={EnvironmentId.make("environment")}
-          environmentLabel="Laptop"
-          onOpenChange={() => undefined}
-        />
-      </I18nProvider>
+    using fixture = settingsEnvironment();
+    using search = vi
+      .spyOn(serverEnvironment, "searchAcpRegistry")
+      .mockReturnValue(Atom.make(AsyncResult.success({ agents: [] })));
+    await using _screen = await render(
+      <RegistryContext value={fixture.registry}>
+        <I18nProvider>
+          <AddProviderInstanceDialog
+            open
+            environmentId={ENVIRONMENT_ID}
+            environmentLabel="Laptop"
+            onOpenChange={() => undefined}
+          />
+        </I18nProvider>
+      </RegistryContext>,
+      { locale: false },
     );
-    await using _screen = await render(dialog(), { locale: false });
     await expect
       .element(page.getByRole("heading", { name: "Add provider", exact: true }))
       .toBeVisible();
-    await expect.element(page.getByText("Configure manually", { exact: true })).toBeVisible();
-    // The ACP Registry search lives behind "Show more", as it does for a user.
-    await page.getByRole("button", { name: "Show more", exact: true }).click();
     await expect
-      .element(page.getByText("No compatible agents found", { exact: true }))
+      .element(page.getByRole("button", { name: "Set up manually", exact: true }))
       .toBeVisible();
-
+    const registry = page.getByRole("region", { name: "More agents", exact: true });
+    const input = registry.getByRole("searchbox", { name: "Search ACP Registry" });
+    await expect.element(input).toBeVisible();
+    const field = input.element();
+    await expect
+      .element(registry.getByText("No compatible agents found", { exact: true }))
+      .toBeVisible();
+    expect(search).toHaveBeenCalledWith({
+      environmentId: ENVIRONMENT_ID,
+      input: { query: "", limit: ACP_REGISTRY_MAX_AGENTS },
+    });
     await switchAppLanguage("zh-CN");
     await expect
       .element(page.getByRole("heading", { name: "添加提供方", exact: true }))
       .toBeVisible();
-    for (const text of [
-      "在 Laptop 上添加账户或配置提供方。",
-      "手动配置",
-      "或从 ACP Registry 中选择",
-      "选择智能体",
-      "手动输入",
-      "未找到兼容的智能体",
-    ]) {
-      await expect.element(page.getByText(text, { exact: true })).toBeVisible();
-    }
     await expect
-      .element(page.getByText("Configure manually", { exact: true }))
+      .element(page.getByText("在 Laptop 上添加账户或配置提供方。", { exact: true }))
+      .toBeVisible();
+    const translated = page.getByRole("region", { name: "更多智能体", exact: true });
+    await expect
+      .element(translated.getByRole("button", { name: "手动设置", exact: true }))
+      .toBeVisible();
+    await expect
+      .element(
+        translated.getByText("来自 ACP Registry 的智能体，这是一份开放的编程智能体列表。", {
+          exact: true,
+        }),
+      )
+      .toBeVisible();
+    expect(translated.getByRole("searchbox", { name: "搜索 ACP Registry" }).element()).toBe(field);
+    await expect.element(translated.getByText("未找到兼容的智能体", { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByText("Set up manually", { exact: true }))
       .not.toBeInTheDocument();
   });
 });

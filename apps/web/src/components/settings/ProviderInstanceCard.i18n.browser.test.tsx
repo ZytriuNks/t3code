@@ -65,26 +65,52 @@ describe("provider instance editor language switching", () => {
       </I18nProvider>
     );
     await using screen = await render(ui(), { locale: false });
-    await expect.element(screen.getByText("Display name", { exact: true })).toBeVisible();
-    await expect.element(screen.getByText(/Authenticated as/)).toBeVisible();
-    await expect.element(screen.getByText("Binary path", { exact: true })).toBeVisible();
+    const displayName = screen.getByRole("textbox", { name: "Display name", exact: true });
+    await expect.element(displayName).toBeVisible();
+    const input = displayName.element();
+    await expect.element(screen.getByText("Signed in", { exact: true })).toBeVisible();
+    const email = screen.getByRole("button", { name: "Toggle account email visibility" });
+    await expect.element(email).not.toHaveTextContent("developer@example.com");
+    await email.click();
+    await expect.element(email).toHaveTextContent("developer@example.com");
+    await expect
+      .element(screen.getByRole("textbox", { name: "Command", exact: true }))
+      .toBeVisible();
     await expect.element(screen.getByText("Add variable", { exact: true })).toBeVisible();
     await expect.element(screen.getByText("Add custom model", { exact: true })).toBeVisible();
 
     await switchAppLanguage("zh-CN");
 
-    // Card shell.
-    await expect.element(screen.getByText("显示名称", { exact: true })).toBeVisible();
-    await expect.element(screen.getByText(/已认证身份：/)).toBeVisible();
-    await expect.element(screen.getByText("运行环境", { exact: true })).toBeVisible();
-    await expect.element(screen.getByText("环境", { exact: true })).toBeVisible();
-    await expect.element(screen.getByText("添加变量", { exact: true })).toBeVisible();
-    // ProviderSettingsForm field labels from the Codex schema.
-    await expect.element(screen.getByText("可执行文件路径", { exact: true })).toBeVisible();
-    await expect.element(screen.getByText("CODEX_HOME 路径", { exact: true })).toBeVisible();
-    // ProviderModelsSection.
-    await expect.element(screen.getByText("添加自定义模型", { exact: true })).toBeVisible();
-    await expect.element(screen.getByText("1 个模型", { exact: true })).toBeVisible();
+    expect(screen.getByRole("textbox", { name: "显示名称", exact: true }).element()).toBe(input);
+    await expect.element(screen.getByText("已登录", { exact: true })).toBeVisible();
+    const translatedEmail = screen.getByRole("button", { name: "显示或隐藏账户邮箱" });
+    await expect.element(translatedEmail).toHaveTextContent("developer@example.com");
+    await translatedEmail.click();
+    await expect.element(translatedEmail).not.toHaveTextContent("developer@example.com");
+    await expect
+      .element(screen.getByRole("heading", { name: "启动设置", exact: true }))
+      .toBeVisible();
+    await expect
+      .element(screen.getByRole("heading", { name: "环境变量", exact: true }))
+      .toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "添加变量", exact: true }))
+      .toBeVisible();
+    await expect
+      .element(screen.getByRole("textbox", { name: "命令", exact: true }))
+      .toHaveAttribute("placeholder", "codex");
+    await expect
+      .element(screen.getByRole("textbox", { name: "配置文件夹", exact: true }))
+      .toHaveAttribute("placeholder", "~/.codex");
+    await expect.element(screen.getByText(/CODEX_HOME/)).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "添加自定义模型", exact: true }))
+      .toBeVisible();
+    await expect.element(screen.getByRole("heading", { name: "模型", exact: true })).toBeVisible();
+    expect(screen.getByRole("switch", { name: /^在模型选择器中显示 / }).all()).toHaveLength(1);
+    await expect
+      .element(screen.getByRole("switch", { name: "在模型选择器中显示 GPT-5", exact: true }))
+      .toBeChecked();
     await expect
       .element(screen.getByText("Add custom model", { exact: true }))
       .not.toBeInTheDocument();
