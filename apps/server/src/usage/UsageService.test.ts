@@ -3644,7 +3644,7 @@ describe("UsageService", () => {
         const secretToken = "sk-ant-super-secret-usage-test-token";
         const cursorSecret = "cur_live_secret_account_key_1";
         const mcpSecret = "mcp-header-super-secret-value";
-        const piSessionDir = NodePath.join(home, "pi-custom-sessions");
+        const piSessionDir = NodePath.join(home, "pi custom sessions");
         const settingsWithSecrets = {
           ...settings,
           providerInstances: {
@@ -3664,7 +3664,7 @@ describe("UsageService", () => {
             [ProviderInstanceId.make("pi")]: {
               driver: ProviderDriverKind.make("pi"),
               enabled: true,
-              config: { launchArgs: `--session-dir ${piSessionDir} --no-mcp` },
+              config: { launchArgs: `--session-dir "${piSessionDir}" --no-mcp` },
             },
             [ProviderInstanceId.make("cursor")]: {
               driver: ProviderDriverKind.make("cursor"),
@@ -3709,8 +3709,13 @@ describe("UsageService", () => {
           assert.notInclude(persistedText, cursorSecret);
           assert.notInclude(persistedText, mcpSecret);
           assert.notInclude(persistedText, "--no-mcp");
-          assert.include(persistedText, piSessionDir);
-          assert.include(persistedText, "sha256:");
+          // key 本身也是 JSON；只在解开外层后核对完整的路径值，避免误匹配摘要里的路径。
+          const { entries } = decodeUnknownJsonString(persistedText) as {
+            entries: Array<{ key: string }>;
+          };
+          assert.lengthOf(entries, 1);
+          assert.include(entries[0]!.key, encodeUnknownJsonString(piSessionDir));
+          assert.include(entries[0]!.key, "sha256:");
 
           // Restart serves provisional directly from usage-summary-cache-v1.json with refreshing: true.
           yield* Effect.promise(() => NodeFSP.appendFile(transcript, claudeLine(2, 9)));
