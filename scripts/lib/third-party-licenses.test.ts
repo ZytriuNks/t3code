@@ -4,6 +4,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { generateThirdPartyLicenseManifest } from "./third-party-licenses.js";
@@ -112,8 +113,22 @@ describe("third-party license generation", () => {
     await NodeFSP.writeFile(NodePath.join(otherRoot, "index.js"), "export {};\n", "utf8");
     const links = NodePath.join(root, "node_modules", ".links");
     await NodeFSP.mkdir(links);
-    await NodeFSP.symlink(NodePath.join(dependencyRoot, "index.js"), NodePath.join(links, "a.js"));
-    await NodeFSP.symlink(NodePath.join(otherRoot, "index.js"), NodePath.join(links, "b.js"));
+    // 无文件符号链接权限的 NTFS 仍需两个同目录入口，解析后分别属于不同的包。
+    const directoryLinks = NodePath.sep === "\\" && !symlinksSupported;
+    for (const [directory, name] of [
+      [dependencyRoot, "a.js"],
+      [otherRoot, "b.js"],
+    ] as const) {
+      const entry = NodePath.join(directory, "index.js");
+      const dest = NodePath.join(links, name);
+      if (directoryLinks) {
+        const lib = NodePath.join(directory, "lib");
+        await NodeFSP.mkdir(lib);
+        await NodeFSP.symlink(lib, dest, "junction");
+      } else {
+        await NodeFSP.symlink(entry, dest);
+      }
+    }
 
     const manifest = await generateThirdPartyLicenseManifest({
       packageManifests: [],

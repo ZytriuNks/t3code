@@ -208,7 +208,10 @@ describe("GitHubRest", () => {
         (directory) =>
           Effect.promise(() => NodeFSP.rm(directory, { recursive: true, force: true })),
       );
-      const socketPath = NodePath.join(directory, "api.sock");
+      const windows = HostProcess.Platform.defaultValue() === "win32";
+      const socketPath = windows
+        ? `\\\\.\\pipe\\${NodePath.basename(directory)}-api`
+        : NodePath.join(directory, "api.sock");
       const requests: Array<{
         method: string | undefined;
         path: string | undefined;
@@ -284,6 +287,11 @@ describe("GitHubRest", () => {
           ),
         );
       });
+      const stopListening = () =>
+        new Promise<void>((resolve, reject) => {
+          if (!server.listening) return resolve();
+          server.close((error) => (error ? reject(error) : resolve()));
+        });
       yield* Effect.acquireRelease(
         Effect.promise(
           () =>
@@ -292,13 +300,7 @@ describe("GitHubRest", () => {
               server.listen(socketPath, resolve);
             }),
         ),
-        () =>
-          Effect.promise(
-            () =>
-              new Promise<void>((resolve, reject) =>
-                server.close((error) => (error ? reject(error) : resolve())),
-              ),
-          ),
+        () => Effect.promise(stopListening),
       );
       const directRequests: Array<string> = [];
       const fallback = Layer.succeed(
@@ -441,7 +443,8 @@ describe("GitHubRest", () => {
         expect(requests.at(-1)?.body).toContain("query PullRequestByNumber");
         expect(yield* instance.isRepositoryStarred!("github.com", "acme/web")).toBe(true);
         expect(requests.at(-1)?.path).toBe("/user/starred/acme/web");
-        yield* Effect.promise(() => NodeFSP.unlink(socketPath));
+        // Windows 的命名管道没有目录项，关闭监听才能使下一次请求失败。
+        yield* Effect.promise(windows ? stopListening : () => NodeFSP.unlink(socketPath));
         const error = yield* Effect.flip(
           rest.rest({ host: "github.com", operation: "user", path: "user" }),
         );
