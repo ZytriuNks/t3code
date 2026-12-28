@@ -1,5 +1,6 @@
 import type * as NodeWorkerThreads from "node:worker_threads";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { linkTestDirectory } from "@t3tools/shared/testing/symlinks";
 import { assert, describe, it } from "@effect/vitest";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
@@ -498,7 +499,7 @@ describe("openCodeUsageReader", () => {
       for (const root of [defaultRoot, instanceRoot, xdgRoot]) {
         yield* fileSystem.makeDirectory(root, { recursive: true });
       }
-      yield* fileSystem.symlink(defaultRoot, alias);
+      yield* linkTestDirectory(defaultRoot, alias);
       const instances = [
         { id: "opencode", environment: {}, configured: false },
         {

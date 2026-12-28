@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -26,18 +27,25 @@ describe("startOpenCodeServerProcess", () => {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-opencode-password-" });
-      const binaryPath = path.join(tempDir, "opencode");
+      const windows = (yield* HostProcess.Platform) === "win32";
+      const binaryPath = path.join(tempDir, windows ? "opencode.cmd" : "opencode");
       const receivedPath = path.join(tempDir, "received");
-      yield* fs.writeFileString(
-        binaryPath,
-        [
-          "#!/bin/sh",
-          `printf %s "$OPENCODE_SERVER_PASSWORD" > "${receivedPath}"`,
-          'echo "opencode server listening on http://127.0.0.1:4096"',
-          "",
-        ].join("\n"),
-      );
-      yield* fs.chmod(binaryPath, 0o755);
+      const source = windows
+        ? `@echo off\r\n"${process.execPath}" "%~dp0server.cjs"\r\n`
+        : [
+            "#!/bin/sh",
+            `printf %s "$OPENCODE_SERVER_PASSWORD" > "${receivedPath}"`,
+            'echo "opencode server listening on http://127.0.0.1:4096"',
+            "",
+          ].join("\n");
+      if (windows) {
+        yield* fs.writeFileString(
+          path.join(tempDir, "server.cjs"),
+          `require("node:fs").writeFileSync(${JSON.stringify(receivedPath)}, process.env.OPENCODE_SERVER_PASSWORD); console.log("opencode server listening on http://127.0.0.1:4096");`,
+        );
+      }
+      yield* fs.writeFileString(binaryPath, source);
+      if (!windows) yield* fs.chmod(binaryPath, 0o755);
 
       const server = yield* OpenCodeRuntime.OpenCodeRuntime.pipe(
         Effect.flatMap((runtime) =>

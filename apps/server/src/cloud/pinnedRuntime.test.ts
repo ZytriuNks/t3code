@@ -1,7 +1,7 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- only Node can create the NTFS junction this test needs.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { linkTestDirectory, symlinksSupported } from "@t3tools/shared/testing/symlinks";
+import { layerPosixLaunchers } from "../cli/posixLaunchers.testkit.ts";
 import { assert, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -587,102 +587,92 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
     }),
   );
 
-  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32" && !symlinksSupported)(
-    "removes only completed runtimes nothing references",
-    () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const { baseDir, versionsDir, install } = yield* setup([
-          "1.0.0",
-          "1.1.0",
-          "1.2.0",
-          "1.2.5",
-          "1.3.0",
-          "1.3.5",
-          "1.4.0",
-          "1.5.0",
-          "2.0.0",
-          "2.1.0",
-        ]);
-        // A downgrade another process installed but has not pointed anything at yet.
-        yield* install("0.5.0", "just now");
-        yield* install("1.0.1", "never");
-        yield* install(".staging-abc", "never");
-        yield* install(".pruned-0.8.0");
-        yield* install("other", "never");
-        const otherRuntime = path.join(versionsDir, "other");
-        if (symlinksSupported) yield* fs.symlink(otherRuntime, path.join(versionsDir, "0.9.0"));
-        else yield* linkTestDirectory(otherRuntime, path.join(versionsDir, "0.9.0"));
-        const binDir = path.join(baseDir, "bin");
-        const customBinDir = path.join(baseDir, "custom-bin");
-        yield* fs.makeDirectory(binDir);
-        yield* fs.makeDirectory(customBinDir);
-        // Chained: the launcher reaches its runtime through a second link.
-        if (symlinksSupported) {
-          yield* fs.symlink(path.join(versionsDir, "1.2.0", "t3"), path.join(baseDir, "alias-t3"));
-          yield* fs.symlink(path.join(baseDir, "alias-t3"), path.join(binDir, "t3"));
-          yield* fs.symlink(path.join(versionsDir, "1.2.5", "t3"), path.join(customBinDir, "t3"));
-        } else {
-          yield* linkTestDirectory(path.join(versionsDir, "1.2.0"), path.join(baseDir, "alias-t3"));
-          yield* linkTestDirectory(path.join(baseDir, "alias-t3"), path.join(binDir, "t3"));
-          yield* linkTestDirectory(path.join(versionsDir, "1.2.5"), path.join(customBinDir, "t3"));
-        }
-        yield* fs.writeFileString(
-          path.join(baseDir, "runtime", "launchers"),
-          `${path.join(customBinDir, "t3")}\n`,
-        );
-        yield* fs.writeFileString(
-          path.join(baseDir, "runtime", "service-state.json"),
-          JSON.stringify({
-            protocol: SERVICE_LAUNCHER_PROTOCOL,
-            activeVersion: "1.4.0",
-            update: {
-              id: "u",
-              fromVersion: "1.4.0",
-              targetVersion: "1.5.0",
-              status: "rolled-back",
-            },
-          }),
-        );
+  it.effect("removes only completed runtimes nothing references", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { baseDir, versionsDir, install } = yield* setup([
+        "1.0.0",
+        "1.1.0",
+        "1.2.0",
+        "1.2.5",
+        "1.3.0",
+        "1.3.5",
+        "1.4.0",
+        "1.5.0",
+        "2.0.0",
+        "2.1.0",
+      ]);
+      // A downgrade another process installed but has not pointed anything at yet.
+      yield* install("0.5.0", "just now");
+      yield* install("1.0.1", "never");
+      yield* install(".staging-abc", "never");
+      yield* install(".pruned-0.8.0");
+      yield* install("other", "never");
+      yield* fs.symlink(path.join(versionsDir, "other"), path.join(versionsDir, "0.9.0"));
+      const binDir = path.join(baseDir, "bin");
+      const customBinDir = path.join(baseDir, "custom-bin");
+      yield* fs.makeDirectory(binDir);
+      yield* fs.makeDirectory(customBinDir);
+      // Chained: the launcher reaches its runtime through a second link.
+      yield* fs.symlink(path.join(versionsDir, "1.2.0", "t3"), path.join(baseDir, "alias-t3"));
+      yield* fs.symlink(path.join(baseDir, "alias-t3"), path.join(binDir, "t3"));
+      yield* fs.symlink(path.join(versionsDir, "1.2.5", "t3"), path.join(customBinDir, "t3"));
+      yield* fs.writeFileString(
+        path.join(baseDir, "runtime", "launchers"),
+        `${path.join(customBinDir, "t3")}\n`,
+      );
+      yield* fs.writeFileString(
+        path.join(baseDir, "runtime", "service-state.json"),
+        JSON.stringify({
+          protocol: SERVICE_LAUNCHER_PROTOCOL,
+          activeVersion: "1.4.0",
+          update: {
+            id: "u",
+            fromVersion: "1.4.0",
+            targetVersion: "1.5.0",
+            status: "rolled-back",
+          },
+        }),
+      );
 
-        const removed = yield* prunePinnedRuntimes({
-          baseDir,
-          keep: ["2.0.0"],
-          references: [`ExecStart=${path.join(versionsDir, "1.3.5", "t3")} __service-launcher`],
-        }).pipe(
-          Effect.provideService(
-            ProcessRunner.ProcessRunner,
-            lsofRunner(`p42\nftxt\nn${path.join(versionsDir, "1.3.0", "t3")}\n`),
-          ),
-          Effect.provideService(HostProcess.Platform, "darwin"),
-          Effect.provideService(HostProcess.Environment, { T3CODE_INSTALL_BIN_DIR: binDir }),
-        );
+      const removed = yield* prunePinnedRuntimes({
+        baseDir,
+        keep: ["2.0.0"],
+        references: [`ExecStart=${path.join(versionsDir, "1.3.5", "t3")} __service-launcher`],
+      }).pipe(
+        Effect.provideService(
+          ProcessRunner.ProcessRunner,
+          lsofRunner(`p42\nftxt\nn${path.join(versionsDir, "1.3.0", "t3")}\n`),
+        ),
+        Effect.provideService(HostProcess.Platform, "darwin"),
+        Effect.provideService(HostProcess.Environment, { T3CODE_INSTALL_BIN_DIR: binDir }),
+      );
 
-        // 1.2.0 is the default launcher, 1.2.5 a recorded one, 1.3.0 running, 1.3.5 in the unit,
-        // 1.4.0 active, 1.5.0 the rolled-back target, 2.0.0 the caller's, 0.5.0 just installed.
-        // Being newer than the caller's version does not keep 2.1.0.
-        assert.deepEqual(removed.toSorted(), ["0.8.0", "1.0.0", "1.1.0", "2.1.0"]);
-        // The launcher found on PATH is remembered for a service that cannot see it.
-        assert.equal(
-          yield* fs.readFileString(path.join(baseDir, "runtime", "launchers")),
-          `${path.join(customBinDir, "t3")}\n\n${path.join(binDir, "t3")}\n`,
-        );
-        assert.deepEqual((yield* fs.readDirectory(versionsDir)).toSorted(), [
-          ".staging-abc",
-          "0.5.0",
-          "0.9.0",
-          "1.0.1",
-          "1.2.0",
-          "1.2.5",
-          "1.3.0",
-          "1.3.5",
-          "1.4.0",
-          "1.5.0",
-          "2.0.0",
-          "other",
-        ]);
-      }),
+      // 1.2.0 is the default launcher, 1.2.5 a recorded one, 1.3.0 running, 1.3.5 in the unit,
+      // 1.4.0 active, 1.5.0 the rolled-back target, 2.0.0 the caller's, 0.5.0 just installed.
+      // Being newer than the caller's version does not keep 2.1.0.
+      assert.deepEqual(removed.toSorted(), ["0.8.0", "1.0.0", "1.1.0", "2.1.0"]);
+      // The launcher found on PATH is remembered for a service that cannot see it.
+      assert.equal(
+        yield* fs.readFileString(path.join(baseDir, "runtime", "launchers")),
+        `${path.join(customBinDir, "t3")}\n\n${path.join(binDir, "t3")}\n`,
+      );
+      assert.deepEqual((yield* fs.readDirectory(versionsDir)).toSorted(), [
+        ".staging-abc",
+        "0.5.0",
+        "0.9.0",
+        "1.0.1",
+        "1.2.0",
+        "1.2.5",
+        "1.3.0",
+        "1.3.5",
+        "1.4.0",
+        "1.5.0",
+        "2.0.0",
+        "other",
+      ]);
+    }).pipe(Effect.provide(layerPosixLaunchers)),
   );
 
   it.effect("keeps a recorded Windows shim target reached through a junction", () =>
