@@ -205,6 +205,8 @@ const makeIsolatedSupport = (prefix: string) => {
     layerGitWorkflow,
     layerProjectService,
     layerTaskFolders,
+    layerVcsRegistry,
+    layerTextGeneration,
   };
 };
 
@@ -236,6 +238,26 @@ export const layerRealGit = isolateMemoMap(
 export const layerNoTaskFolders = isolateMemoMap(
   Layer.unwrap(Effect.sync(() => makeIsolatedSupport("t3-task-folders-").layerTaskFolders)).pipe(
     Layer.orDie,
+  ),
+);
+
+// 独立的宿主与 Git 依赖，不替换执行器实际读取的会话、投影和 outbox。
+export const layerWorkerSupport = Layer.mergeAll(
+  BackgroundCompactionService.layer,
+  layerNoScriptRunner,
+  isolateMemoMap(
+    Layer.unwrap(
+      Effect.sync(() => {
+        const support = makeIsolatedSupport("t3-worker-");
+        return Layer.mergeAll(
+          support.layerTaskFolders,
+          support.layerGitWorkflow,
+          support.layerGitVcsDriver,
+          support.layerVcsRegistry,
+          support.layerTextGeneration,
+        ).pipe(Layer.provideMerge(support.layerConfig));
+      }),
+    ).pipe(Layer.orDie),
   ),
 );
 

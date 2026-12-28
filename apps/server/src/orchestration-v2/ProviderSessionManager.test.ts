@@ -6,7 +6,6 @@ import type { ThreadToolOverrides, McpServerProjectOverrides } from "@t3tools/co
 import {
   EnvironmentId,
   CheckpointId,
-  MessageId,
   ProviderThreadId,
   EventId,
   ProjectId,
@@ -21,8 +20,6 @@ import {
   type OrchestrationV2ProviderSession,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2Run,
-  type OrchestrationV2RestartCancelledBackgroundWork,
-  type OrchestrationV2TurnItem,
   missingWorkspaceMessage,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -84,7 +81,26 @@ import * as RuntimeRequestService from "./RuntimeRequestService.ts";
 import * as ThreadTitleRegenerationService from "./ThreadTitleRegenerationService.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import { CommandId } from "@t3tools/contracts/baseSchemas";
-import type { Project } from "@t3tools/contracts/project";
+import * as CheckpointCaptureService from "./CheckpointCaptureService.ts";
+import * as CheckpointService from "./CheckpointService.ts";
+import * as CommandPolicy from "./CommandPolicy.ts";
+import * as CommandReceiptStore from "./CommandReceiptStore.ts";
+import * as ContextHandoffService from "./ContextHandoffService.ts";
+import * as DelegateLaunches from "./DelegateLaunches.ts";
+import * as Orchestrator from "./Orchestrator.ts";
+import * as ProviderSwitchService from "./ProviderSwitchService.ts";
+import * as RunExecutionService from "./RunExecutionService.ts";
+import * as RuntimePolicy from "./RuntimePolicy.ts";
+import * as ThreadForkService from "./ThreadForkService.ts";
+import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
+import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
+import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
+import * as PreviewAgentActivity from "../preview/PreviewAgentActivity.ts";
+import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
+import * as AgentSourceControlEnvironment from "../sourceControl/AgentSourceControlEnvironment.ts";
+import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
+import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
+import { layerThreadWorktreeRestore } from "../workspace/restoreMissingWorktree.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as AgentPullRequestEnds from "./AgentPullRequestEnds.ts";
@@ -96,7 +112,7 @@ import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.
 import * as PortScanner from "../preview/PortScanner.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import { makeRun } from "../../testkit/PersistenceFixtures.ts";
-import { layerRealGit } from "../../testkit/ProviderTurnStartFixtures.ts";
+import { layerRealGit, layerWorkerSupport } from "../../testkit/ProviderTurnStartFixtures.ts";
 import * as RuntimeLayer from "./runtimeLayer.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as ThreadOwnership from "./ThreadOwnership.ts";
@@ -1001,28 +1017,59 @@ const layerTestMcpRegistry = Layer.effect(
   Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 
-const layerRetirementWorker = EffectWorker.layerWithOptions({
-  workerId: "retirement-worker",
-  maxAttempts: 1,
-}).pipe(
+// 从调用方取得当前会话管理器及其存储，尤其是重启场景中的新实例。
+const layerSessionExecutor = EffectWorker.layerExecutor.pipe(
   Layer.provide(
-    EffectWorker.layerExecutor.pipe(
-      Layer.provide(
-        Layer.mergeAll(
-          ServerSettings.layerTest(),
-          Layer.mock(RunFinalizationService.RunFinalizationService)({}),
-          Layer.mock(ProviderThreadLifecycleService.ProviderThreadLifecycleService)({}),
-          Layer.mock(CheckpointRollbackService.CheckpointRollbackServiceV2)({}),
-          Layer.mock(ProviderTurnControlService.ProviderTurnControlServiceV2)({}),
-          Layer.mock(ProviderTurnStartService.ProviderTurnStartServiceV2)({}),
-          Layer.mock(RuntimeRequestService.RuntimeRequestServiceV2)({}),
-          Layer.mock(ThreadTitleRegenerationService.ThreadTitleRegenerationService)({}),
-          Layer.mock(ThreadManagementService.ThreadManagementService)({}),
-        ),
-      ),
+    Layer.mergeAll(
+      RunFinalizationService.layer.pipe(Layer.provide(CheckpointCaptureService.layer)),
+      ProviderThreadLifecycleService.layer,
+      CheckpointRollbackService.layer,
+      ProviderTurnControlService.layer,
+      ProviderTurnStartService.layer,
+      RuntimeRequestService.layer,
+      ThreadTitleRegenerationService.layer,
+    ),
+  ),
+  Layer.provide(Layer.merge(ThreadManagementService.layer, RunExecutionService.layer)),
+  Layer.provide(
+    Layer.mergeAll(Orchestrator.layer, ProviderAuthService.layer, layerThreadWorktreeRestore),
+  ),
+  Layer.provide(
+    Layer.mergeAll(
+      CommandPolicy.layer,
+      CommandReceiptStore.layer,
+      ContextHandoffService.layer,
+      ProviderSwitchService.layer,
+      ThreadForkService.layer,
+      DelegateLaunches.layer,
+      McpAppModelContext.layer,
+      PreviewAgentActivity.layer,
+      TurnItemPositionStore.layer,
+      CheckpointService.layer,
+      RuntimePolicy.layerFromProjectStore,
+    ),
+  ),
+  Layer.provide(
+    Layer.mergeAll(
+      CheckpointStore.layer,
+      WorkspaceFolders.layer,
+      AgentSourceControlEnvironment.layer,
+    ),
+  ),
+  Layer.provide(
+    Layer.mergeAll(
+      TaskFolderStore.layer,
+      ProviderInstanceRegistry.layerEmpty,
+      ServerSettings.layerTest(),
+      layerWorkerSupport,
     ),
   ),
 );
+
+const layerRetirementWorker = EffectWorker.layerWithOptions({
+  workerId: "retirement-worker",
+  maxAttempts: 1,
+}).pipe(Layer.provide(layerSessionExecutor));
 
 const layerPausingMcpRegistry = (pause: {
   readonly armed: Ref.Ref<boolean>;
@@ -6184,24 +6231,7 @@ it.effect(
         const layerResponseWorker = EffectWorker.layerWithOptions({
           workerId: "runtime-response-worker",
           maxAttempts: 1,
-        }).pipe(
-          Layer.provide(
-            EffectWorker.layerExecutor.pipe(
-              Layer.provide(
-                Layer.mergeAll(
-                  ServerSettings.layerTest(),
-                  Layer.mock(RunFinalizationService.RunFinalizationService)({}),
-                  Layer.mock(ProviderThreadLifecycleService.ProviderThreadLifecycleService)({}),
-                  Layer.mock(CheckpointRollbackService.CheckpointRollbackServiceV2)({}),
-                  Layer.mock(ProviderTurnControlService.ProviderTurnControlServiceV2)({}),
-                  Layer.mock(ProviderTurnStartService.ProviderTurnStartServiceV2)({}),
-                  Layer.mock(ThreadTitleRegenerationService.ThreadTitleRegenerationService)({}),
-                  Layer.mock(ThreadManagementService.ThreadManagementService)({}),
-                ),
-              ),
-            ),
-          ),
-        );
+        }).pipe(Layer.provide(layerSessionExecutor));
         yield* Effect.gen(function* () {
           const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
           assert.equal(yield* worker.drain(), 1);
