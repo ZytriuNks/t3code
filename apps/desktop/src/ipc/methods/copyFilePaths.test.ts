@@ -3,6 +3,8 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import { expect, it } from "vite-plus/test";
 
 import { copiedFileName, hostFileOutsideState } from "./copyFilePaths.ts";
@@ -39,11 +41,17 @@ it("vouches only for regular files outside T3's own state", async () => {
   const stateDir = NodePath.join(root, "userdata");
   const file = NodePath.join(root, "report.txt");
   const secret = NodePath.join(stateDir, "statev2.sqlite");
-  const link = NodePath.join(root, "link.txt");
+  const viaDirectory = HostProcess.Platform.defaultValue() === "win32" && !symlinksSupported;
+  const alias = NodePath.join(root, "linked-state");
+  const link = viaDirectory
+    ? NodePath.join(alias, NodePath.basename(secret))
+    : NodePath.join(root, "link.txt");
   await NodeFSP.mkdir(stateDir);
   await NodeFSP.writeFile(file, "report");
   await NodeFSP.writeFile(secret, "secret");
-  await NodeFSP.symlink(secret, link);
+  if (viaDirectory) await NodeFSP.symlink(stateDir, alias, "junction");
+  else await NodeFSP.symlink(secret, link);
+  expect(await NodeFSP.realpath(link)).toBe(secret);
 
   expect(await hostFileOutsideState(file, stateDir)).toBe(file);
   for (const refused of [secret, link, root, `/${file}`, "report.txt", `${file}.missing`]) {

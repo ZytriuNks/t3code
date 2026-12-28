@@ -319,9 +319,13 @@ describe("DesktopLinuxUrlHandler", () => {
 
   it.effect("falls back to the process executable outside an AppImage", () => {
     const recorded = emptyRecording();
+    const execPath = process.execPath;
 
     return Effect.gen(function* () {
+      // 当前用例验证可直接用于 Exec 的 Linux 路径；需要引号的安装目录由下个用例覆盖。
+      process.execPath = "/usr/bin/t3code";
       yield* runRegister(recorded, { environment: { appImagePath: Option.none() } });
+      assert.deepEqual(recorded.links, []);
 
       assert.include(
         recorded.files[0]?.content,
@@ -332,7 +336,13 @@ describe("DesktopLinuxUrlHandler", () => {
           iconPath: "/home/alice/.local/share/icons/com.t3tools.T3Code.Experimental.desktop.png",
         }),
       );
-    });
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          process.execPath = execPath;
+        }),
+      ),
+    );
   });
 
   it.effect("registers a .deb install in a path with spaces so generic xdg-open finds it", () => {

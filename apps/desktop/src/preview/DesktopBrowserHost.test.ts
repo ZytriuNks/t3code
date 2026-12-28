@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { DesktopBrowserEvent } from "@t3tools/contracts/desktopBrowser";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -222,6 +223,9 @@ const watchReplies = (
     return replies;
   });
 
+const windows = HostProcess.Platform.defaultValue() === "win32";
+const downloadPath = windows ? "C:\\srv\\downloads" : "/srv/downloads";
+
 const enableDownloadEvents = (
   host: DesktopBrowserHost.DesktopBrowserHost["Service"],
   replies: Queue.Queue<number>,
@@ -232,7 +236,7 @@ const enableDownloadEvents = (
       [
         2,
         "Browser.setDownloadBehavior",
-        { behavior: "allowAndName", downloadPath: "/srv/downloads", eventsEnabled: true },
+        { behavior: "allowAndName", downloadPath, eventsEnabled: true },
       ],
     ] as const) {
       yield* host.handleCommandLine(
@@ -972,7 +976,7 @@ describe("DesktopBrowserHost", () => {
           message: encodeJson({
             id: 1,
             method: "Browser.setDownloadBehavior",
-            params: { behavior: "allowAndName", downloadPath: "/srv/downloads" },
+            params: { behavior: "allowAndName", downloadPath },
           }),
         }),
       );
@@ -982,7 +986,7 @@ describe("DesktopBrowserHost", () => {
       debuggee.emit("Page.downloadWillBegin", { guid: "guid-1", suggestedFilename: "r.csv" });
       expect(host.placeDownload(makeDebuggee().tab.webContents, item)).toBe(false);
       expect(host.placeDownload(debuggee.tab.webContents, item)).toBe(true);
-      expect(paths).toEqual(["/srv/downloads/guid-1"]);
+      expect(paths).toEqual([windows ? "C:\\srv\\downloads\\guid-1" : "/srv/downloads/guid-1"]);
       expect(host.placeDownload(debuggee.tab.webContents, item)).toBe(false);
     }),
   );
@@ -999,6 +1003,7 @@ describe("DesktopBrowserHost", () => {
         yield* enableDownloadEvents(host, replies);
 
         const copied = yield* Deferred.make<void>();
+        const copies: Array<[string, string]> = [];
         let savePath = "";
         const item = Object.assign(new NodeEvents.EventEmitter(), {
           setSavePath: (path: string) => {
@@ -1013,7 +1018,7 @@ describe("DesktopBrowserHost", () => {
             debuggee.tab.webContents,
             item as unknown as Electron.DownloadItem,
             (source, name) => {
-              expect([source, name]).toEqual(["/srv/downloads/human", "r.csv"]);
+              copies.push([source, name]);
               return Deferred.await(copied);
             },
           ),
@@ -1036,6 +1041,9 @@ describe("DesktopBrowserHost", () => {
         const progress = (params: typeof completed) =>
           encodeJson({ method: "Browser.downloadProgress", params });
         yield* settle;
+        expect(copies).toEqual([
+          [windows ? "C:\\srv\\downloads\\human" : "/srv/downloads/human", "r.csv"],
+        ]);
         expect(downloads).toEqual([progress(agent)]);
         yield* Deferred.succeed(copied, undefined);
         yield* settle;
