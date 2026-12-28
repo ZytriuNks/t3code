@@ -61,7 +61,7 @@ const PREPARED_TIMEOUT_MS = 30 * 60_000;
 const TERMINATE_GRACE_MS = 5_000;
 // Keep SQLite startup and journaling from turning a full filesystem into a restart loop.
 const MIN_SERVICE_START_FREE_BYTES = 64 * 1024 ** 2;
-const DISK_SPACE_RETRY_MS = 30_000;
+const STORAGE_RETRY_MS = 30_000;
 // A CLI command that has the database open finishes within the busy timeout servers use.
 const DATABASE_LOCK_WAIT_MS = 5_000;
 // A replacement started by a handoff waits up to two minutes for the stopping launcher.
@@ -1742,16 +1742,16 @@ export class Launcher {
   async #deferForDiskSpace(retry: () => Promise<void>): Promise<boolean> {
     const reason = await this.#serviceStartDiskSpaceBlocker();
     if (reason === undefined) return false;
-    this.#waitForDiskSpace(reason, retry);
+    this.#waitForStorage(`${reason} Waiting for free space before retrying.`, retry);
     return true;
   }
 
-  #waitForDiskSpace(reason: string, retry: () => Promise<void>): void {
+  #waitForStorage(reason: string, retry: () => Promise<void>): void {
     // A stop during the probe or the restore must not arm a retry that outlives it.
     if (this.#stopRequested) return;
     this.#clearTimer();
     this.#releaseServing();
-    this.#log(`[service-launcher] ${reason} Waiting for free space before retrying.\n`);
+    this.#log(`[service-launcher] ${reason}\n`);
     this.#timer = setInterval(
       () =>
         this.#enqueue(async () => {
@@ -1761,7 +1761,7 @@ export class Launcher {
           await this.#claimServing();
           await retry();
         }),
-      DISK_SPACE_RETRY_MS,
+      STORAGE_RETRY_MS,
     );
   }
 
@@ -2300,12 +2300,22 @@ export class Launcher {
     try {
       await restoreDatabaseBackup(this.#baseDir, pending);
     } catch (error) {
-      if (!isOutOfSpace(error)) throw error;
-      this.#waitForDiskSpace(
-        `No room to restore the database after a failed update: ${error instanceof Error ? error.message : String(error)}.`,
-        retry,
-      );
-      return;
+      if (isOutOfSpace(error)) {
+        this.#waitForStorage(
+          `No room to restore the database after a failed update: ${error instanceof Error ? error.message : String(error)}. Waiting for free space before retrying.`,
+          retry,
+        );
+        return;
+      }
+      // Windows 不允许删除其他 SQLite 连接持有的 WAL；完成恢复前不能启动旧版本。
+      if (NodePath.sep === "\\" && (error as NodeJS.ErrnoException).code === "EBUSY") {
+        this.#waitForStorage(
+          "Waiting for the database to be released before retrying the restore.",
+          retry,
+        );
+        return;
+      }
+      throw error;
     }
     const outcome = terminalUpdate({ pending, status, reason });
     const next: ServiceState = {
