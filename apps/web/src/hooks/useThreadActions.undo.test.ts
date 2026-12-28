@@ -228,7 +228,7 @@ describe("archive navigation", () => {
       let finishArchive!: () => void;
       commands.archive.mockReturnValue(
         new Promise((resolve) => {
-          finishArchive = () => resolve({ _tag: "Success", value: undefined });
+          finishArchive = () => resolve(AsyncResult.success({ sequence: 1 }));
         }),
       );
       const archived = useThreadActions().archiveThread(target);
@@ -252,7 +252,7 @@ describe("delete navigation", () => {
       };
       commands.delete.mockImplementation(async () => {
         for (const listener of router.history.listeners) listener({ action: { type } });
-        return { _tag: "Success", value: undefined };
+        return AsyncResult.success({ sequence: 1 });
       });
       expect((await useThreadActions().deleteThread(target))._tag).toBe("Success");
       expect(router.navigate).toHaveBeenCalledTimes(fallsBack ? 1 : 0);

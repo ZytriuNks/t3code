@@ -66,7 +66,8 @@ vi.mock("../threadPopoutActions", () => ({ popOutThread: vi.fn() }));
 vi.mock("@tanstack/react-router", () => ({
   useRouter: () => ({ navigate: async () => recordEffect("project-settings") }),
 }));
-vi.mock("../state/session", () => ({
+vi.mock("../state/session", async (original) => ({
+  ...(await original<typeof import("../state/session")>()),
   readEnvironmentScope: (environmentId: string, scope: string) =>
     scope === AuthOrchestrationOperateScope && state.granted.has(environmentId),
   readEnvironmentScopeDenied: (environmentId: string) => !state.granted.has(environmentId),
@@ -93,19 +94,11 @@ vi.mock("../state/threadWorkspace", () => ({
     state.granted.has(environmentId),
 }));
 vi.mock("../state/threadHandoff", () => ({
-  openThreadHandoffDialog: () => {},
+  openThreadHandoffDialog: vi.fn(),
   readCanMoveThreads: () => false,
 }));
 vi.mock("../state/environments", () => ({ usePrimaryEnvironmentId: () => "primary" }));
 vi.mock("../state/threads", () => ({ threadEnvironment: { updateMetadata: "metadata" } }));
-vi.mock("../state/threadWorkspace", () => ({
-  openThreadWorkspaceDialog: vi.fn(),
-  readCanMoveThreadWorkspace: () => false,
-}));
-vi.mock("../state/threadHandoff", () => ({
-  openThreadHandoffDialog: vi.fn(),
-  readCanMoveThreads: () => false,
-}));
 vi.mock("../state/use-atom-command", () => ({
   useAtomCommand: () => async () => {
     recordEffect("metadata");

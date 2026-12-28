@@ -1,45 +1,13 @@
 import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
-import { useState } from "react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import * as Effect from "effect/Effect";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
-const mocks = vi.hoisted(() => ({
-  setPinnedSpy: vi.fn<(input: { environmentId: EnvironmentId; pinned: boolean }) => void>(),
-}));
-
-vi.mock(import("~/state/server"), async () => {
-  const { Atom } = await import("effect/reactivity");
-  return {
-    primaryServerKeybindingsAtom: Atom.make([
-      {
-        command: "thread.pin",
-        shortcut: {
-          key: "p",
-          metaKey: false,
-          ctrlKey: false,
-          shiftKey: true,
-          altKey: true,
-          modKey: false,
-        },
-      },
-    ]),
-  } as never;
-});
-
-vi.mock(
-  import("~/connection/catalog"),
-  () =>
-    ({
-      environmentCatalog: { setPinned: {} },
-    }) as never,
-);
-
-vi.mock(import("~/state/use-atom-command"), () => ({
-  useAtomCommand: (() => async (input: { environmentId: EnvironmentId; pinned: boolean }) => {
-    mocks.setPinnedSpy(input);
-    return { _tag: "Success" as const };
-  }) as never,
-}));
+import { environmentCatalog } from "~/connection/catalog";
+import { primaryServerKeybindingsAtom } from "~/state/server";
 
 import "~/index.css";
 import { render } from "../../test/render";
@@ -50,20 +18,14 @@ const PRIMARY = EnvironmentId.make("env-primary");
 const STUDIO = EnvironmentId.make("env-studio");
 const VPS = EnvironmentId.make("env-vps");
 
+const pinnedEnvironments = Atom.make<ReadonlySet<EnvironmentId>>(new Set([VPS]));
+
 function SelectorHarness({
   onEnvironmentChange,
 }: {
   onEnvironmentChange: (environmentId: EnvironmentId) => void;
 }) {
-  const [pinnedIds, setPinnedIds] = useState<ReadonlySet<EnvironmentId>>(() => new Set([VPS]));
-  mocks.setPinnedSpy.mockImplementation(({ environmentId, pinned }) => {
-    setPinnedIds((current) => {
-      const next = new Set(current);
-      if (pinned) next.add(environmentId);
-      else next.delete(environmentId);
-      return next;
-    });
-  });
+  const pinnedIds = useAtomValue(pinnedEnvironments);
   const base: readonly EnvironmentOption[] = [
     {
       environmentId: PRIMARY,
@@ -107,11 +69,49 @@ function SelectorHarness({
 }
 
 it("pins from an open selector without selecting or jumping rows, then reorders on reopen", async () => {
-  mocks.setPinnedSpy.mockReset();
+  using resources = new DisposableStack();
+  const registry = resources.adopt(
+    AtomRegistry.make({
+      initialValues: [
+        Atom.initialValue(
+          primaryServerKeybindingsAtom,
+          [
+            {
+              command: "thread.pin",
+              shortcut: {
+                key: "p",
+                metaKey: false,
+                ctrlKey: false,
+                shiftKey: true,
+                altKey: true,
+                modKey: false,
+              },
+            },
+          ],
+          { skipInitialRun: true },
+        ),
+      ],
+    }),
+    (registry) => registry.dispose(),
+  );
+  using setPinned = vi
+    .spyOn(environmentCatalog.setPinned, "run")
+    .mockImplementation((store, { environmentId, pinned }) =>
+      Effect.sync(() => {
+        store.update(pinnedEnvironments, (current) => {
+          const next = new Set(current);
+          if (pinned) next.add(environmentId);
+          else next.delete(environmentId);
+          return next;
+        });
+      }),
+    );
   const onEnvironmentChange = vi.fn();
 
   await using screen = await render(
-    <SelectorHarness onEnvironmentChange={onEnvironmentChange} />,
+    <RegistryContext value={registry}>
+      <SelectorHarness onEnvironmentChange={onEnvironmentChange} />
+    </RegistryContext>,
     // Router is not used by the standalone selector control.
     { router: false },
   );
@@ -153,7 +153,7 @@ it("pins from an open selector without selecting or jumping rows, then reorders 
     .element(page.getByRole("option", { name: "VPS" }))
     .toHaveAttribute("data-highlighted", "");
   await userEvent.keyboard("{Alt>}{Shift>}p{/Shift}{/Alt}");
-  expect(mocks.setPinnedSpy).toHaveBeenLastCalledWith({ environmentId: VPS, pinned: false });
+  expect(setPinned).toHaveBeenLastCalledWith(registry, { environmentId: VPS, pinned: false });
   expect(onEnvironmentChange).not.toHaveBeenCalled();
   await userEvent.keyboard("{Escape}");
   await trigger.click();
