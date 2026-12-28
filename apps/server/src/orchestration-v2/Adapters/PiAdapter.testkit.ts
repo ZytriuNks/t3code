@@ -1,4 +1,5 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodePath from "@effect/platform-node/NodePath";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   ProviderReplayEntry,
@@ -9,7 +10,9 @@ import {
   ProviderInstanceId,
   type ResolvedProviderInstanceEnvironment,
 } from "@t3tools/contracts/providerInstance";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
@@ -184,6 +187,7 @@ interface PiReplayProcess {
   readonly ordinal: number;
   readonly stdout: Queue.Queue<Uint8Array, Cause.Done>;
   readonly ids: Map<string, string>;
+  readonly exited: Deferred.Deferred<ChildProcessSpawner.ExitCode>;
   open: boolean;
 }
 
@@ -212,6 +216,7 @@ class PiReplayController {
       ordinal: this.processes.length + 1,
       stdout,
       ids: new Map(),
+      exited: Deferred.makeUnsafe<ChildProcessSpawner.ExitCode>(),
       open: true,
     };
     this.processes.push(process);
@@ -256,6 +261,7 @@ class PiReplayController {
   close(process: PiReplayProcess): void {
     process.open = false;
     Queue.endUnsafe(process.stdout);
+    Deferred.doneUnsafe(process.exited, Effect.succeed(ChildProcessSpawner.ExitCode(0)));
   }
 
   assertComplete(): void {
@@ -360,14 +366,17 @@ function makePiReplaySpawner(
   return ChildProcessSpawner.make((command) =>
     Effect.gen(function* () {
       const process = controller.spawn(command, yield* Queue.unbounded<Uint8Array, Cause.Done>());
-      yield* Effect.addFinalizer(() => Effect.sync(() => controller.close(process)));
+      const close = Effect.sync(() => controller.close(process));
+      yield* Effect.addFinalizer(() => close);
+      // RPC 关闭时会先中断退出监听，再等待进程退出；回放没有真实子进程发送退出信号。
+      const exitCode = Deferred.await(process.exited).pipe(Effect.onInterrupt(() => close));
       const split = makeLineSplitter();
       return ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(REPLAY_PID),
-        exitCode: Effect.never,
-        exitStatus: Effect.never,
-        isRunning: Effect.succeed(true),
-        kill: () => Effect.void,
+        exitCode,
+        exitStatus: exitCode.pipe(Effect.map((code) => ({ _tag: "Exited" as const, code }))),
+        isRunning: Effect.sync(() => process.open),
+        kill: () => close,
         unref: Effect.succeed(Effect.void),
         stdin: Sink.forEach((chunk: Uint8Array) =>
           Effect.sync(() => {
@@ -440,13 +449,18 @@ export const PiOrchestratorReplayHarness: OrchestratorV2ProviderReplayHarness<
       scenario: transcript.scenario,
       binaryPath: "pi",
       launchArgs: metadataString(transcript, "launchArgs"),
-      spawner: Layer.effect(
-        ChildProcessSpawner.ChildProcessSpawner,
-        Effect.gen(function* () {
-          const controller = new PiReplayController(transcript, options?.replayGate);
-          yield* Effect.addFinalizer(() => Effect.sync(() => controller.assertComplete()));
-          return makePiReplaySpawner(controller);
-        }),
+      // 转录中的会话路径是 POSIX 路径；不能让宿主 PATH 中的 pi.cmd 将参数折叠到命令行。
+      spawner: Layer.mergeAll(
+        NodePath.layerPosix,
+        Layer.succeed(HostProcess.Environment, {}),
+        Layer.effect(
+          ChildProcessSpawner.ChildProcessSpawner,
+          Effect.gen(function* () {
+            const controller = new PiReplayController(transcript, options?.replayGate);
+            yield* Effect.addFinalizer(() => Effect.sync(() => controller.assertComplete()));
+            return makePiReplaySpawner(controller);
+          }),
+        ),
       ),
     }),
 };
