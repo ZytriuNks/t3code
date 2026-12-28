@@ -11935,14 +11935,11 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         { timeoutMs: 15_000, allowNonZeroExit: true },
       );
     const target = path.resolve(input.cwd, input.path);
+    // Windows 上目录已经消失时，Git 只能用注册记录中的正斜线匹配路径。
     const gitTarget = hostPlatform === "win32" ? target.replaceAll("\\", "/") : target;
     const reason = `t3-forget ${target}`;
     const { stderr } = yield* forget(gitTarget);
-    if (
-      stderr.includes("/.git' does not exist") ||
-      stderr.includes(reason) ||
-      isMissingWorktreeStderr(stderr)
-    ) {
+    if (stderr.includes("/.git' does not exist") || stderr.includes(reason)) {
       yield* withWorktreeCreationLock(reason, forgetEmptied(input.cwd, gitTarget, reason));
     }
     const held =

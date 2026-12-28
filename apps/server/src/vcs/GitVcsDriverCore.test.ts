@@ -8726,12 +8726,16 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           const worktreePath = path.join(yield* makeTmpDir("git-worktrees-"), "cancelled ü");
           const hookPath = path.join(repo, ".git/hooks/post-checkout");
           const connected = Promise.withResolvers<void>();
+          let interrupting = false;
           const sockets = new Set<NodeNet.Socket>();
           const server = yield* Effect.acquireRelease(
             Effect.sync(() =>
               NodeNet.createServer((socket) => {
                 sockets.add(socket);
-                socket.on("error", () => {});
+                socket.on("error", (error: NodeJS.ErrnoException) => {
+                  // Windows 强制终止被中断的钩子时，对端可能重置已连接的套接字。
+                  if (!interrupting || error.code !== "ECONNRESET") throw error;
+                });
                 connected.resolve();
               }),
             ),
@@ -8784,6 +8788,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           yield* Deferred.await(hookStarted);
           yield* Effect.promise(() => connected.promise);
           assert.include(yield* worktrees, gitOutputPath(worktreePath));
+          interrupting = true;
           yield* Fiber.interrupt(cancelled);
 
           assert.equal(claims, 0);

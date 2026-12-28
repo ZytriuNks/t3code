@@ -1,7 +1,3 @@
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- a controlled Windows fixture probes the installed Git for Windows Bash.
-import * as NodeFS from "node:fs";
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- a controlled Windows fixture uses path joining to locate Git Bash.
-import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ManagedPolicyDocument } from "@t3tools/contracts/managedPolicy";
@@ -9,7 +5,6 @@ import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestratio
 import type { ProjectTrackedFolder } from "@t3tools/contracts/project";
 import type { TaskFolderError } from "@t3tools/contracts/workspaceFolders";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import { linkedFixtureFileSystem } from "@t3tools/shared/testing/symlinks";
@@ -160,27 +155,6 @@ export const layerTaskFoldersWithGit = (
     Layer.provide(sqlite),
     Layer.provide(NodeCrypto.layer),
   );
-  const portableLayoutInput = (input: Parameters<VcsProcess.VcsProcess["Service"]["run"]>[0]) => {
-    if (
-      HostProcess.Platform.defaultValue() !== "win32" ||
-      input.operation !== "TaskFolders.worktreeLayout"
-    )
-      return input;
-    const bash = NodePath.join(
-      process.env.ProgramFiles ?? "C:\\Program Files",
-      "Git",
-      "bin",
-      "bash.exe",
-    );
-    if (!NodeFS.existsSync(bash)) return input;
-    const encoded = Buffer.from(input.args[0] ?? "", "utf8").toString("base64");
-    return {
-      ...input,
-      command: bash,
-      args: ["-lc", `echo ${encoded} | base64 -d | bash`],
-      shell: false as const,
-    };
-  };
   return TaskFolders.layer.pipe(
     Layer.provideMerge(
       Layer.effect(
@@ -229,7 +203,7 @@ export const layerTaskFoldersWithGit = (
                   input.operation === "TaskFolders.worktreeLayout"
                     ? (state.onLayoutCommand ?? Effect.void)
                     : Effect.void,
-                ).pipe(Effect.andThen(processes.run(portableLayoutInput(input)))),
+                ).pipe(Effect.andThen(processes.run(input))),
             }),
           ),
         ).pipe(Layer.provide(VcsProcess.layer.pipe(Layer.provide(NodeServices.layer)))),
