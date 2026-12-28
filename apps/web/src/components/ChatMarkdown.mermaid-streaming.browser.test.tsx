@@ -1,3 +1,4 @@
+import "../../test/withoutLocalDiscovery";
 import { Suspense } from "react";
 import { act, fakeTimers, render, stubGlobal } from "../../test/render";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -37,7 +38,7 @@ describe("streaming Mermaid with native browser geometry", () => {
     async ({ mode, lineMode, conversationStructure, delivery, streaming }) => {
       const container = document.createElement("main");
       container.style.cssText = "display:flex;flex-direction:column;width:736px;height:640px";
-      // Load the real renderers before taking control of the playback clock.
+      // 先等待 Suspense 提交两种真实渲染器，再核对 SVG。冷加载不占用播放时钟。
       await using screen = await render(
         <Suspense fallback={null}>
           <MermaidDiagram source={flowchart} onExpand={() => {}} />
@@ -45,6 +46,9 @@ describe("streaming Mermaid with native browser geometry", () => {
         </Suspense>,
         { container },
       );
+      await expect
+        .element(screen.getByRole("button", { name: "Expand diagram" }).nth(1))
+        .toBeVisible();
       await vi.waitFor(() => {
         expect(container.querySelectorAll("[data-markdown-mermaid] svg")).toHaveLength(2);
       });
