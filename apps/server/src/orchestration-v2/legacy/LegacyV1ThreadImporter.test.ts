@@ -490,6 +490,25 @@ it.layer(layerTest)("LegacyV1ThreadImporter", (it) => {
       );
 
       const renamedAt = DateTime.makeUnsafe("2026-01-05T00:00:00.000Z");
+      // 归档由生命周期事件提交；之后到达的旧元数据不能撤销它。
+      const revision = (shellProjection.thread.lifecycleRevision ?? 0) + 1;
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make("event:legacy-import:archive-after-shell"),
+            type: "thread.archived",
+            threadId,
+            providerInstanceId: shellProjection.thread.providerInstanceId,
+            occurredAt: renamedAt,
+            payload: {
+              ...shellProjection.thread,
+              archivedAt: renamedAt,
+              updatedAt: renamedAt,
+              lifecycleRevision: revision,
+            },
+          },
+        ],
+      });
       yield* eventSink.write({
         events: [
           {
@@ -503,7 +522,6 @@ it.layer(layerTest)("LegacyV1ThreadImporter", (it) => {
               title: "Renamed after shell import",
               runtimeMode: "approval-required",
               interactionMode: "plan",
-              archivedAt: renamedAt,
               settledOverride: "settled",
               settledAt: renamedAt,
               updatedAt: renamedAt,
@@ -524,6 +542,7 @@ it.layer(layerTest)("LegacyV1ThreadImporter", (it) => {
       assert.equal(projection.thread.runtimeMode, "approval-required");
       assert.equal(projection.thread.interactionMode, "plan");
       assert.deepEqual(projection.thread.archivedAt, renamedAt);
+      assert.equal(projection.thread.lifecycleRevision, revision);
       assert.equal(projection.thread.settledOverride, "settled");
       assert.deepEqual(projection.thread.settledAt, renamedAt);
       assert.deepStrictEqual(
@@ -594,6 +613,8 @@ it.layer(layerTest)("LegacyV1ThreadImporter", (it) => {
         importedMessageCount: 0,
       });
       const repaired = yield* projections.getThreadProjection(threadId);
+      assert.deepEqual(repaired.thread.archivedAt, renamedAt);
+      assert.equal(repaired.thread.lifecycleRevision, revision);
       assert.isNull(repaired.thread.pinnedAt);
       assert.isNull(repaired.thread.pinOrderKey);
       assert.deepEqual(

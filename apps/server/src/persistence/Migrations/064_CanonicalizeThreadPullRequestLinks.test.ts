@@ -191,6 +191,8 @@ layer("064_CanonicalizeThreadPullRequestLinks", (it) => {
       `;
       assert.equal(v1?.payload_json, v1Payload);
 
+      // 先在 64 验证迁移本身，再用当前投影器要求的完整上游及 fork 表重放。
+      yield* runMigrations();
       assert.isTrue((yield* rebuild).valid);
       for (const [host, repository, id] of [
         ["github.com", "acme/web", "github"],
