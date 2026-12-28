@@ -139,12 +139,14 @@ export function SkillChipPopover(props: {
   description: string | null | undefined;
   copyMarkdown?: string | undefined;
   onViewInstructions: (() => void) | undefined;
-  /** Localized copy; the composer passes its accessible copy, other callers keep English. */
-  copy?: {
-    readonly accessibleLabel: string;
-    readonly noDescription: string;
-    readonly viewInstructions: string;
-  };
+  /** 中英文编辑器沿用原有措辞，其余语言和调用方使用 GT 目录。 */
+  copy?:
+    | {
+        readonly accessibleLabel: string;
+        readonly noDescription: string;
+        readonly viewInstructions: string;
+      }
+    | undefined;
 }) {
   const gt = useGT();
   return (

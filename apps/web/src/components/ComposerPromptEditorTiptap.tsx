@@ -1,4 +1,7 @@
+import { msg, useLocale } from "gt-react";
+import { isLegacyCopyLocale, resolveAppLanguage } from "../i18n/locale";
 import { translate } from "../i18n/messages";
+import { useLocalizedCopy } from "../i18n/localizedCopy";
 import { OverlayScrollbar } from "./ui/overlay-scrollbar";
 import "../composer-markdown-math";
 import { useNativeFileDrag } from "../useNativeFileDrag";
@@ -217,14 +220,6 @@ export interface ComposerPromptEditorHandle {
   isCaretOnVisualEdge: (edge: "start" | "end") => boolean;
 }
 
-export interface ComposerAccessibleCopy {
-  readonly mentionPreview: (path: string) => string;
-  readonly skillLabel: (skillLabel: string) => string;
-  readonly accessibleLabelSuffix: string;
-  readonly skillNoDescription: string;
-  readonly skillViewInstructions: string;
-}
-
 export interface ComposerPromptEditorProps {
   draftKey?: string;
   /** The value is a question answer that temporarily replaces the draft. */
@@ -241,7 +236,6 @@ export interface ComposerPromptEditorProps {
     | ((fragment: ComposerContextClipboardFragment) => ReadonlyMap<string, string>)
     | undefined;
   skills: ReadonlyArray<ServerProviderSkill>;
-  accessibleCopy?: ComposerAccessibleCopy;
   disabled: boolean;
   workspaceUnavailable?: boolean;
   placeholder: string;
@@ -365,16 +359,6 @@ function resolveAssistantCitationOccurrence(
 
 const RichComposerSkillsContext = createContext<ReadonlyArray<ServerProviderSkill>>([]);
 
-const DEFAULT_COMPOSER_ACCESSIBLE_COPY: ComposerAccessibleCopy = {
-  accessibleLabelSuffix: translate("en", "composer.accessible.showDetailsSuffix"),
-  mentionPreview: (path) => translate("en", "composer.accessible.mentionPreview", { path }),
-  skillLabel: (skillLabel) =>
-    translate("en", "composer.accessible.skillLabel", { skill: skillLabel }),
-  skillNoDescription: translate("en", "composer.accessible.skillNoDescription"),
-  skillViewInstructions: translate("en", "composer.accessible.skillViewInstructions"),
-};
-const RichComposerAccessibleCopyContext = createContext(DEFAULT_COMPOSER_ACCESSIBLE_COPY);
-
 const SURROUND_CLOSE: Record<string, string> = {
   "(": ")",
   "[": "]",
@@ -444,7 +428,7 @@ const ComposerMentionExtension = Node.create({
 });
 
 function ComposerMentionNodeView({ node }: NodeViewProps) {
-  const accessibleCopy = use(RichComposerAccessibleCopyContext);
+  const copy = useLocalizedCopy();
   const actions = use(ComposerContextActionsContext);
   const path = (node.attrs.path as string) ?? "";
   const nativeDrag = useNativeFileDrag(actions.environmentId, () =>
@@ -457,7 +441,7 @@ function ComposerMentionNodeView({ node }: NodeViewProps) {
       dir="ltr"
       render={<button type="button" />}
       onClick={() => actions.openMention(path)}
-      aria-label={accessibleCopy.mentionPreview(path)}
+      aria-label={copy("composer.accessible.mentionPreview", msg`Preview ${{ path }}`, { path })}
       contentEditable={false}
       spellCheck={false}
       data-composer-mention-chip="true"
@@ -570,7 +554,8 @@ function composerSkillMeta(
 }
 
 function ComposerSkillNodeView({ node }: NodeViewProps) {
-  const accessibleCopy = use(RichComposerAccessibleCopyContext);
+  const locale = useLocale();
+  const language = isLegacyCopyLocale(locale) ? resolveAppLanguage(locale, null) : null;
   const actions = use(ComposerContextActionsContext);
   const skills = use(RichComposerSkillsContext);
   const skillName = (node.attrs.skillName as string) ?? "";
@@ -592,11 +577,17 @@ function ComposerSkillNodeView({ node }: NodeViewProps) {
             ? () => actions.openMention(skill.path)
             : undefined
         }
-        copy={{
-          accessibleLabel: accessibleCopy.skillLabel(skillLabel),
-          noDescription: accessibleCopy.skillNoDescription,
-          viewInstructions: accessibleCopy.skillViewInstructions,
-        }}
+        copy={
+          language === null
+            ? undefined
+            : {
+                accessibleLabel: translate(language, "composer.accessible.skillLabel", {
+                  skill: skillLabel,
+                }),
+                noDescription: translate(language, "composer.accessible.skillNoDescription"),
+                viewInstructions: translate(language, "composer.accessible.skillViewInstructions"),
+              }
+        }
       />
     </NodeViewWrapper>
   );

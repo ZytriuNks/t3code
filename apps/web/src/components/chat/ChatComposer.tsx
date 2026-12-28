@@ -141,7 +141,6 @@ import {
   replaceTextRange,
 } from "../../composer-logic";
 import { useI18n } from "../../i18n/I18nProvider";
-import { useLocalizedCopy } from "../../i18n/localizedCopy";
 import { DEFAULT_COMPOSER_PLACEHOLDER } from "../../composerPlaceholder";
 import {
   deriveComposerSendState,
@@ -772,7 +771,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const { t, language } = useI18n();
   const gt = useGT();
   const m = useMessages();
-  const copy = useLocalizedCopy();
   const {
     composerDraftTarget,
     environmentId,
@@ -5464,16 +5462,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 ) : null}
                 <ComposerContextActionsContext value={composerContextActions}>
                   <ComposerPromptEditor
-                    accessibleCopy={{
-                      accessibleLabelSuffix: t("composer.accessible.showDetailsSuffix"),
-                      mentionPreview: (path) =>
-                        copy("composer.accessible.mentionPreview", msg`Preview ${{ path }}`, {
-                          path,
-                        }),
-                      skillLabel: (skill) => t("composer.accessible.skillLabel", { skill }),
-                      skillNoDescription: t("composer.accessible.skillNoDescription"),
-                      skillViewInstructions: t("composer.accessible.skillViewInstructions"),
-                    }}
                     draftKey={composerDraftTargetKey}
                     answeringQuestion={activePendingProgress !== null}
                     // Switching threads lands focus here, so the label names the thread.
