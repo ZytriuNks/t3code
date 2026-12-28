@@ -2707,6 +2707,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
         {activityAnnouncer}
         <div
           className="relative flex h-full min-h-0 items-center justify-center ps-(--chat-lane-inset-start) pe-(--chat-lane-inset-end)"
+          data-timeline-empty="true"
           data-timeline-loading={hideEmptyPlaceholder ? "true" : undefined}
           style={{ paddingBottom: hideEmptyPlaceholder ? undefined : emptyPlaceholderInset }}
         >

@@ -13,7 +13,14 @@ import { ArrowLeft, Bot, ChevronRight } from "lucide-react";
 import { useState } from "react";
 
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { useVisibleThreadShells } from "~/state/entities";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
+import { partitionProjectionSubagents } from "@t3tools/client-runtime/state/thread-subagents";
+import { isOrchestrationV2WorkActive } from "@t3tools/contracts/orchestrationV2";
+import {
+  useHiddenThreadKeys,
+  useSubagentChildShellsComplete,
+  useVisibleThreadShells,
+} from "~/state/entities";
 import { useEnvironmentProviders } from "~/state/environments";
 import { cn } from "~/lib/utils";
 import { Button } from "~/components/ui/button";
@@ -72,21 +79,32 @@ function SubagentRow({
   environmentId,
   subagent,
   childThread,
+  childShellsComplete,
   providers,
   onOpenThread,
 }: {
   environmentId: EnvironmentId;
   subagent: OrchestrationV2Subagent;
   childThread: EnvironmentThreadShell | undefined;
+  childShellsComplete: boolean;
   providers: ReadonlyArray<ServerProvider>;
   onOpenThread: (threadRef: ScopedThreadRef) => void;
 }) {
   const messages = useMessages();
   const title = subagentTitle(subagent, childThread);
   const statusLabel = messages(STATUS_LABELS[subagent.status]);
-  const target =
+  const hidden = useHiddenThreadKeys();
+  const child =
     subagent.childThreadId !== null && subagent.remoteChild === undefined
       ? scopeThreadRef(environmentId, subagent.childThreadId)
+      : null;
+  // 活跃或尚未读完的子线程可能只是未列入 shell，不能据此判定已删除。
+  const target =
+    child &&
+    !hidden.has(threadKey(child)) &&
+    childThread?.deletedAt == null &&
+    (childThread || !childShellsComplete || isOrchestrationV2WorkActive(subagent.status))
+      ? child
       : null;
   const modelInfo = resolveSubagentModelInfo({
     modelSelection: childThread?.modelSelection,
@@ -187,7 +205,11 @@ export function ThreadAgentsPanel({
   });
   const environmentShells = shells.filter((candidate) => candidate.environmentId === environmentId);
   const childThreads = new Map(environmentShells.map((candidate) => [candidate.id, candidate]));
-  const subagents = projection?.subagents ?? [];
+  const currentThreadRef = scopeThreadRef(environmentId, threadId);
+  const childShellsComplete = useSubagentChildShellsComplete(currentThreadRef);
+  const subagents = partitionProjectionSubagents(projection).eligible.filter(
+    (agent) => agent.threadId === threadId,
+  );
   const subagentTaskIds = (() => {
     const ids = new Set<string>();
     for (const subagent of subagents) {
@@ -205,8 +227,6 @@ export function ThreadAgentsPanel({
   })();
   const backgroundTasks = (() =>
     (shell?.pendingBackgroundTasks ?? []).filter((task) => !subagentTaskIds.has(task.taskId)))();
-  const currentThreadRef = scopeThreadRef(environmentId, threadId);
-
   const [owner, setOwner] = useState({ environmentId, threadId });
   if (owner.environmentId !== environmentId || owner.threadId !== threadId) {
     setOwner({ environmentId, threadId });
@@ -297,6 +317,7 @@ export function ThreadAgentsPanel({
                         key={subagent.id}
                         environmentId={environmentId}
                         subagent={subagent}
+                        childShellsComplete={childShellsComplete}
                         providers={providers}
                         childThread={
                           subagent.childThreadId === null
