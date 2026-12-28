@@ -5,6 +5,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import { assert, expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { gitForWindowsBash, resolveCommandPath } from "@t3tools/shared/shell";
+import { linkTestDirectory, symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
@@ -61,12 +63,51 @@ class FakeLauncherProcess {
   }
 }
 
-const makeClient = (host: FakeLauncherProcess, currentVersion: string) =>
+const windows = HostProcess.Platform.defaultValue() === "win32";
+
+// 无符号链接权限时，硬链接保留旧启动器的真实内容和文件身份；只在该身份仍匹配时提供链接目标。
+const withLauncherLinks = Effect.updateService(FileSystem.FileSystem, (fs) => {
+  if (!windows || symlinksSupported) return fs;
+  const links = new Map<string, string>();
+  return FileSystem.FileSystem.of({
+    ...fs,
+    symlink: (file, link) =>
+      fs.link(file, link).pipe(Effect.tap(() => Effect.sync(() => links.set(link, file)))),
+    readLink: (link) =>
+      Effect.gen(function* () {
+        const target = links.get(link);
+        if (target !== undefined) {
+          const current = yield* fs.stat(link);
+          const original = yield* fs.stat(target);
+          if (
+            current.ino._tag === "Some" &&
+            original.ino._tag === "Some" &&
+            current.ino.value === original.ino.value
+          )
+            return target;
+        }
+        return yield* fs.readLink(link);
+      }),
+  });
+});
+
+// POSIX PATH 以冒号分隔，不能把盘符传给它。
+const pathLauncher = (path: Path.Path, root: string) => {
+  const file = path.join(root, "bin", "t3");
+  if (!windows) return file;
+  const rooted = file.slice(2);
+  assert.equal(path.resolve(rooted), file);
+  return rooted;
+};
+
+const managedClient = (host: FakeLauncherProcess, currentVersion: string) =>
   ServiceLauncherClient.make({ currentVersion }).pipe(
     Effect.provideService(ServiceLauncherClient.ServiceLauncherHostProcess, host),
     Effect.provideService(HostProcess.Environment, host.env),
-    Effect.provide(ProcessRunner.layer.pipe(Layer.provideMerge(NodeServices.layer))),
+    Effect.provide(ProcessRunner.layer),
   );
+const makeClient = (host: FakeLauncherProcess, currentVersion: string) =>
+  managedClient(host, currentVersion).pipe(Effect.provide(NodeServices.layer));
 
 // regression: #34502 a remote update never replaces the launcher, so an installed one stays protocol 3
 it.effect.each([
@@ -92,7 +133,7 @@ it.effect.each([
       yield* fs.symlink(exe("1.0.0"), installed);
       yield* fs.makeDirectory(path.dirname(recordedLauncher), { recursive: true });
       const alias = path.join(root, "t3-home");
-      yield* fs.symlink(baseDir, alias);
+      yield* linkTestDirectory(baseDir, alias);
       const launcherTarget =
         launcherHome === "service spelling"
           ? exe("1.0.0")
@@ -136,8 +177,27 @@ it.effect.each([
         Deferred.doneUnsafe(sentPrepared, Effect.void);
         return send(message, callback);
       };
-      const client = yield* makeClient(host, "1.1.0").pipe(
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const git = windows ? yield* resolveCommandPath("git.exe") : undefined;
+      const bash = git ? gitForWindowsBash(git) : undefined;
+      if (windows && !bash) throw new Error("Git for Windows Bash is required");
+      const client = yield* managedClient(host, "1.1.0").pipe(
         Effect.provideService(HostProcess.Platform, "linux"),
+        Effect.provideService(
+          ChildProcessSpawner.ChildProcessSpawner,
+          bash
+            ? ChildProcessSpawner.make((command) => {
+                if (!ChildProcess.isStandardCommand(command) || command.command !== "/bin/sh")
+                  return spawner.spawn(command);
+                return spawner.spawn(
+                  ChildProcess.make(bash, command.args, {
+                    ...command.options,
+                    env: { ...command.options.env, PATH: bin },
+                  }),
+                );
+              })
+            : spawner,
+        ),
       );
       const prepared = yield* Effect.forkChild(client.prepareTrial({ baseDir }), {
         startImmediately: true,
@@ -159,8 +219,11 @@ it.effect.each([
       host.emit({ type: "committed", updateId: committed.id });
       expect(yield* Fiber.join(prepared)).toEqual(committed);
       assert.equal(yield* fs.readFileString(installed), posixLauncherScript(exe("1.1.0")));
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      const version = yield* spawner.string(ChildProcess.make(recordedLauncher, ["--version"]));
+      const version = yield* spawner.string(
+        bash
+          ? ChildProcess.make(bash, [recordedLauncher, "--version"])
+          : ChildProcess.make(recordedLauncher, ["--version"]),
+      );
       expect(version.trim()).toBe("1.1.0");
 
       // A later start replays the stored outcome; user pins made since then stay put.
@@ -175,7 +238,7 @@ it.effect.each([
       const restartedClient = yield* makeClient(restarted, "1.1.0");
       expect(yield* restartedClient.prepareTrial({ baseDir })).toEqual(committed);
       assert.equal(yield* fs.readLink(installed), exe("1.0.0"));
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, withLauncherLinks, Effect.provide(NodeServices.layer)),
 );
 
 it.effect("returns the launcher-generated ID only after update acceptance", () =>
@@ -295,7 +358,7 @@ it.layer(NodeServices.layer)("self-update launchers", (it) => {
         const baseDir = path.join(root, ".t3");
         const exe = (version: string) => path.join(baseDir, "runtime/versions", version, "t3");
         const installed = path.join(root, "custom/bin/t3");
-        const onPath = path.join(root, "bin/t3");
+        const onPath = pathLauncher(path, root);
         for (const file of [exe("1.0.0"), exe("1.5.0"), exe("2.0.0")]) {
           yield* fs.makeDirectory(path.dirname(file), { recursive: true });
           yield* fs.writeFileString(file, "");
@@ -316,7 +379,8 @@ it.layer(NodeServices.layer)("self-update launchers", (it) => {
         // The script is rewritten and the legacy symlink becomes one.
         assert.equal(yield* fs.readFileString(installed), posixLauncherScript(exe("2.0.0")));
         assert.equal(yield* fs.readFileString(onPath), posixLauncherScript(exe("2.0.0")));
-      }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
+        assert.equal(yield* fs.readFileString(exe("1.0.0")), "");
+      }).pipe(withLauncherLinks, Effect.provideService(HostProcess.Platform, "linux")),
   );
 
   it.effect("moves a recorded Windows shim when the service home is a junction", () =>
@@ -384,7 +448,7 @@ it.layer(NodeServices.layer)("self-update launchers", (it) => {
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-update-" });
       const baseDir = path.join(root, ".t3");
       const installed = path.join(root, ".local/bin/t3");
-      const onPath = path.join(root, "bin/t3");
+      const onPath = pathLauncher(path, root);
       const foreign = path.join(root, "other-home/runtime/versions/1.0.0/t3");
       const target = path.join(baseDir, "runtime/versions/2.0.0/t3");
       for (const file of [installed, foreign, target]) {
@@ -403,7 +467,7 @@ it.layer(NodeServices.layer)("self-update launchers", (it) => {
 
       assert.equal(yield* fs.readFileString(installed), "user-owned file");
       assert.equal(yield* fs.readLink(onPath), foreign);
-    }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
+    }).pipe(withLauncherLinks, Effect.provideService(HostProcess.Platform, "linux")),
   );
 });
 
