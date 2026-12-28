@@ -1,6 +1,8 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Isolated installation/config fixtures; no user's desktop state.
 import * as NodeFSP from "node:fs/promises";
+import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodePath from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 const execute = vi.hoisted(() => vi.fn());
@@ -67,8 +69,22 @@ afterEach(async () => {
   await NodeFSP.rm(directory, { recursive: true, force: true });
 });
 it("installs offline at a stable executable path and probes only capabilities", async () => {
+  // Windows 不保留 POSIX 执行位；同时核对创建时的实际权限请求和安装后的宿主权限。
+  const files = NodeModule.createRequire(import.meta.url)("node:fs/promises") as typeof NodeFSP;
+  using restore = new DisposableStack();
+  restore.defer(() => NodeModule.syncBuiltinESMExports());
+  const write = restore.use(vi.spyOn(files, "writeFile"));
+  NodeModule.syncBuiltinESMExports();
   await setup.perform("install-hyprland-helper");
-  expect((await NodeFSP.stat(hyprlandCaptureExecutable(paths))).mode & 0o777).toBe(0o755);
+  const executable = hyprlandCaptureExecutable(paths);
+  expect(write).toHaveBeenCalledExactlyOnceWith(
+    expect.stringContaining(NodePath.basename(executable)),
+    Buffer.from("bundled executable"),
+    { mode: 0o755, flag: "wx" },
+  );
+  expect((await NodeFSP.stat(executable)).mode & 0o777).toBe(
+    HostProcess.Platform.defaultValue() === "win32" ? 0o666 : 0o755,
+  );
   expect(await setup.state()).toMatchObject({ status: "ready", feedbackAvailable: true });
   expect(execute.mock.calls.map(([file, args]) => [file, args])).toEqual([
     [hyprlandCaptureExecutable(paths), ["check"]],
