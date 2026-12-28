@@ -1,31 +1,32 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { RegistryContext } from "@effect/atom-react";
+import { describe, expect, it } from "vite-plus/test";
+import { settingsEnvironment } from "../../../test/settingsEnvironment";
 import { render } from "../../../test/render";
 import { startAppLanguage, switchAppLanguage } from "../../../test/appLocale";
 
-vi.mock("./SettingsScopeContext", async (original) => ({
-  ...(await original<typeof import("./SettingsScopeContext")>()),
-  useSettingsScope: () => ({
-    scope: { kind: "unavailable", message: "Hidden by the current selection", environmentIds: [] },
-    environments: [],
-    connectedEnvironments: [],
-    environment: null,
-    targets: [],
-    target: null,
-  }),
-}));
+import { SettingsScopeProvider } from "./SettingsScopeContext";
 
 import { I18nProvider } from "../../i18n/I18nProvider";
 import { ScheduledTasksSettings } from "./ScheduledTasksSettings";
 
+function renderUnavailable({ registry }: ReturnType<typeof settingsEnvironment>) {
+  return render(
+    <RegistryContext value={registry}>
+      <I18nProvider>
+        <SettingsScopeProvider search={{ machine: "removed-machine" }} onChange={() => {}}>
+          <ScheduledTasksSettings />
+        </SettingsScopeProvider>
+      </I18nProvider>
+    </RegistryContext>,
+    { locale: false },
+  );
+}
+
 describe("Scheduled tasks panel localization", () => {
   it("renders the create action and unavailable selection in Simplified Chinese", async () => {
     await startAppLanguage("zh-CN");
-    await using screen = await render(
-      <I18nProvider>
-        <ScheduledTasksSettings />
-      </I18nProvider>,
-      { locale: false },
-    );
+    using fixture = settingsEnvironment();
+    await using screen = await renderUnavailable(fixture);
     await expect
       .element(screen.getByRole("heading", { name: "定时任务", exact: true }))
       .toBeVisible();
@@ -39,12 +40,8 @@ describe("Scheduled tasks panel localization", () => {
 
   it("follows a language change without remounting", async () => {
     await startAppLanguage("zh-CN");
-    await using screen = await render(
-      <I18nProvider>
-        <ScheduledTasksSettings />
-      </I18nProvider>,
-      { locale: false },
-    );
+    using fixture = settingsEnvironment();
+    await using screen = await renderUnavailable(fixture);
     await expect
       .element(screen.getByRole("heading", { name: "定时任务", exact: true }))
       .toBeVisible();

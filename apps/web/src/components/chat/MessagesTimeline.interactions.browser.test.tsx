@@ -1,16 +1,9 @@
 import { ApprovalRequestId, MessageId, RunId } from "@t3tools/contracts/baseSchemas";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
-import { type ReactNode } from "react";
 import { MessagesTimeline } from "./MessagesTimeline";
 import { MESSAGE_CREATED_AT, buildProps, renderContent } from "./MessagesTimeline.test-helpers";
 import "~/index.css";
-vi.mock("../DiffWorkerPoolProvider", () => ({
-  DiffWorkerPoolProvider: ({ children }: { children?: ReactNode }) => children,
-}));
-vi.mock("@pierre/diffs/react", () => ({
-  FileDiff: ({ fileDiff }: { fileDiff: { name: string } }) => <pre>{fileDiff.name}</pre>,
-}));
 it("shows dynamic tool input without cached output when the row is expanded", async () => {
   await using screen = await renderContent(
     <MessagesTimeline

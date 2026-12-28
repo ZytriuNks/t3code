@@ -1,19 +1,12 @@
 import { CheckpointRef, MessageId, RunId } from "@t3tools/contracts/baseSchemas";
 import { type ServerProvider } from "@t3tools/contracts/server";
-import { type ReactNode } from "react";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import { MessagesTimeline } from "./MessagesTimeline";
 import { serverEnvironment } from "../../state/server";
 import "~/index.css";
-vi.mock("../DiffWorkerPoolProvider", () => ({
-  DiffWorkerPoolProvider: ({ children }: { children?: ReactNode }) => children,
-}));
-vi.mock("@pierre/diffs/react", () => ({
-  FileDiff: ({ fileDiff }: { fileDiff: { name: string } }) => <pre>{fileDiff.name}</pre>,
-}));
 import {
   MESSAGE_CREATED_AT,
   buildProps,

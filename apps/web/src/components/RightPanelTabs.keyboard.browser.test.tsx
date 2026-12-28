@@ -11,13 +11,10 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { selectThreadRightPanelState, useRightPanelStore } from "../rightPanelStore";
 
-vi.mock("~/hooks/useTheme", () => ({ useTheme: () => ({ resolvedTheme: "light" }) }));
-vi.mock("~/browser/browserDefaults", () => ({ useBrowserDefaults: () => ({ profiles: [] }) }));
-
 const noop = () => undefined;
-async function setup() {
+async function setup(platform = "MacIntel") {
   await using stack = new AsyncDisposableStack();
-  stack.use(vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel"));
+  stack.use(vi.spyOn(navigator, "platform", "get").mockReturnValue(platform));
   const screen = stack.use(await render(null));
   const addFiles = vi.fn();
   async function renderPanel(overrides: Partial<ComponentProps<typeof RightPanelTabs>> = {}) {
@@ -97,9 +94,8 @@ describe("right panel new-tab shortcut", () => {
   it.each(["MacIntel", "Win32", "Linux x86_64"])(
     "opens the menu on %s and chooses a tab",
     async (platform) => {
-      await using fixture = await setup();
+      await using fixture = await setup(platform);
       const { addFiles, renderPanel, press } = fixture;
-      vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
       await renderPanel();
       const event = await press(
         "t",
@@ -107,7 +103,9 @@ describe("right panel new-tab shortcut", () => {
       );
       expect(event.defaultPrevented).toBe(true);
       expect(document.querySelector('[role="menu"]')?.textContent).toContain("Linked items");
-      expect(document.activeElement?.closest('[role="menu"]')).not.toBeNull();
+      await vi.waitFor(() =>
+        expect(document.activeElement?.closest('[role="menu"]')).not.toBeNull(),
+      );
       expect(
         (
           await press("t", {
@@ -168,9 +166,8 @@ describe("right panel new-tab shortcut", () => {
   it.each(["Win32", "Linux x86_64"])(
     "leaves Ctrl+T for the focused terminal on %s",
     async (platform) => {
-      await using fixture = await setup();
+      await using fixture = await setup(platform);
       const { container, renderPanel, press } = fixture;
-      vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
       await renderPanel({
         getShortcutContext: () => ({
           terminalFocus: true,

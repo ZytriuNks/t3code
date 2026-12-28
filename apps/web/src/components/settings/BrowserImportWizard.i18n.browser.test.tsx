@@ -1,16 +1,9 @@
 import type { BrowserImportSource } from "@t3tools/contracts/browserImport";
-import type { ReactNode } from "react";
 import { render } from "../../../test/render";
 import { startAppLanguage } from "../../../test/appLocale";
 import { page } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-vi.mock("../permissions/PermissionChecklist", () => ({
-  PermissionChecklist: () => null,
-  PermissionContinueButton: ({ children }: { readonly children?: ReactNode }) => (
-    <button type="button">{children}</button>
-  ),
-}));
 import { I18nProvider } from "../../i18n/I18nProvider";
 import { BrowserImportWizard } from "./BrowserImportWizard";
 

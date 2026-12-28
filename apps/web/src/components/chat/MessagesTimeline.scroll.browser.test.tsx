@@ -1,5 +1,4 @@
 import { MessageId, RunId } from "@t3tools/contracts/baseSchemas";
-import { type ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { act, fakeTimers } from "../../../test/render";
 import { MessagesTimeline } from "./MessagesTimeline";
@@ -12,10 +11,6 @@ import {
 } from "./MessagesTimeline.test-helpers";
 import { readTimelinePosition } from "./timelineScrollAnchoring";
 import "~/index.css";
-
-vi.mock("../DiffWorkerPoolProvider", () => ({
-  DiffWorkerPoolProvider: ({ children }: { children?: ReactNode }) => children,
-}));
 
 function history() {
   return Array.from({ length: 40 }, (_, index) => {

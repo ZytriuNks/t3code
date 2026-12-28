@@ -1,61 +1,52 @@
-import { type ClientSettingsPatch } from "@t3tools/contracts/settings";
+import { RegistryContext } from "@effect/atom-react";
+import { settingsEnvironment } from "../../../test/settingsEnvironment";
+import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
+import { readBrowserClientSettings } from "../../clientPersistenceStorage";
+import { SettingsScopeProvider } from "./SettingsScopeContext";
 import { render, stubGlobal } from "../../../test/render";
 import { startAppLanguage } from "../../../test/appLocale";
 import { page } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-const notificationSettings = vi.hoisted(() => ({
-  current: { notificationMode: "off" },
-  update: vi.fn<(patch: ClientSettingsPatch) => Promise<void>>(),
-}));
-
-vi.mock("./useScopedSettings", () => ({
-  useScopedSettings: <T,>(
-    selector?: (settings: { notificationMode: string }) => T,
-  ): T | { notificationMode: string } =>
-    selector ? selector(notificationSettings.current) : notificationSettings.current,
-  useUpdateScopedSettings: () => notificationSettings.update,
-}));
-vi.mock("./settingsSearch", () => ({
-  useSearchableSetting: () => (id: string) => ({ id, title: id }),
-}));
-vi.mock("./settingsLayout", () => ({
-  SettingsRow: ({
-    title,
-    description,
-    control,
-  }: {
-    readonly title?: React.ReactNode;
-    readonly description?: React.ReactNode;
-    readonly control?: React.ReactNode;
-  }) => (
-    <div data-slot="settings-row">
-      <h3>{title}</h3>
-      {description ? <p>{description}</p> : null}
-      {control}
-    </div>
-  ),
-}));
 import { I18nProvider } from "../../i18n/I18nProvider";
 import { NotificationSettings } from "./NotificationSettings";
 
 async function setup() {
   await startAppLanguage("zh-CN");
-  notificationSettings.current = { notificationMode: "off" };
-  notificationSettings.update.mockReset().mockResolvedValue(undefined);
-}
-function view() {
-  return (
-    <I18nProvider>
-      <NotificationSettings />
-    </I18nProvider>
-  );
+  using stack = new DisposableStack();
+  const { registry } = stack.use(settingsEnvironment());
+  const original = getClientSettings();
+  const key = "t3code:client-settings:v1";
+  const stored = localStorage.getItem(key);
+  const initial = { ...original, notificationMode: "off" as const };
+  stack.defer(() => {
+    __setClientSettingsForTests(original);
+    if (stored === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, stored);
+  });
+  __setClientSettingsForTests(initial);
+  const writes = stack.use(vi.spyOn(Storage.prototype, "setItem"));
+  const owned = stack.move();
+  return {
+    view: (
+      <RegistryContext value={registry}>
+        <I18nProvider>
+          <SettingsScopeProvider search={{}} onChange={() => {}}>
+            <NotificationSettings />
+          </SettingsScopeProvider>
+        </I18nProvider>
+      </RegistryContext>
+    ),
+    initial,
+    saves: () => writes.mock.calls.filter(([name]) => name === key),
+    [Symbol.dispose]: () => owned.dispose(),
+  };
 }
 
 describe("notification settings", () => {
   it("shows the notification modes and row copy in Simplified Chinese", async () => {
-    await setup();
-    await using screen = await render(view(), { locale: false });
+    using fixture = await setup();
+    await using screen = await render(fixture.view, { locale: false });
     const trigger = screen.getByRole("combobox");
     await expect.element(trigger).toHaveTextContent("关闭");
     await expect
@@ -71,9 +62,9 @@ describe("notification settings", () => {
     }
   });
   it("explains unsupported browser notifications without saving the selection", async () => {
-    await setup();
+    using fixture = await setup();
     using _insecure = stubGlobal("isSecureContext", false);
-    await using screen = await render(view(), { locale: false });
+    await using screen = await render(fixture.view, { locale: false });
     await screen.getByRole("combobox").click();
     await page.getByRole("option", { name: "仅通知", exact: true }).click();
     await expect
@@ -83,10 +74,11 @@ describe("notification settings", () => {
         ),
       )
       .toBeVisible();
-    expect(notificationSettings.update).not.toHaveBeenCalled();
+    expect(getClientSettings()).toEqual(fixture.initial);
+    expect(fixture.saves()).toHaveLength(0);
   });
   it("unlocks sound and saves the granted notification mode", async () => {
-    await setup();
+    using fixture = await setup();
     const resume = vi.fn().mockResolvedValue(undefined);
     using _secure = stubGlobal("isSecureContext", true);
     using _notification = stubGlobal("Notification", {
@@ -99,14 +91,17 @@ describe("notification settings", () => {
         readonly resume = resume;
       },
     );
-    await using screen = await render(view(), { locale: false });
+    await using screen = await render(fixture.view, { locale: false });
     await screen.getByRole("combobox").click();
     await page.getByRole("option", { name: "通知与声音", exact: true }).click();
     await vi.waitFor(() =>
-      expect(notificationSettings.update).toHaveBeenCalledExactlyOnceWith({
-        notificationMode: "notifications-and-sound",
-      }),
+      expect(readBrowserClientSettings()?.notificationMode).toBe("notifications-and-sound"),
     );
+    expect(fixture.saves()).toHaveLength(1);
+    expect(getClientSettings()).toEqual({
+      ...fixture.initial,
+      notificationMode: "notifications-and-sound",
+    });
     expect(resume).toHaveBeenCalledOnce();
   });
 });

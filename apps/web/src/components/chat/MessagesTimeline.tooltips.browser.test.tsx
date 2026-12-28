@@ -1,9 +1,12 @@
+import { RegistryProvider } from "@effect/atom-react";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { expect, it, vi } from "vite-plus/test";
 import { act, fakeTimers, render } from "../../../test/render";
 import { Tooltip, TooltipTrigger, TooltipPopup, TooltipScrollDismissArea } from "../ui/tooltip";
 import "~/index.css";
-vi.mock("~/state/query", { spy: true });
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import { pullRequestEnvironment } from "~/state/pullRequests";
 const ACTIVE_THREAD_ENVIRONMENT_ID = EnvironmentId.make("environment-local");
 it.each([
   "hover",
@@ -20,31 +23,21 @@ it.each([
   const isPullRequest = scenario.startsWith("pr ");
   const interaction = isPullRequest ? scenario.slice(3) : scenario;
   const onMouseEnter = vi.fn();
-  const query = await import("~/state/query");
-  using _querySpy = isPullRequest
-    ? vi.spyOn(query, "useEnvironmentQuery").mockReturnValue({
-        data: null,
-        dataUpdatedAt: 0,
-        error: "Pull request not found",
-        failure: null,
-        isPending: false,
-        isSuccess: false,
-        refresh: vi.fn(),
-      })
-    : { [Symbol.dispose]() {} };
+  const target = {
+    environmentId: ACTIVE_THREAD_ENVIRONMENT_ID,
+    input: { projectId: ProjectId.make("project-1"), repository: "pingdotgg/t3code", number: 1 },
+  };
+  const preview = Atom.initialValue(
+    pullRequestEnvironment.previewCard(target),
+    AsyncResult.fail(new Error("Pull request not found")),
+    { skipInitialRun: true },
+  );
   const { PullRequestLinkPreview } = await import("../pullRequest/PullRequestLinkPreview");
   const tooltip = isPullRequest ? (
     <PullRequestLinkPreview
       link={<button onMouseEnter={onMouseEnter}>message link</button>}
       originalUrl="https://example.com"
-      target={{
-        environmentId: ACTIVE_THREAD_ENVIRONMENT_ID,
-        input: {
-          projectId: ProjectId.make("project-1"),
-          repository: "pingdotgg/t3code",
-          number: 1,
-        },
-      }}
+      target={target}
     />
   ) : (
     <Tooltip>
@@ -55,12 +48,12 @@ it.each([
     </Tooltip>
   );
   await using screen = await render(
-    <>
+    <RegistryProvider initialValues={[preview]}>
       <TooltipScrollDismissArea>
         <div data-testid="scrollable">{interaction === "outside timeline" ? null : tooltip}</div>
       </TooltipScrollDismissArea>
       {interaction === "outside timeline" ? tooltip : null}
-    </>,
+    </RegistryProvider>,
   );
   using _timers = fakeTimers();
   const container = screen.container;

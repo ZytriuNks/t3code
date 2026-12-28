@@ -15,7 +15,6 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { environmentCatalog } from "../src/connection/catalog";
 import { authEnvironment } from "../src/state/auth";
 import { environmentProjects } from "../src/state/projects";
-import { serverEnvironment } from "../src/state/server";
 import { environmentSession } from "../src/state/session";
 import { ENVIRONMENT_ID as environmentId, makeServerConfig } from "./fakeEnvironment";
 
@@ -53,7 +52,11 @@ export function settingsEnvironment() {
         initial,
       ),
       Atom.initialValue(environmentProjects.projectsAtom, [], initial),
-      Atom.initialValue(serverEnvironment.configValueAtom(environmentId), serverConfig, initial),
+      Atom.initialValue(
+        environmentSession.initialConfigAtom(environmentId),
+        AsyncResult.success(Option.some(serverConfig)),
+        initial,
+      ),
       Atom.initialValue(
         environmentSession.sessionStateAtom(environmentId),
         AsyncResult.success<AuthSessionState>({
