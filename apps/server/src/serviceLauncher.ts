@@ -1396,8 +1396,10 @@ export const serviceLauncherLockPath = (baseDir: string) =>
   NodePath.join(baseDir, "runtime", SERVICE_LAUNCHER_LOCK_FILE);
 
 /** The launch agent's program lives here, not in a versioned directory, so its path never changes. */
-export const serviceLauncherDir = (baseDir: string) =>
-  NodePath.join(baseDir, "runtime", "launcher");
+export const serviceLauncherDir = (
+  baseDir: string,
+  path: Pick<typeof NodePath, "join"> = NodePath,
+) => path.join(baseDir, "runtime", "launcher");
 
 /**
  * Copies `entryPath` into `launcherDir` as the program for `version`. Each file is renamed over its

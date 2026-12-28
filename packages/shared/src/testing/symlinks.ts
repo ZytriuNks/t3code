@@ -6,6 +6,17 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as HostProcess from "../HostProcess.ts";
 
+export const linkTestDirectory = (target: string, link: string) =>
+  Effect.promise(() =>
+    NodeFS.promises.symlink(
+      HostProcess.Platform.defaultValue() === "win32"
+        ? NodePath.resolve(NodePath.dirname(link), target)
+        : target,
+      link,
+      HostProcess.Platform.defaultValue() === "win32" ? "junction" : "dir",
+    ),
+  );
+
 /** Skip symlink fixtures when unsupported; Windows requires Developer Mode or elevation. */
 export const symlinksSupported: boolean = (() => {
   let directory: string | undefined;

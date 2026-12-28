@@ -498,7 +498,7 @@ function launchdManager(input: {
     ],
     finalize: [],
     // TCC keys the launch agent's privacy grants to its program path, so it must not change.
-    launcherDir: serviceLauncherDir(input.baseDir),
+    launcherDir: serviceLauncherDir(input.baseDir, input.path),
   };
 }
 

@@ -1,8 +1,10 @@
 import { DESKTOP_UPDATE_RESTART_MARKER_FILE } from "@t3tools/contracts/desktopBootstrap";
 import * as NodeSqlite from "node:sqlite";
+import * as NodePath from "@effect/platform-node/NodePath";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { linkTestDirectory } from "@t3tools/shared/testing/symlinks";
 import * as Clock from "effect/Clock";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Duration from "effect/Duration";
@@ -68,6 +70,16 @@ it.each([
 const macInstallerPath =
   "/opt/homebrew/bin:/Users/theo/.npm-global/bin:/Users/theo/.nvm/versions/node/v22.16.0/bin:/usr/bin:/bin";
 
+const windowsHost = HostProcess.Platform.defaultValue() === "win32";
+// Unix 服务管理器看到 POSIX 绝对路径。Windows 上的根相对路径仍须指向同一临时目录。
+const unixDirectory = (path: Path.Path, directory: string) => {
+  if (!windowsHost) return directory;
+  const unix = directory.slice(2).replaceAll("\\", "/");
+  expect(path.resolve(unix)).toBe(path.resolve(directory));
+  return unix;
+};
+const unixPath = Path.Path.pipe(Effect.provide(NodePath.layerPosix));
+
 const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
   platform: NodeJS.Platform = "linux",
   installerPath = macInstallerPath,
@@ -76,8 +88,10 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
   installerPwd?: string,
 ) {
   const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-boot-service-test-" });
+  const hostPath = yield* Path.Path;
+  const path = platform === "win32" ? hostPath : yield* unixPath;
+  const temp = yield* fs.makeTempDirectoryScoped({ prefix: "t3-boot-service-test-" });
+  const home = platform === "win32" ? temp : unixDirectory(hostPath, temp);
   const managerUnitDir = path.join(
     managerXdgConfigHome !== undefined && path.isAbsolute(managerXdgConfigHome)
       ? managerXdgConfigHome
@@ -271,9 +285,11 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
   ) =>
     Effect.gen(function* () {
       const paths = pinnedRuntimePaths(path, serviceBaseDir, cliVersion, platform);
-      yield* fs.makeDirectory(path.dirname(paths.entryPath), { recursive: true });
-      yield* fs.writeFileString(paths.entryPath, "#!/bin/sh\n", { mode: 0o755 });
-      yield* fs.writeFileString(paths.sentinelPath, `${cliVersion}\n`);
+      if (!serviceBaseDir.includes('"')) {
+        yield* fs.makeDirectory(path.dirname(paths.entryPath), { recursive: true });
+        yield* fs.writeFileString(paths.entryPath, "#!/bin/sh\n", { mode: 0o755 });
+        yield* fs.writeFileString(paths.sentinelPath, `${cliVersion}\n`);
+      }
       return yield* BootService.make({
         baseDir: serviceBaseDir,
         logsDir: path.join(serviceBaseDir, "userdata", "logs"),
@@ -281,6 +297,16 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
         host: { execPath: hostExecPath },
       });
     }).pipe(
+      Effect.provideService(Path.Path, path),
+      Effect.updateService(FileSystem.FileSystem, (host) =>
+        windowsHost && platform !== "win32"
+          ? FileSystem.FileSystem.of({
+              ...host,
+              realPath: (file) =>
+                host.realPath(file).pipe(Effect.map((real) => unixDirectory(hostPath, real))),
+            })
+          : host,
+      ),
       Effect.provideService(ProcessRunner.ProcessRunner, runner),
       Effect.provide(
         Layer.mergeAll(
@@ -495,9 +521,12 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
     "manager-unavailable",
   ] as const)("installs, discovers, restarts, and uninstalls with $XDG_CONFIG_HOME %s", (setting) =>
     Effect.gen(function* () {
-      const path = yield* Path.Path;
+      const path = yield* unixPath;
       const fs = yield* FileSystem.FileSystem;
-      const configRoot = yield* fs.makeTempDirectoryScoped({ prefix: "t3-xdg-config-" });
+      const configRoot = unixDirectory(
+        yield* Path.Path,
+        yield* fs.makeTempDirectoryScoped({ prefix: "t3-xdg-config-" }),
+      );
       const xdgConfigHome = {
         unset: undefined,
         empty: "",
@@ -820,7 +849,10 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       control.active = true;
 
       const fs = yield* FileSystem.FileSystem;
-      const otherHome = yield* fs.makeTempDirectoryScoped({ prefix: "t3-doctor-other-" });
+      const otherHome = unixDirectory(
+        yield* Path.Path,
+        yield* fs.makeTempDirectoryScoped({ prefix: "t3-doctor-other-" }),
+      );
       const other = yield* makeService(undefined, "1.2.3", otherHome);
       commands.length = 0;
       expect(yield* other.withStopped(Effect.sync(() => control.active))).toBe(true);
@@ -833,8 +865,11 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       const { service, fs, baseDir, commands, makeService } = yield* makeHarness();
       const plan = yield* service.install();
       const unit = yield* fs.readFileString(plan.unitPath);
-      const path = yield* Path.Path;
-      const otherHome = yield* fs.makeTempDirectoryScoped({ prefix: "t3-other-home-" });
+      const path = yield* unixPath;
+      const otherHome = unixDirectory(
+        yield* Path.Path,
+        yield* fs.makeTempDirectoryScoped({ prefix: "t3-other-home-" }),
+      );
 
       const other = yield* makeService(undefined, "1.2.3", path.join(otherHome, ".t3"));
       commands.length = 0;
@@ -860,8 +895,11 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
   it.effect("hands the whole install to systemd without changing the running service", () =>
     Effect.gen(function* () {
       const { fs, commands, invocations, control, makeService } = yield* makeHarness();
-      const path = yield* Path.Path;
-      const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-handoff-" });
+      const path = yield* unixPath;
+      const home = unixDirectory(
+        yield* Path.Path,
+        yield* fs.makeTempDirectoryScoped({ prefix: "t3-handoff-" }),
+      );
       const baseDir = path.join(home, "T3 Data 100%", "${UNSET}", "$literal");
       const outside = yield* makeService(undefined, "1.2.3", baseDir);
       const plan = yield* outside.install();
@@ -1009,7 +1047,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
     Effect.gen(function* () {
       const { service, fs, baseDir, statePath, commands, timeouts, markersAtStop, control } =
         yield* makeHarness("darwin");
-      const path = yield* Path.Path;
+      const path = yield* unixPath;
       const launcherDir = path.join(baseDir, "runtime", "launcher");
       const plan = yield* service.install();
 
@@ -1067,7 +1105,11 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       const path = yield* Path.Path;
       const plan = yield* service.install();
       const program = BootService.bootServiceProgramOf(yield* fs.readFileString(plan.unitPath));
-      const running = yield* fs.open(program ?? "", { flag: "r" });
+      if (program === undefined) throw new Error("Missing launch agent program");
+      // NTFS 不允许重命名已打开的目标；硬链接保留同一个旧文件，仍能发现原地覆盖。
+      const previous = path.join(plan.baseDir, "running-launcher");
+      if (windowsHost) yield* fs.link(program, previous);
+      const running = yield* fs.open(windowsHost ? previous : program, { flag: "r" });
 
       const newer = yield* makeService(undefined, "1.2.4");
       const newerEntry = path.join(plan.baseDir, "runtime", "versions", "1.2.4", "t3");
@@ -1077,8 +1119,12 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       expect(BootService.bootServiceProgramOf(yield* fs.readFileString(plan.unitPath))).toBe(
         program,
       );
-      expect(yield* fs.readFileString(program ?? "")).toBe("#!/bin/sh\n# 1.2.4\n");
-      expect((yield* fs.stat(program ?? "")).mode & 0o111).toBe(0o111);
+      expect(yield* fs.readFileString(program)).toBe("#!/bin/sh\n# 1.2.4\n");
+      if (windowsHost) {
+        expect((yield* fs.stat(program)).ino).not.toEqual((yield* fs.stat(previous)).ino);
+      } else {
+        expect((yield* fs.stat(program)).mode & 0o111).toBe(0o111);
+      }
       // A running launcher keeps its own copy instead of being written into.
       const buffer = new Uint8Array(64);
       const read = yield* running.read(buffer);
@@ -1311,7 +1357,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
     Effect.gen(function* () {
       const { service, fs, baseDir, statePath, commands, invocations, control, makeService } =
         yield* makeHarness("darwin");
-      const path = yield* Path.Path;
+      const path = yield* unixPath;
       const plan = yield* service.install();
       const state = yield* fs.readFileString(statePath);
       const inside = yield* makeService(undefined, "1.2.4", undefined, true);
@@ -1367,7 +1413,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
   it.effect("puts the runtime an update installs on the launch agent PATH", () =>
     Effect.gen(function* () {
       const { makeService, fs, baseDir, runtime } = yield* makeHarness("darwin");
-      const path = yield* Path.Path;
+      const path = yield* unixPath;
       const previous = runtime.versionDir;
       const installed = pinnedRuntimePaths(path, baseDir, "1.2.4", "darwin").versionDir;
       // The 1.2.3 CLI, or the 1.2.3 service's own PATH, installs 1.2.4.
@@ -1389,9 +1435,9 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
   it.effect("puts the runtime an update installs on PATH through a symlinked T3 home", () =>
     Effect.gen(function* () {
       const { makeService, fs, home, baseDir, runtime } = yield* makeHarness("darwin");
-      const path = yield* Path.Path;
+      const path = yield* unixPath;
       const linkedBaseDir = path.join(home, "t3-link");
-      yield* fs.symlink(baseDir, linkedBaseDir);
+      yield* linkTestDirectory(baseDir, linkedBaseDir);
       const installed = pinnedRuntimePaths(path, linkedBaseDir, "1.2.4", "darwin").versionDir;
       // The update runs through the link while PATH still names 1.2.3 by its physical path.
       const updated = yield* makeService(
@@ -1412,7 +1458,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
   it.effect("puts the custom home's runtime on PATH when the npm launcher installs it", () =>
     Effect.gen(function* () {
       const { makeService, fs, home, runtime } = yield* makeHarness("darwin");
-      const path = yield* Path.Path;
+      const path = yield* unixPath;
       const serviceBaseDir = path.join(home, "service-home");
       const installed = pinnedRuntimePaths(path, serviceBaseDir, "1.2.4", "darwin").versionDir;
       // npx runs the default home's pinned runtime, whatever base directory it installs for.
@@ -1457,13 +1503,16 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
   it.effect("leaves the enclosing project off the launch agent PATH from a subdirectory", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-boot-service-project-" });
+      const path = yield* unixPath;
+      const root = unixDirectory(
+        yield* Path.Path,
+        yield* fs.makeTempDirectoryScoped({ prefix: "t3-boot-service-project-" }),
+      );
       const project = path.join(root, "project");
       const linked = path.join(root, "linked");
       yield* fs.makeDirectory(path.join(project, ".git"), { recursive: true });
       yield* fs.makeDirectory(path.join(project, "packages", "app"), { recursive: true });
-      yield* fs.symlink(project, linked);
+      yield* linkTestDirectory(project, linked);
       const { service } = yield* makeHarness(
         "darwin",
         [
