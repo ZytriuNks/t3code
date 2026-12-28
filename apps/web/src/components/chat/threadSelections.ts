@@ -109,6 +109,21 @@ export const selectConversationRows = (rows: Rows) =>
       (row.item.type === "user_message" || row.item.type === "user_input_request"),
   );
 
+export const selectLatestAssistantActivity = (rows: Rows) => {
+  const item = rows.findLast(({ item }) => item.type === "assistant_message")?.item;
+  if (item?.type !== "assistant_message") return null;
+  // 恢复后的终态消息可能仍保留 streaming 标记，不能继续显示工作提示。
+  return {
+    runId: item.runId,
+    streaming:
+      item.streaming &&
+      item.status !== "completed" &&
+      item.status !== "failed" &&
+      item.status !== "cancelled" &&
+      item.status !== "interrupted",
+  };
+};
+
 export const selectCompactionRows = (rows: Rows) =>
   rows.filter((row) => row.item.type === "compaction");
 

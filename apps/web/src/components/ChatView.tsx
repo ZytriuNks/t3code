@@ -127,6 +127,7 @@ import {
   selectCompactionRows,
   selectConversationRows,
   selectHasDeferredTurnWork,
+  selectLatestAssistantActivity,
   selectPendingBackgroundTasks,
   selectPendingHandoffSource,
   selectPendingRequests,
@@ -1929,31 +1930,17 @@ export default function ChatView(props: ChatViewProps) {
     serverRuntime?.status === "failed" && serverRuntime.lastErrorClass === "usage_limit"
       ? (serverLatestRun?.runId ?? null)
       : null;
-  const serverVisibleTurnItems = useQuietThreadVisibleTurnItems(routeThreadDetailRef);
-  const latestAssistantTurnItem = serverVisibleTurnItems.findLast(
-    ({ item }) => item.type === "assistant_message",
-  )?.item;
+  const latestAssistantMessage = useQuietThreadVisibleTurnItemsValue(
+    routeThreadDetailRef,
+    selectLatestAssistantActivity,
+  );
   const showWorkingActivity =
     runlessWorkStartedAt !== null ||
     shouldShowWorkingActivity({
       isWorking,
       activeRunId: activeRuntime?.activeRunId ?? null,
       latestRunId: activeLatestRun?.runId ?? null,
-      latestAssistantMessage:
-        latestAssistantTurnItem?.type === "assistant_message"
-          ? {
-              runId: latestAssistantTurnItem.runId,
-              // Recovery can cancel or fail a turn item while leaving its
-              // streaming bit set. A terminal item is no longer producing a
-              // final chunk, so it must not hold Thinking open forever.
-              streaming:
-                latestAssistantTurnItem.streaming &&
-                latestAssistantTurnItem.status !== "completed" &&
-                latestAssistantTurnItem.status !== "failed" &&
-                latestAssistantTurnItem.status !== "cancelled" &&
-                latestAssistantTurnItem.status !== "interrupted",
-            }
-          : null,
+      latestAssistantMessage,
     });
   // Of the rows, the snapshot reads only the latest completed compaction.
   const activeContextWindow = deriveLatestContextWindowSnapshot(
@@ -3318,10 +3305,14 @@ export default function ChatView(props: ChatViewProps) {
     );
     return item ? [item] : [];
   });
+  const limitRows = useQuietThreadVisibleTurnItems(
+    limitRecoveryRun === null ? null : routeThreadDetailRef,
+  );
   const chatGptUsageLimit =
+    limitRecoveryRun !== null &&
     serverProjection !== null &&
     isChatGptUsageLimitFailure(
-      serverVisibleTurnItems.map((entry) => entry.item),
+      limitRows.map((entry) => entry.item),
       serverProjection.runs.find((candidate) => candidate.id === serverLatestRun?.runId),
     );
   const limitRecoveryBanner = useUsageLimitRecoveryBannerItem(
