@@ -28,10 +28,9 @@ import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../config.ts";
-import * as DeviceService from "../device/DeviceService.ts";
+import * as ResourceCleanupFixtures from "../../testkit/ResourceCleanupFixtures.ts";
 import * as PreviewManager from "../preview/Manager.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
-import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ResourceCleanupService from "./ResourceCleanupService.ts";
 
@@ -567,19 +566,7 @@ it.effect.each(["exclusive", "fork", "transfer"] as const)(
       assert.equal(yield* fileSystem.exists(file), reference !== "exclusive");
     }).pipe(
       Effect.provide(
-        Layer.mergeAll(
-          layerTest,
-          ResourceCleanupService.layer.pipe(
-            Layer.provide(
-              Layer.mergeAll(
-                Layer.mock(TerminalManager.TerminalManager)({}),
-                Layer.mock(PreviewManager.PreviewManager)({}),
-                Layer.mock(DeviceService.DeviceService)({}),
-                Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
-              ),
-            ),
-          ),
-        ).pipe(
+        Layer.merge(layerTest, ResourceCleanupFixtures.layer).pipe(
           Layer.provideMerge(
             ServerConfig.layerTest(process.cwd(), { prefix: "task-6-attachments-" }),
           ),

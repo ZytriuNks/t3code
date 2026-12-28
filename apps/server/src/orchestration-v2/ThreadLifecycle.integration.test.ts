@@ -53,17 +53,14 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../config.ts";
-import * as DeviceService from "../device/DeviceService.ts";
-import * as GitWorkflow from "../git/GitWorkflowService.ts";
+import * as ResourceCleanupFixtures from "../../testkit/ResourceCleanupFixtures.ts";
+import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import * as McpSessionRegistryTestkit from "../mcp/McpSessionRegistry.testkit.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import * as ProjectService from "../project/ProjectService.ts";
-import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
+import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as ModelManifest from "../provider/ModelManifest.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
-import * as TerminalManager from "../terminal/Manager.ts";
-import * as PreviewManager from "../preview/Manager.ts";
-import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
@@ -84,7 +81,7 @@ import * as RuntimeLayer from "./runtimeLayer.ts";
 import * as ThreadDeletionRecords from "./ThreadDeletionRecords.ts";
 import * as ThreadLifecycleResources from "./ThreadLifecycleResources.ts";
 import * as ThreadOwnership from "./ThreadOwnership.ts";
-import { layerNoTaskFolders } from "../../testkit/ProviderTurnStartFixtures.ts";
+import * as ProviderTurnStartFixtures from "../../testkit/ProviderTurnStartFixtures.ts";
 
 const [R, A, B, F, AF] = ["R", "A", "B", "F", "AF"].map((id) => ThreadId.make(`task8:${id}`)) as [
   ThreadId,
@@ -605,36 +602,21 @@ const makeRuntime = <E, R>(
     Layer.provide(McpSessionRegistryTestkit.layer),
     Layer.provide(McpProviderSessions.layer),
     Layer.provideMerge(database),
-    Layer.provide(ServerSettings.layerTest()),
-    Layer.provide(
-      Layer.mergeAll(
-        NodeCrypto.layer,
-        FetchHttpClient.layer,
-        ModelManifest.layerTest,
-        layerNoTaskFolders,
-      ),
-    ),
-    Layer.provide(
-      Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({
-        runForThread: () => Effect.succeed({ status: "no-script" }),
-      }),
-    ),
     Layer.provide(provider.registry),
     Layer.provide(
-      Layer.mock(CheckpointStore.CheckpointStore)({ isGitRepository: () => Effect.succeed(false) }),
+      Layer.mergeAll(
+        ProviderTurnStartFixtures.layer,
+        CheckpointStore.layer,
+        Layer.effect(
+          SourceControlProviderRegistry.SourceControlProviderRegistry,
+          SourceControlProviderRegistry.makeWithProviders([]),
+        ),
+      ),
     ),
-    Layer.provide(
-      Layer.mock(GitWorkflow.GitWorkflowService)({
-        repositoryRoot: () => Effect.succeed(null),
-        pruneWorktrees: () => Effect.void,
-      }),
-    ),
-    Layer.provide(Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone })),
-    Layer.provide(
-      Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
-        resolveLink: () => Effect.die("unused link"),
-      }),
-    ),
+    Layer.provide(Layer.merge(VcsDriverRegistry.layer, TestSourceControlHost.layer())),
+    Layer.provide(VcsProcess.layer),
+    Layer.provide(ServerSettings.layerTest()),
+    Layer.provide(Layer.mergeAll(NodeCrypto.layer, FetchHttpClient.layer, ModelManifest.layerTest)),
   );
 
 const create = Effect.fn("task8.create")(function* (
@@ -1496,7 +1478,7 @@ it.effect(
             payload: {
               projectId,
               title: "Pi lifecycle fixture",
-              workspaceRoot: config.cwd,
+              workspaceRoot: config.baseDir,
               defaultModelSelection: null,
               scripts: [],
               createdAt: DateTime.formatIso(now),
@@ -1888,7 +1870,7 @@ it.effect(
             payload: {
               projectId,
               title: "Shared Pi deletion fixture",
-              workspaceRoot: config.cwd,
+              workspaceRoot: config.baseDir,
               defaultModelSelection: null,
               scripts: [],
               createdAt: DateTime.formatIso(now),
@@ -2132,45 +2114,30 @@ it.effect(
       const cleanupEntered = yield* Deferred.make<void>();
       const cleanupRelease = yield* Deferred.make<void>();
       const cleaned: Array<string> = [];
-      const cleanup = ResourceCleanup.layer.pipe(
-        Layer.provide(database),
-        Layer.provide(
-          Layer.mergeAll(
-            Layer.mock(ScheduledTaskService.ScheduledTaskService)({
-              deleteForThread: (id) =>
-                Effect.sync(() => {
-                  cleaned.push(`delete:${id}`);
-                  return 1;
-                }),
-              disableForThread: (id) =>
-                Effect.sync(() => {
-                  cleaned.push(`suspend:${id}`);
-                  return 1;
-                }),
-            }),
-            Layer.mock(TerminalManager.TerminalManager)({
-              close: ({ threadId }) =>
-                Deferred.succeed(cleanupEntered, undefined).pipe(
-                  Effect.andThen(Deferred.await(cleanupRelease)),
-                  Effect.andThen(
-                    Effect.sync(() => {
-                      cleaned.push(`terminal:${threadId}`);
-                    }),
-                  ),
-                ),
-            }),
-            Layer.mock(PreviewManager.PreviewManager)({
-              close: ({ threadId }) =>
-                Effect.sync(() => {
-                  cleaned.push(`preview:${threadId}`);
-                }),
-            }),
-            Layer.mock(DeviceService.DeviceService)({
-              sessionsForThread: () => Effect.succeed([]),
-            }),
-          ),
-        ),
-      );
+      const cleanup = Layer.effect(
+        ResourceCleanup.ResourceCleanupService,
+        Effect.map(ResourceCleanup.ResourceCleanupService, (service) => ({
+          ...service,
+          cleanupTerminals: (threadId) =>
+            Deferred.succeed(cleanupEntered, undefined).pipe(
+              Effect.andThen(Deferred.await(cleanupRelease)),
+              Effect.andThen(service.cleanupTerminals(threadId)),
+              Effect.tap(() => Effect.sync(() => cleaned.push(`terminal:${threadId}`))),
+            ),
+          cleanupPreviews: (id) =>
+            service
+              .cleanupPreviews(id)
+              .pipe(Effect.tap(() => Effect.sync(() => cleaned.push(`preview:${id}`)))),
+          cleanupScheduledTasks: (id) =>
+            service
+              .cleanupScheduledTasks(id)
+              .pipe(Effect.tap(() => Effect.sync(() => cleaned.push(`delete:${id}`)))),
+          suspendScheduledTasks: (id) =>
+            service
+              .suspendScheduledTasks(id)
+              .pipe(Effect.tap(() => Effect.sync(() => cleaned.push(`suspend:${id}`)))),
+        })),
+      ).pipe(Layer.provide(ResourceCleanupFixtures.layer), Layer.provide(database));
       const runtime = Layer.merge(
         makeRuntime(database, provider).pipe(Layer.provide(cleanup)),
         cleanup,
@@ -2201,7 +2168,7 @@ it.effect(
           payload: {
             projectId,
             title: "Task8",
-            workspaceRoot: config.cwd,
+            workspaceRoot: config.baseDir,
             defaultModelSelection: null,
             scripts: [],
             createdAt: DateTime.formatIso(now),
@@ -2453,6 +2420,36 @@ it.effect(
         }
         const oldRun = (yield* store.getThreadRecords(R, ["runs"])).runs.at(-1)!;
         const oldCursor = yield* events.latestSequence();
+        const sql = yield* SqlClient.SqlClient;
+        const scheduled = sql<{
+          thread_id: string;
+          enabled: number;
+          next_run_at: string | null;
+        }>`SELECT thread_id, enabled, next_run_at FROM scheduled_tasks ORDER BY thread_id`;
+        const next = "2099-01-01T00:00:00.000Z";
+        for (const id of [R, A, B, S]) {
+          yield* sql`INSERT INTO scheduled_tasks ${sql.insert({
+            task_id: `scheduled:${id}`,
+            title: "Scheduled",
+            prompt: "Test",
+            enabled: 1,
+            schedule_json: '{"type":"interval","everyMs":60000}',
+            project_id: projectId,
+            thread_id: id,
+            workspace_strategy_json: '{"type":"root"}',
+            model_selection_json: JSON.stringify(modelSelection),
+            runtime_mode: "full-access",
+            interaction_mode: "default",
+            created_by: "user",
+            creation_source: "web",
+            created_at: DateTime.formatIso(now),
+            updated_at: DateTime.formatIso(now),
+            next_run_at: next,
+            last_run_status: "never",
+            run_count: 0,
+          })}`;
+        }
+        const survivorTask = { thread_id: S, enabled: 1, next_run_at: next };
         const archiveId = CommandId.make("task8:archive");
         const archived = yield* orchestrator.dispatch({
           type: "thread.archive",
@@ -2500,6 +2497,10 @@ it.effect(
           assert.equal((yield* resources.assertCanCreate(id).pipe(Effect.flip)).reason, "cleanup");
         }
         assert.isEmpty(cleaned);
+        assert.sameDeepMembers(
+          [...(yield* scheduled)],
+          [R, A, B, S].map((thread_id) => ({ thread_id, enabled: 1, next_run_at: next })),
+        );
         const draining = yield* worker.drain().pipe(Effect.forkChild);
         yield* Deferred.await(cleanupEntered);
         assert.equal((yield* resources.assertCanCreate(R).pipe(Effect.flip)).reason, "cleanup");
@@ -2513,6 +2514,13 @@ it.effect(
         assert.sameMembers(
           cleaned.filter((entry) => entry.startsWith("suspend:")),
           [R, A, B].map((id) => `suspend:${id}`),
+        );
+        assert.sameDeepMembers(
+          [...(yield* scheduled)],
+          [
+            ...[R, A, B].map((thread_id) => ({ thread_id, enabled: 0, next_run_at: null })),
+            survivorTask,
+          ],
         );
         assert.isFalse(provider.closed.includes(shared));
         assert.isFalse(provider.unloaded.includes(S));
@@ -2615,6 +2623,7 @@ it.effect(
           cleaned.filter((entry) => entry.startsWith("delete:")),
           [R, A, B].map((id) => `delete:${id}`),
         );
+        assert.deepEqual(yield* scheduled, [survivorTask]);
         assert.isTrue(yield* sessions.isLive(shared));
         assert.isFalse(provider.unloaded.includes(S));
         assert.deepEqual(yield* resources.getCleanupStatus(deleteId), {
