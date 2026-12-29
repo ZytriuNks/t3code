@@ -2,6 +2,7 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { isIndependentThread } from "@t3tools/client-runtime/state/thread-visibility";
 import { threadDeleteWarning } from "@t3tools/client-runtime/state/thread-lifecycle-result";
 import { getThreadListOrderedSection } from "@t3tools/client-runtime/state/thread-list";
 import {
@@ -132,6 +133,7 @@ async function executeAction(
     readonly onSucceeded?: (value: unknown) => void;
   } = {},
 ): Promise<boolean> {
+  if ((action === "archive" || action === "delete") && !isIndependentThread(thread)) return false;
   const title = m(ACTION_FAILURE_TITLES[action]);
   if (!checkPermission(thread, title, action === "settle" || action === "unsettle")) return false;
   const key = threadKey(thread);
@@ -346,14 +348,15 @@ export function archiveThread(thread: Thread) {
 
 export async function confirmDeleteThread(thread: Thread) {
   const live = liveThread(thread);
-  if (!checkPermission(live, m(ACTION_FAILURE_TITLES.delete))) return false;
+  if (!isIndependentThread(live) || !checkPermission(live, m(ACTION_FAILURE_TITLES.delete)))
+    return false;
   const confirmed = await confirm({
     title: m(msg("Delete thread?")),
     message: `“${live.title}”\n${threadDeleteWarning(m, [live], appAtomRegistry.get(environmentServerConfigsAtom))}`,
     confirmText: m(msg({ context: "verb, confirms deleting a thread" })`Delete`),
     destructive: true,
   });
-  return confirmed && executeAction("delete", live);
+  return confirmed && executeAction("delete", liveThread(live));
 }
 
 export async function settleThread(input: Thread) {
@@ -1484,7 +1487,7 @@ export async function markThreadsUnread(inputThreads: ReadonlyArray<Thread>): Pr
 }
 
 export async function archiveThreads(inputThreads: ReadonlyArray<Thread>): Promise<number> {
-  const threads = deduplicateLiveThreads(inputThreads);
+  const threads = deduplicateLiveThreads(inputThreads).filter(isIndependentThread);
   if (threads.length === 0) return 0;
   const failures: string[] = [];
   const eligible: Thread[] = [];
@@ -1544,7 +1547,7 @@ export async function confirmDeleteThreads(
   inputThreads: ReadonlyArray<Thread>,
 ): Promise<ReadonlySet<string>> {
   if (bulkDeleteInFlight) return new Set();
-  const targets = deduplicateLiveThreads(inputThreads);
+  const targets = deduplicateLiveThreads(inputThreads).filter(isIndependentThread);
   if (targets.length === 0) return new Set();
   if (!targets.every((thread) => hasPermission(thread))) {
     alert(m(ACTION_FAILURE_TITLES.delete), m(msg("This connection cannot change threads.")));
@@ -1577,7 +1580,7 @@ export async function confirmDeleteThreads(
       destructive: true,
     });
     if (!confirmed) return new Set();
-    const liveTargets = deduplicateLiveThreads(targets);
+    const liveTargets = deduplicateLiveThreads(targets).filter(isIndependentThread);
     const failures: string[] = [];
     const permitted: Thread[] = [];
     for (const thread of liveTargets) {

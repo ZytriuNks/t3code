@@ -300,6 +300,16 @@ describe("thread list operation permissions", () => {
     expect(Object.keys(appAtomRegistry.get(composerDraftsAtom))).toContain("primary:thread");
 
     state.scopes.get(primaryEnvironmentId)!.add(AuthOrchestrationOperateScope);
+    const parent = ThreadId.make("parent");
+    state.shells = [
+      makeThread({
+        lineage: { rootThreadId: parent, parentThreadId: parent, relationshipToParent: "subagent" },
+      }),
+    ];
+    await confirm!();
+    expect(state.requests).toEqual([]);
+    expect(Object.keys(appAtomRegistry.get(composerDraftsAtom))).toContain("primary:thread");
+    state.shells = [];
     const deleted = new Promise<void>((resolve) => (state.onArchivedRefresh = resolve));
     confirm!();
     await deleted;
@@ -500,6 +510,45 @@ describe("thread archive guard", () => {
     expect(state.alerts).toEqual([]);
     expect(await actions.archiveThread(fork)).toBe(true);
     expect(state.requests.at(-1)?.input.threadId).toBe(fork.id);
+
+    // A retained selection can predate the shell that identifies a native child.
+    state.requests = [];
+    const stale = makeThread({ id: child.id });
+    expect(await actions.archiveThreads([root, stale, fork])).toBe(2);
+    expect(state.requests.map(({ input }) => input.threadId).sort()).toEqual(
+      [fork.id, root.id].sort(),
+    );
+  });
+
+  it("does not delete a subagent from a retained bulk confirmation", async () => {
+    const root = makeThread();
+    const candidate = makeThread({ id: ThreadId.make("later-child") });
+    const fork = makeThread({
+      id: ThreadId.make("fork"),
+      lineage: { rootThreadId: root.id, parentThreadId: root.id, relationshipToParent: "fork" },
+    });
+    const actions = useThreadListActions();
+    state.shells = [root, candidate, fork];
+    const settled = Promise.withResolvers<ReadonlySet<string>>();
+    actions.confirmDeleteThreads([candidate, fork], undefined, settled.resolve);
+    state.shells = [
+      root,
+      {
+        ...candidate,
+        lineage: {
+          rootThreadId: root.id,
+          parentThreadId: root.id,
+          relationshipToParent: "subagent",
+        },
+      },
+      fork,
+    ];
+    state.dialogs[0]!.onConfirm();
+    expect([...(await settled.promise)]).toEqual(["primary:fork"]);
+    expect(state.requests.map(({ input }) => input.threadId)).toEqual([fork.id]);
+    actions.confirmDeleteThreads([candidate]);
+    actions.confirmDeleteThread(candidate);
+    expect(state.dialogs).toHaveLength(1);
   });
 
   it("shows real cleanup warnings after saving an independent thread", async () => {

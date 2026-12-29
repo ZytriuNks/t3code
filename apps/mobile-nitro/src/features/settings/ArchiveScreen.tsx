@@ -16,6 +16,7 @@ import {
   makeArchivedThreadsEnvironmentKey,
 } from "@t3tools/client-runtime/state/threads";
 import { threadDeleteWarning } from "@t3tools/client-runtime/state/thread-lifecycle-result";
+import { isIndependentThread } from "@t3tools/client-runtime/state/thread-visibility";
 import { threadSearchSubject } from "@t3tools/client-runtime/state/thread-search";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -101,7 +102,7 @@ function archivedGroups(input: {
     if (input.environmentId !== null && input.environmentId !== entry.environmentId) continue;
     const byProject = new Map<string, EnvironmentThreadShell[]>();
     for (const thread of entry.snapshot.threads) {
-      if (thread.archivedAt === null) continue;
+      if (thread.archivedAt === null || !isIndependentThread(thread)) continue;
       const threads = byProject.get(thread.projectId) ?? [];
       threads.push(scopeThreadShell(entry.environmentId, thread));
       byProject.set(thread.projectId, threads);

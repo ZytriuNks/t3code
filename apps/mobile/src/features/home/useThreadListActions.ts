@@ -285,6 +285,7 @@ function confirmThreadDeletion(
   executeAction: (action: ThreadListAction, thread: EnvironmentThreadShell) => Promise<boolean>,
   thread: EnvironmentThreadShell,
 ) {
+  if (!isIndependentThread(thread)) return;
   if (!checkThreadOperationPermission(m, thread, actionFailureTitle(m, "delete"))) return;
   const title = m(msg("Delete thread?"));
   const message = `“${thread.title}”\n${threadDeleteWarning(m, [thread], appAtomRegistry.get(environmentServerConfigsAtom))}`;
@@ -294,7 +295,7 @@ function confirmThreadDeletion(
     confirmText: m(msg({ context: "verb, confirms deleting a thread" })`Delete`),
     destructive: true,
     onConfirm: () => {
-      void executeAction("delete", thread);
+      void executeAction("delete", liveThread(thread));
     },
   });
 }
@@ -1585,7 +1586,7 @@ export function useThreadListActions(): {
   };
 
   const archiveThreads = async (inputThreads: ReadonlyArray<EnvironmentThreadShell>) => {
-    const threads = deduplicateLiveThreads(inputThreads);
+    const threads = deduplicateLiveThreads(inputThreads).filter(isIndependentThread);
     if (threads.length === 0) return 0;
     const failures: string[] = [];
     const eligible: EnvironmentThreadShell[] = [];
@@ -1651,7 +1652,7 @@ export function useThreadListActions(): {
       onSettled?.(new Set());
       return;
     }
-    const targets = deduplicateLiveThreads(inputThreads);
+    const targets = deduplicateLiveThreads(inputThreads).filter(isIndependentThread);
     if (targets.length === 0) {
       onSettled?.(new Set());
       return;
@@ -1699,7 +1700,7 @@ export function useThreadListActions(): {
         bulkDeleteInFlight.current = true;
         const deletedKeys = new Set<string>();
         void (async () => {
-          const liveTargets = deduplicateLiveThreads(targets);
+          const liveTargets = deduplicateLiveThreads(targets).filter(isIndependentThread);
           const failures: string[] = [];
           const permitted: EnvironmentThreadShell[] = [];
           for (const thread of liveTargets) {
