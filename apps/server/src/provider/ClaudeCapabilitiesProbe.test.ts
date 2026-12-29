@@ -11,6 +11,8 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { vi } from "vite-plus/test";
+import * as SpawnWorker from "../process/SpawnWorker.ts";
 
 import {
   buildClaudeCapabilitiesProbeQueryOptions,
@@ -37,6 +39,38 @@ function makeMachineSnapshot(slashCommands: ServerProvider["slashCommands"] = []
     skills: [],
   };
 }
+
+// Windows 在子进程退出前锁住 cwd。探测完成只表示已请求停止，清理临时目录前要等实际退出。
+const probeWorkspace = Effect.gen(function* () {
+  const workspace = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+  if ((yield* HostProcess.Platform) === "win32") {
+    const exits: Promise<void>[] = [];
+    const spawn = SpawnWorker.spawnPiped;
+    yield* Effect.acquireRelease(
+      Effect.sync(() =>
+        vi.spyOn(SpawnWorker, "spawnPiped").mockImplementation((command, args, options) => {
+          const child = spawn(command, args, options);
+          exits.push(
+            new Promise<void>((resolve) => {
+              child.once("exit", () => resolve());
+              // 启动失败不会发送 exit。已启动的进程仍必须等实际退出。
+              child.once("error", () => {
+                if (!child.spawned) resolve();
+              });
+            }),
+          );
+          return child;
+        }),
+      ),
+      (observer) =>
+        Effect.gen(function* () {
+          observer.mockRestore();
+          for (const exit of exits) yield* Effect.promise(() => exit);
+        }),
+    );
+  }
+  return workspace;
+});
 
 const writeFakeClaudeCli = Effect.fn("ClaudeCapabilitiesProbe.test.writeFakeClaudeCli")(function* (
   workspace: string,
@@ -118,8 +152,7 @@ it("drops strict MCP mode, and only that, next to an administrator's managed-mcp
 
 it.effect("keeps the machine's slash commands while a workspace probe fails", () =>
   Effect.gen(function* () {
-    const fileSystem = yield* FileSystem.FileSystem;
-    const workspace = yield* fileSystem.makeTempDirectoryScoped();
+    const workspace = yield* probeWorkspace;
     const binaryPath = yield* writeFakeClaudeCli(
       workspace,
       "claude-timeout",
@@ -142,8 +175,7 @@ it.effect("keeps the machine's slash commands while a workspace probe fails", ()
 it.effect("keeps slash commands whose argument hint Claude Code sends as an array", () =>
   Effect.gen(function* () {
     // Claude Code 2.1.80 sends a plugin's unquoted `argument-hint: [setup|restore|status]` this way.
-    const fileSystem = yield* FileSystem.FileSystem;
-    const workspace = yield* fileSystem.makeTempDirectoryScoped();
+    const workspace = yield* probeWorkspace;
     const binaryPath = yield* writeFakeClaudeCli(
       workspace,
       "claude-array-hint",
@@ -178,7 +210,7 @@ it.effect("passes only launch --settings API auth to the probe, in a private fil
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const workspace = yield* fileSystem.makeTempDirectoryScoped();
+    const workspace = yield* probeWorkspace;
     const capturePath = path.join(workspace, "capture.json");
     const binaryPath = yield* writeFakeClaudeCli(
       workspace,
@@ -222,7 +254,7 @@ it.effect("passes launch --settings plugins and overrides to the probe with hook
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const workspace = yield* fileSystem.makeTempDirectoryScoped();
+    const workspace = yield* probeWorkspace;
     const capturePath = path.join(workspace, "capture.json");
     const binaryPath = yield* writeFakeClaudeCli(
       workspace,
@@ -261,7 +293,7 @@ it.effect(
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const workspace = yield* fileSystem.makeTempDirectoryScoped();
+      const workspace = yield* probeWorkspace;
       const capturePath = path.join(workspace, "capture.json");
       const binaryPath = yield* writeFakeClaudeCli(
         workspace,
@@ -290,7 +322,7 @@ it.effect(
 
 it.effect("keeps the launch --settings endpoint when Claude Code cannot report its settings", () =>
   Effect.gen(function* () {
-    const workspace = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+    const workspace = yield* probeWorkspace;
     const launchArgs = `--settings '${JSON.stringify({ env: { ANTHROPIC_BASE_URL: "http://127.0.0.1:1" } })}'`;
     const probeWith = Effect.fn("ClaudeCapabilitiesProbe.test.probeWith")(function* (
       name: string,
