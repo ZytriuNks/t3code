@@ -666,31 +666,33 @@ export function checkMigrationHistory(
   };
 }
 
-export const checkMigrations = Effect.fn("checkMigrations")(function* (
-  throughId?: number,
-  options?: { readonly allowMissingHistory?: boolean },
-) {
+// 首项迁移可能只建了空记录表。另有业务对象时，不能从编号 0 猜测历史。
+export const UNTRACKED_SCHEMA_QUERY = `
+  SELECT 1 FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'
+    AND NOT (type = 'table' AND name = 'effect_sql_migrations') LIMIT 1
+`;
+
+export const missingMigrationHistoryError = () =>
+  new Migrator.MigrationError({
+    kind: "Failed",
+    message:
+      "The database has no recognized migration history. Preserve the file and restore the matching T3 Code database before restarting.",
+  });
+
+export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId?: number) {
   const sql = yield* SqlClient.SqlClient;
   const tables = yield* sql`
     SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'
   `;
-  if (tables.length === 0) {
-    const userTables = yield* sql`
-      SELECT name FROM sqlite_master
-      WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
-    `;
-    if (userTables.length > 0 && options?.allowMissingHistory !== true) {
-      return yield* new Migrator.MigrationError({
-        kind: "Failed",
-        message:
-          "The database has no recognized migration history. Preserve the file and restore the matching T3 Code database before restarting.",
-      });
-    }
-    return { latest: 0, preview: false, legacyRows: undefined };
-  }
-  const recorded = yield* sql<MigrationRow>`
+  const recorded =
+    tables.length === 0
+      ? []
+      : yield* sql<MigrationRow>`
     SELECT migration_id AS id, name FROM effect_sql_migrations ORDER BY migration_id
   `;
+  if (recorded.length === 0 && (yield* sql.unsafe(UNTRACKED_SCHEMA_QUERY)).length > 0) {
+    return yield* missingMigrationHistoryError();
+  }
   const result = checkMigrationHistory(recorded, throughId);
   if (result.reason !== undefined) {
     return yield* new Migrator.MigrationError({ kind: "BadState", message: result.reason });
@@ -719,17 +721,11 @@ export const checkDatabaseFile = Effect.fn("checkDatabaseFile")(function* (
   filename: string,
   options?: {
     readonly writerWorker?: boolean;
-    readonly allowMissingMigrationHistory?: boolean;
     readonly sqliteClientLayer?: typeof NodeSqliteClient.layer;
   },
 ) {
   const clientLayer = options?.sqliteClientLayer ?? NodeSqliteClient.layer;
-  yield* checkMigrations(
-    undefined,
-    options?.allowMissingMigrationHistory === undefined
-      ? undefined
-      : { allowMissingHistory: options.allowMissingMigrationHistory },
-  ).pipe(
+  yield* checkMigrations().pipe(
     Effect.provide(
       clientLayer({
         ...(options?.writerWorker === undefined ? {} : { writerWorker: options.writerWorker }),

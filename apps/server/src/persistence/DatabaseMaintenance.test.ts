@@ -13,7 +13,7 @@ import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as DatabaseMaintenance from "./DatabaseMaintenance.ts";
-import { BUILD_MIGRATION_HEAD } from "./Migrations.ts";
+import { BUILD_MIGRATION_HEAD, runMigrations } from "./Migrations.ts";
 import * as Sqlite from "./Sqlite.ts";
 
 it.layer(DatabaseMaintenance.layer.pipe(Layer.provideMerge(NodeServices.layer)))(
@@ -29,8 +29,7 @@ it.layer(DatabaseMaintenance.layer.pipe(Layer.provideMerge(NodeServices.layer)))
         const legacy = path.join(userdata, "state.sqlite");
         yield* Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          yield* sql`CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY)`;
-          yield* sql`CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY)`;
+          yield* runMigrations({ toMigrationInclusive: 55 });
           yield* sql`CREATE TABLE retained_data (value TEXT)`;
           yield* sql`INSERT INTO retained_data VALUES ('keep')`;
         }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
@@ -40,12 +39,14 @@ it.layer(DatabaseMaintenance.layer.pipe(Layer.provideMerge(NodeServices.layer)))
         yield* Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           yield* sql`PRAGMA journal_mode = WAL`;
+          yield* runMigrations({ toMigrationInclusive: 5 });
           yield* sql`CREATE TABLE v1_data (value TEXT)`;
           yield* sql`INSERT INTO v1_data VALUES ('rollback')`;
-          yield* sql`CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY, deleted_at TEXT)`;
-          yield* sql`CREATE TABLE projection_threads (thread_id TEXT PRIMARY KEY, deleted_at TEXT)`;
-          yield* sql`INSERT INTO projection_projects VALUES ('legacy-project', NULL)`;
-          yield* sql`INSERT INTO projection_threads VALUES ('legacy-thread', NULL), ('deleted-thread', '2026-10-01')`;
+          yield* sql`INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+            VALUES ('legacy-project', 'Legacy', '/legacy', '[]', '2026-01-01', '2026-01-01')`;
+          yield* sql`INSERT INTO projection_threads (thread_id, project_id, title, model, created_at, updated_at, deleted_at)
+            VALUES ('legacy-thread', 'legacy-project', 'Active', 'model', '2026-01-01', '2026-01-01', NULL),
+                   ('deleted-thread', 'legacy-project', 'Deleted', 'model', '2026-01-01', '2026-01-01', '2026-10-01')`;
         }).pipe(Effect.provide(openLegacy));
         assert.isAbove((yield* maintenance.inspect(dbPath)).legacyDatabaseBytes ?? 0, 0);
 
@@ -59,13 +60,32 @@ it.layer(DatabaseMaintenance.layer.pipe(Layer.provideMerge(NodeServices.layer)))
 
         yield* Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          yield* sql`INSERT INTO projection_projects VALUES ('legacy-project')`;
-          yield* sql`INSERT INTO orchestration_v2_projection_threads VALUES ('legacy-thread')`;
+          yield* sql`INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+            VALUES ('legacy-project', 'Legacy', '/legacy', '[]', '2026-01-01', '2026-01-01')`;
+          yield* sql`INSERT INTO orchestration_v2_projection_threads
+            (thread_id, project_id, title, default_provider, runtime_mode, interaction_mode, created_at, updated_at, payload_json)
+            VALUES ('legacy-thread', 'legacy-project', 'Active', 'codex', 'full-access', 'default', '2026-01-01', '2026-01-01', '{}')`;
         }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
         assert.deepEqual((yield* maintenance.inspect(dbPath)).legacyOnlyRecords, {
           projects: 0,
           threads: 0,
         });
+
+        // 即使两个库的项目、线程都匹配，缺少迁移记录也不能授权删除。
+        for (const filename of [dbPath, legacy]) {
+          const renameHistory = (restore: boolean) =>
+            Effect.gen(function* () {
+              const sql = yield* SqlClient.SqlClient;
+              if (restore) yield* sql`ALTER TABLE hidden_history RENAME TO effect_sql_migrations`;
+              else yield* sql`ALTER TABLE effect_sql_migrations RENAME TO hidden_history`;
+            }).pipe(Effect.provide(NodeSqliteClient.layer({ filename })));
+          yield* renameHistory(false);
+          const rejected = yield* Effect.result(maintenance.removeLegacyDatabase(dbPath));
+          assert.equal(rejected._tag, "Failure");
+          if (rejected._tag === "Failure") assert.equal(rejected.failure._tag, "MigrationError");
+          assert.isTrue(yield* fs.exists(legacy));
+          yield* renameHistory(true);
+        }
 
         const refused = yield* Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;

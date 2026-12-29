@@ -159,6 +159,36 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("layerCliConfig",
     }).pipe(Effect.scoped, Effect.provide(layerT3Home)),
   );
 
+  it.effect("rejects missing or empty migration history before opening a writer", () =>
+    Effect.gen(function* () {
+      const { dbPath } = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      yield* migrateTo(5);
+      for (const statement of [
+        "DELETE FROM effect_sql_migrations",
+        "DROP TABLE effect_sql_migrations",
+      ]) {
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql.unsafe(statement);
+        }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
+        const before = yield* fs.readFile(dbPath);
+        for (const layer of [SqlitePersistence.layerCliConfig, SqlitePersistence.layerConfig]) {
+          const recorded = makeRecordingSqliteClientLayer();
+          const opened = yield* Effect.void.pipe(
+            Effect.provide(layer.pipe(Layer.provide(recorded.layer))),
+            Effect.result,
+          );
+          assert.equal(opened._tag, "Failure");
+          if (opened._tag === "Failure")
+            assert.include(opened.failure.message, "no recognized migration history");
+          expect(recorded.opened.some((config) => !config.readonly)).toBe(false);
+          assert.deepEqual(yield* fs.readFile(dbPath), before);
+        }
+      }
+    }).pipe(Effect.provide(layerT3Home)),
+  );
+
   it.effect("rejects a newer schema before changing the journal mode or clearing statistics", () =>
     Effect.gen(function* () {
       const { dbPath } = yield* ServerConfig.ServerConfig;

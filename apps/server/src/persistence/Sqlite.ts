@@ -173,7 +173,7 @@ const makeLayerFromPath = <E, R>(
     if (resolved === undefined) {
       const error = missingDatabaseError(dbPath);
       if (error) return yield* error;
-    } else if (yield* fs.exists(`${resolved}-wal`)) {
+    } else {
       yield* checkDatabaseFile(dbPath, { sqliteClientLayer }).pipe(
         // On contention the worker waits up to five seconds without blocking the event loop.
         Effect.catchIf(isDatabaseBusy, () =>

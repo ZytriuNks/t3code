@@ -130,6 +130,19 @@ it.effect("includes committed WAL data and does not publish a failed snapshot", 
     assert.isFalse(Predicate.isTagged(failure.cause, "V2DatabaseImportError"));
     assert.isFalse(NodeFS.existsSync(destinationPath));
     NodeFS.unlinkSync(sourcePath);
+    const orphan = new NodeSqlite.DatabaseSync(sourcePath);
+    orphan.exec("CREATE TABLE fork_sql_migrations (name TEXT PRIMARY KEY)");
+    orphan.close();
+    const original = NodeFS.readFileSync(sourcePath);
+    const rejected = yield* Effect.result(initializeV2Database(destinationPath));
+    assert.equal(rejected._tag, "Failure");
+    if (rejected._tag === "Failure") assert.equal(rejected.failure._tag, "MigrationError");
+    assert.isFalse(NodeFS.existsSync(destinationPath));
+    assert.deepEqual(NodeFS.readFileSync(sourcePath), original);
+    NodeFS.unlinkSync(sourcePath);
+    yield* runMigrations({ toMigrationInclusive: 1 }).pipe(
+      Effect.provide(NodeSqliteClient.layer({ filename: sourcePath })),
+    );
     const source = new NodeSqlite.DatabaseSync(sourcePath);
     try {
       source.exec(
@@ -164,12 +177,15 @@ it.effect("snapshots a V1 database that already uses incremental auto_vacuum", (
   const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-v2-incremental-"));
   const sourcePath = NodePath.join(directory, "state.sqlite");
   const destinationPath = NodePath.join(directory, "statev2.sqlite");
-  const source = new NodeSqlite.DatabaseSync(sourcePath);
-  source.exec(
-    "PRAGMA auto_vacuum=INCREMENTAL; PRAGMA journal_mode=WAL; CREATE TABLE messages(text TEXT); INSERT INTO messages VALUES ('kept');",
-  );
-  source.close();
   return Effect.gen(function* () {
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`PRAGMA auto_vacuum=INCREMENTAL`;
+      yield* sql`PRAGMA journal_mode=WAL`;
+      yield* runMigrations({ toMigrationInclusive: 1 });
+      yield* sql`CREATE TABLE messages(text TEXT)`;
+      yield* sql`INSERT INTO messages VALUES ('kept')`;
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: sourcePath })));
     yield* initializeV2Database(destinationPath);
     const copy = new NodeSqlite.DatabaseSync(destinationPath, { readOnly: true });
     try {

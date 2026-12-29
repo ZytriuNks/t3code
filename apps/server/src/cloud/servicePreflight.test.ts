@@ -406,19 +406,31 @@ it.layer(NodeServices.layer)("service preflight database", (it) => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const databasePath = path.join(
-        yield* fs.makeTempDirectoryScoped({ prefix: "t3-unknown-history-" }),
-        "statev2.sqlite",
-      );
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-unknown-history-" });
+      const databasePath = path.join(directory, "statev2.sqlite");
+      const legacyPath = path.join(directory, "state.sqlite");
+      const preflight = (file: string) =>
+        runServicePreflight({ databasePath: file, launcherProtocol: SERVICE_LAUNCHER_PROTOCOL });
       const db = new NodeSqlite.DatabaseSync(databasePath);
-      db.exec("CREATE TABLE user_data (value TEXT NOT NULL)");
-      db.prepare("INSERT INTO user_data VALUES (?)").run("preserve me");
       db.close();
-
+      expect(preflight(databasePath).status).toBe("ready");
+      const unknown = new NodeSqlite.DatabaseSync(databasePath);
+      unknown.exec("CREATE TABLE user_data (value TEXT NOT NULL)");
+      unknown.prepare("INSERT INTO user_data VALUES (?)").run("preserve me");
+      unknown.close();
       expect(databaseMigrationHead(databasePath)).toBeUndefined();
-      expect(
-        runServicePreflight({ databasePath, launcherProtocol: SERVICE_LAUNCHER_PROTOCOL }).status,
-      ).toBe("blocked");
+      expect(preflight(databasePath).status).toBe("blocked");
+      yield* fs.rename(databasePath, legacyPath);
+      for (const file of [legacyPath, databasePath]) {
+        expect(databaseMigrationHead(file)).toBeUndefined();
+        expect(preflight(file).status).toBe("blocked");
+      }
+      const emptyHistory = new NodeSqlite.DatabaseSync(legacyPath);
+      emptyHistory.exec(
+        "CREATE TABLE effect_sql_migrations (migration_id INTEGER PRIMARY KEY, name TEXT)",
+      );
+      emptyHistory.close();
+      expect(preflight(databasePath).status).toBe("blocked");
     }),
   );
 });

@@ -6,7 +6,11 @@ import * as NodeSqlite from "node:sqlite";
 import * as Migrator from "effect/sql/Migrator";
 
 import { hasMissingForkMigrations } from "./ForkMigrations.ts";
-import { BUILD_MIGRATION_HEAD } from "./Migrations.ts";
+import {
+  BUILD_MIGRATION_HEAD,
+  missingMigrationHistoryError,
+  UNTRACKED_SCHEMA_QUERY,
+} from "./Migrations.ts";
 
 // Creating a new database can discard committed pages in a previous database's WAL.
 export function missingDatabaseError(databasePath: string) {
@@ -51,24 +55,14 @@ export function recordedMigrations(databasePath: string):
       : { rows: [], pendingFork: true };
   }
   try {
-    const tableNames = db
-      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
-      .all()
-      .map(({ name }) => String(name));
-    const tables = new Set(tableNames);
-    // A V1 state.sqlite has no migration ledger and is intentionally imported into statev2.sqlite.
-    // A different non-empty file is not safe to treat as a fresh database, especially when only
-    // the fork ledger survived a partial copy.
-    if (
-      !tables.has("effect_sql_migrations") &&
-      (tables.has("fork_sql_migrations") ||
-        (tableNames.length > 0 && NodePath.basename(databasePath) !== "state.sqlite"))
-    ) {
-      return new Migrator.MigrationError({
-        kind: "Failed",
-        message: `The database at ${databasePath} has no recognized migration history. Preserve the file and restore the matching T3 Code database before restarting.`,
-      });
-    }
+    const tables = new Set(
+      db
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('effect_sql_migrations', 'fork_sql_migrations')",
+        )
+        .all()
+        .map(({ name }) => name),
+    );
     const pendingFork =
       !tables.has("fork_sql_migrations") ||
       hasMissingForkMigrations(
@@ -85,6 +79,9 @@ export function recordedMigrations(databasePath: string):
           .prepare("SELECT migration_id, name FROM effect_sql_migrations ORDER BY migration_id")
           .all()
           .map((row) => ({ id: Number(row.migration_id), name: String(row.name) }));
+    if (rows.length === 0 && db.prepare(UNTRACKED_SCHEMA_QUERY).get()) {
+      return missingMigrationHistoryError();
+    }
     return { rows, pendingFork };
   } catch {
     return null;
