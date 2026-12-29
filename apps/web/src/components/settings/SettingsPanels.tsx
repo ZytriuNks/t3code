@@ -1878,7 +1878,11 @@ export function ChatSettingsPanel() {
             resetAction={
               settings.responseStreamingMode !== DEFAULT_UNIFIED_SETTINGS.responseStreamingMode ? (
                 <SettingResetButton
-                  label={t("settings.general.streaming.resetLabel")}
+                  ariaLabel={copy(
+                    "settings.row.copy.defaultLabel",
+                    msg("Reset response streaming to default"),
+                    { label: t("settings.general.streaming.resetLabel") },
+                  )}
                   onClick={() =>
                     updateSettings({
                       responseStreamingMode: DEFAULT_UNIFIED_SETTINGS.responseStreamingMode,

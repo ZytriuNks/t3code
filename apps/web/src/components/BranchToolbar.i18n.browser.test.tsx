@@ -1,3 +1,4 @@
+import "../../test/withoutLocalDiscovery";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -80,6 +81,7 @@ describe("branch toolbar localization", () => {
           availableEnvironments={[
             { environmentId, projectId, label: "Dev Box", isPrimary: false, machine: "server" },
           ]}
+          onAutoEnvironment={vi.fn()}
           onEnvironmentChange={vi.fn()}
         />
       </I18nProvider>
@@ -89,6 +91,10 @@ describe("branch toolbar localization", () => {
       .element(environmentScreen.getByRole("combobox", { name: "Ausführen auf" }))
       .toHaveTextContent("Dev Box");
 
+    await environmentScreen.getByRole("combobox", { name: "Ausführen auf" }).click();
+    await expect.element(page.getByRole("option", { name: "Automatisch verteilen" })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await environmentScreen.unmount();
     const workspaceView = () => (
       <I18nProvider>
         <BranchToolbarEnvModeSelector
@@ -100,8 +106,10 @@ describe("branch toolbar localization", () => {
       </I18nProvider>
     );
     await using workspaceScreen = await render(workspaceView(), { locale: false });
-    await expect
-      .element(workspaceScreen.getByRole("combobox", { name: "Arbeitsbereich" }))
-      .toBeVisible();
+    const workspace = workspaceScreen.getByRole("combobox", { name: "Arbeitsbereich" });
+    await expect.element(workspace).toBeVisible();
+    await workspace.click();
+    await expect.element(page.getByRole("option", { name: "Aktueller Checkout" })).toBeVisible();
+    await expect.element(page.getByRole("option", { name: "Neuer Worktree" })).toBeVisible();
   });
 });

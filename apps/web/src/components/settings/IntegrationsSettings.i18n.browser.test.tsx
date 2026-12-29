@@ -31,6 +31,7 @@ const preview = await vi.hoisted(async () => {
   return bridge;
 });
 
+import { DeviceHostAvailability } from "../device/DeviceHostAvailability";
 import { deviceEnvironment } from "../../state/device";
 import { toastManager } from "../ui/toast";
 import { SettingsScopeProvider } from "./SettingsScopeContext";
@@ -265,10 +266,22 @@ describe("device setup guidance", () => {
     await using screen = await render(
       <I18nProvider>
         <PlatformGuidance platform="ios" />
+        <DeviceHostAvailability
+          platforms={[
+            { platform: "ios", available: true },
+            { platform: "android", available: false },
+          ]}
+        />
       </I18nProvider>,
       { locale: false },
     );
     await expect.element(screen.getByText(/已安装 Xcode，但没有可用的 iOS 模拟器。/)).toBeVisible();
+    await expect.element(screen.getByText("Android 不可用", { exact: true })).toBeVisible();
+    await switchAppLanguage("de");
+    await expect.element(screen.getByText("iOS verfügbar", { exact: true })).toBeVisible();
+    await expect
+      .element(screen.getByText("Android nicht verfügbar", { exact: true }))
+      .toBeVisible();
   });
 
   it("directs users to install an iOS runtime and create an Android virtual device", () => {

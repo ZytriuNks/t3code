@@ -1,4 +1,3 @@
-import { useI18n } from "../i18n/I18nProvider";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import {
@@ -260,12 +259,11 @@ const RunContextSelector = memo(function RunContextSelector({
 }: RunContextSelectorProps) {
   const gt = useGT();
   const m = useMessages();
-  const { t } = useI18n();
   const copy = useLocalizedCopy();
   const currentWorkspaceLabel = activeWorktreePath
-    ? t("toolbar.workspace.currentWorktree")
-    : t("settings.general.workspace.mode.local");
-  const worktreeLabel = t("settings.general.workspace.mode.worktree");
+    ? copy("toolbar.workspace.currentWorktree", msg("Current worktree"))
+    : copy("settings.general.workspace.mode.local", msg("Current checkout"));
+  const worktreeLabel = copy("settings.general.workspace.mode.worktree", msg("New worktree"));
   const [menuOpen, setMenuOpen] = useState(false);
   const setEnvironmentPinned = useSetEnvironmentPinned();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
@@ -462,7 +460,8 @@ const RunContextSelector = memo(function RunContextSelector({
                     <span className="flex min-w-0 items-center gap-1.5">
                       <ScaleIcon className="size-3" aria-hidden="true" />
                       <span className="min-w-0 truncate">
-                        {autoEnvironmentLabel ?? t("toolbar.environment.autoBalance")}
+                        {autoEnvironmentLabel ??
+                          copy("toolbar.environment.autoBalance", msg("Auto balance"))}
                       </span>
                     </span>
                   </MenuRadioItem>

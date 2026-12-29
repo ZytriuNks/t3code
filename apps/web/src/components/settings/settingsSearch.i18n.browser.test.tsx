@@ -1,42 +1,50 @@
-import { msg } from "gt-react";
+import { settingsEnvironment } from "../../../test/settingsEnvironment";
+import { makeServerConfig } from "../../../test/serverConfig";
+import { RegistryContext } from "@effect/atom-react";
+import { getMessages } from "gt-react";
 import { describe, expect, it } from "vite-plus/test";
-
 import { render } from "../../../test/render";
-import { useLocalizedCopy } from "../../i18n/localizedCopy";
-import { useLocalizedSearchableSetting } from "./settingsSearch";
-
-function ResponseStreamingProbe() {
-  const setting = useLocalizedSearchableSetting();
-  const copy = useLocalizedCopy();
-  return (
-    <>
-      <h3>{setting("response-streaming").title}</h3>
-      <button
-        type="button"
-        aria-label={copy("settings.general.streaming.ariaLabel", msg("Response streaming"))}
-      >
-        response streaming
-      </button>
-    </>
-  );
-}
+import { startAppLanguage } from "../../../test/appLocale";
+import { I18nProvider } from "../../i18n/I18nProvider";
+import { SettingsScopeProvider } from "./SettingsScopeContext";
+import { ChatSettingsPanel } from "./SettingsPanels";
+import { searchSettings } from "./settingsSearch";
 
 describe("response streaming setting localization", () => {
-  it("keeps the fork English title and aria-label", async () => {
-    await using screen = await render(<ResponseStreamingProbe />, { locale: "en" });
-    await expect.element(screen.getByRole("heading", { name: "Response streaming" })).toBeVisible();
-    await expect.element(screen.getByRole("button", { name: "Response streaming" })).toBeVisible();
-  });
-
-  it("keeps the fork Chinese title and aria-label", async () => {
-    await using screen = await render(<ResponseStreamingProbe />, { locale: "zh" });
-    await expect.element(screen.getByRole("heading", { name: "响应流式传输" })).toBeVisible();
-    await expect.element(screen.getByRole("button", { name: "响应流式传输" })).toBeVisible();
-  });
-
-  it("uses the GT catalog for the German title and aria-label", async () => {
-    await using screen = await render(<ResponseStreamingProbe />, { locale: "de" });
-    await expect.element(screen.getByRole("heading", { name: "Antwort-Streaming" })).toBeVisible();
-    await expect.element(screen.getByRole("button", { name: "Antwort-Streaming" })).toBeVisible();
-  });
+  it.each([
+    ["en", "Response streaming"],
+    ["zh-CN", "响应流式传输"],
+    ["de", "Antwort-Streaming"],
+  ] as const)(
+    "uses the %s title and aria-label on the chat settings panel",
+    async (locale, label) => {
+      await startAppLanguage(locale);
+      using fixture = settingsEnvironment({
+        serverConfig: makeServerConfig([], false, { responseStreamingMode: "turn" }),
+      });
+      await using screen = await render(
+        <RegistryContext value={fixture.registry}>
+          <I18nProvider>
+            <SettingsScopeProvider search={{}} onChange={() => {}}>
+              <ChatSettingsPanel />
+            </SettingsScopeProvider>
+          </I18nProvider>
+        </RegistryContext>,
+        { locale: false },
+      );
+      await expect.element(screen.getByRole("heading", { name: label, exact: true })).toBeVisible();
+      await expect
+        .element(screen.getByRole("combobox", { name: label, exact: true }))
+        .toBeVisible();
+      if (locale === "de") {
+        const matches = searchSettings("gepuffert", undefined, await getMessages());
+        expect(matches.map((item) => item.id)).toContain("response-streaming");
+        await expect
+          .element(
+            screen.getByRole("button", { name: "Antwort-Streaming auf Standard zurücksetzen" }),
+          )
+          .toBeVisible();
+      }
+    },
+  );
 });

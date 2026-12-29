@@ -1,5 +1,4 @@
 import { resolveEnvModeLabel } from "./BranchToolbar.logic";
-import { useI18n } from "../i18n/I18nProvider";
 import { useLocalizedCopy } from "../i18n/localizedCopy";
 import { ComposerSelectControl } from "./chat/ComposerControl";
 import { ComposerContextLabel } from "./ComposerContextLabel";
@@ -48,12 +47,11 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
 }: BranchToolbarEnvModeSelectorProps) {
   const gt = useGT();
   const m = useMessages();
-  const { t } = useI18n();
   const copy = useLocalizedCopy();
   const currentWorkspaceLabel = activeWorktreePath
-    ? t("toolbar.workspace.currentWorktree")
-    : t("settings.general.workspace.mode.local");
-  const worktreeLabel = t("settings.general.workspace.mode.worktree");
+    ? copy("toolbar.workspace.currentWorktree", msg("Current worktree"))
+    : copy("settings.general.workspace.mode.local", msg("Current checkout"));
+  const worktreeLabel = copy("settings.general.workspace.mode.worktree", msg("New worktree"));
   const composerFloatingLayerProps = useComposerMenuProps();
   const shortcutLabel = shortcutLabelForCommand(
     useAtomValue(primaryServerKeybindingsAtom),

@@ -1,4 +1,3 @@
-import { useI18n } from "../i18n/I18nProvider";
 import { useLocalizedCopy } from "../i18n/localizedCopy";
 import { ComposerSelectControl } from "./chat/ComposerControl";
 import { ComposerContextLabel } from "./ComposerContextLabel";
@@ -56,9 +55,10 @@ export const BranchToolbarEnvironmentSelector = memo(function BranchToolbarEnvir
   onEnvironmentChange,
   onAddToMachine,
 }: BranchToolbarEnvironmentSelectorProps) {
-  const { t } = useI18n();
   const gt = useGT();
   const copy = useLocalizedCopy();
+  const autoLabel =
+    autoEnvironmentLabel ?? copy("toolbar.environment.autoBalance", msg("Auto balance"));
   const [open, setOpen] = useState(false);
   const setEnvironmentPinned = useSetEnvironmentPinned();
   const composerFloatingLayerProps = useComposerMenuProps();
@@ -74,9 +74,7 @@ export const BranchToolbarEnvironmentSelector = memo(function BranchToolbarEnvir
     availableEnvironments.find((env) => env.environmentId === environmentId) ?? null;
 
   const environmentItems = [
-    ...(onAutoEnvironment
-      ? [{ value: AUTO_VALUE, label: autoEnvironmentLabel ?? t("toolbar.environment.autoBalance") }]
-      : []),
+    ...(onAutoEnvironment ? [{ value: AUTO_VALUE, label: autoLabel }] : []),
     ...orderedEnvironments.map((env) => ({
       value: environmentValue(env.environmentId),
       label: env.label,
@@ -186,7 +184,7 @@ export const BranchToolbarEnvironmentSelector = memo(function BranchToolbarEnvir
             >
               <span className="inline-flex items-center gap-1.5">
                 <ScaleIcon className="size-3" aria-hidden="true" />
-                {autoEnvironmentLabel ?? t("toolbar.environment.autoBalance")}
+                {autoLabel}
               </span>
             </SelectItem>
           )}
