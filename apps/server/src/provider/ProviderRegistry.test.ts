@@ -6,6 +6,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import type { ModelInfo } from "@anthropic-ai/claude-agent-sdk";
 import { describe, it, assert, expect } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -13,6 +14,7 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
@@ -39,9 +41,14 @@ import {
 } from "@t3tools/contracts/settings";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { WindowsShellEnvironment } from "@t3tools/shared/shell";
+import {
+  gitForWindowsBash,
+  resolveCommandPath,
+  WindowsShellEnvironment,
+} from "@t3tools/shared/shell";
 import { deepMerge } from "@t3tools/shared/Struct";
 import { createModelCapabilities } from "@t3tools/shared/model";
 import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
@@ -610,6 +617,8 @@ const layerTestNodeServices = Layer.mergeAll(
     HostProcess.Environment,
     Effect.sync(() => ({ ...process.env, SHELL: "/usr/bin/true" })),
   ),
+  // Refresh must not import PATH from the user's registry either.
+  Layer.succeed(WindowsShellEnvironment, () => Effect.succeed({})),
   // An empty home, so the developer's own Claude settings never reach provider probes.
   Layer.effect(
     HostProcess.HomeDirectory,
@@ -2404,7 +2413,10 @@ it.layer(
 
     // A login shell stand-in that prints the capture with one more PATH entry, as a profile edited
     // after launch would.
-    const withLateLoginShell = <A, E, R>(effect: (shell: string) => Effect.Effect<A, E, R>) =>
+    const withLateLoginShell = <A, E, R>(
+      platform: "linux" | "win32",
+      effect: (shell: string) => Effect.Effect<A, E, R>,
+    ) =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-login-shell-" });
@@ -2414,7 +2426,27 @@ it.layer(
           '#!/bin/sh\nPATH=/opt/late:/usr/bin exec /bin/sh -c "$2"\n',
         );
         yield* fs.chmod(shell, 0o755);
-        return yield* effect(shell);
+        if (platform === "win32" || !(yield* HostProcess.isWindows)) return yield* effect(shell);
+        const git = yield* resolveCommandPath("git.exe");
+        const bash = git && gitForWindowsBash(git);
+        if (!bash) throw new Error("Git for Windows Bash is required");
+        // The capture embeds the process PATH. MSYS truncates a long Windows PATH mid-quote.
+        yield* Effect.acquireRelease(
+          Effect.sync(() => vi.stubEnv("PATH", "/usr/bin")),
+          () => Effect.sync(() => vi.unstubAllEnvs()),
+        );
+        return yield* effect(shell).pipe(
+          Effect.updateService(ChildProcessSpawner.ChildProcessSpawner, (spawner) =>
+            ChildProcessSpawner.make((command) => {
+              if (!ChildProcess.isStandardCommand(command) || command.command !== shell) {
+                return Effect.die("Unexpected login-shell command");
+              }
+              return spawner.spawn(
+                ChildProcess.make(bash, [shell, ...command.args], command.options),
+              );
+            }),
+          ),
+        );
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
 
     it.effect.each([
@@ -2431,7 +2463,7 @@ it.layer(
         expectedPath: "/opt/late:/usr/bin",
       },
     ])("rebuilds only instances missing their CLI when a refresh finds a new $name", (host) =>
-      withLateLoginShell((shell) => {
+      withLateLoginShell(host.platform, (shell) => {
         const env: NodeJS.ProcessEnv = { PATH: host.path, SHELL: shell };
         return Effect.gen(function* () {
           const driver = ProviderDriverKind.make("codex");
@@ -2504,7 +2536,7 @@ it.layer(
                     prefix: "t3-provider-registry-path-",
                   }),
                 ),
-                Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+                Layer.provideMerge(NodeCrypto.layer),
               ),
             ),
           );
@@ -3388,8 +3420,10 @@ it.layer(
 
     it.effect("re-probes when settings change the codex binaryPath", () =>
       Effect.gen(function* () {
-        const firstMissing = `t3code_codex_first_`;
-        const secondMissing = `t3code_codex_second_`;
+        const path = yield* Path.Path;
+        const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+        const firstMissing = path.join(dir, "t3code_codex_first_");
+        const secondMissing = path.join(dir, "t3code_codex_second_");
         const spawnedCommands: Array<string> = [];
         const secondProbeStarted = yield* Deferred.make<void>();
         const releaseSecondProbe = yield* Deferred.make<void>();
@@ -3456,7 +3490,12 @@ it.layer(
           ),
           Layer.updateService(ChildProcessSpawner.ChildProcessSpawner, (spawner) =>
             ChildProcessSpawner.make((command) => {
-              if (command._tag !== "StandardCommand") return spawner.spawn(command);
+              if (
+                command._tag !== "StandardCommand" ||
+                ![firstMissing, secondMissing].includes(command.command)
+              ) {
+                return Effect.die("Unexpected command in missing CLI probe");
+              }
               spawnedCommands.push(command.command);
               const beforeSpawn =
                 command.command === secondMissing
@@ -3482,23 +3521,25 @@ it.layer(
             ),
             Stream.filter((provider): provider is ServerProvider => provider !== undefined),
           );
-          const firstError = yield* Stream.toPull(
-            codexSnapshots.pipe(Stream.filter((provider) => provider.status === "error")),
-          );
+          // fromPubSub subscribes on the first pull, not when toPull returns. Arm it before each change.
+          const nextStatus = (status: "warning" | "error") =>
+            codexSnapshots.pipe(
+              Stream.filter((provider) => provider.status === status),
+              Stream.runHead,
+              Effect.map(Option.getOrThrow),
+              Effect.forkScoped({ startImmediately: true }),
+            );
+          const firstError = yield* nextStatus("error");
           const currentCodex = (yield* registry.getProviders).find(
             (provider) => provider.instanceId === "codex",
           );
           const initialCodex =
-            currentCodex?.status === "error" ? currentCodex : (yield* firstError)[0];
+            currentCodex?.status === "error" ? currentCodex : yield* Fiber.join(firstError);
           assert.strictEqual(initialCodex?.status, "error");
           assert.strictEqual(initialCodex?.installed, false);
           assert.deepStrictEqual(spawnedCommands, [firstMissing]);
 
-          const pendingRebuild = yield* Stream.toPull(
-            codexSnapshots.pipe(
-              Stream.filter((provider) => provider.status === "warning" && !provider.installed),
-            ),
-          );
+          const pendingRebuild = yield* nextStatus("warning");
           yield* serverSettings.updateSettings({
             providerInstances: {
               ...disabledDefaultSlots("claudeAgent", "cursor", "grok", "opencode"),
@@ -3512,12 +3553,10 @@ it.layer(
           yield* Deferred.succeed(allowLazySettingsStream, undefined);
 
           yield* Deferred.await(secondProbeStarted);
-          yield* pendingRebuild;
-          const rebuiltError = yield* Stream.toPull(
-            codexSnapshots.pipe(Stream.filter((provider) => provider.status === "error")),
-          );
+          assert.strictEqual((yield* Fiber.join(pendingRebuild)).installed, false);
+          const rebuiltError = yield* nextStatus("error");
           yield* Deferred.succeed(releaseSecondProbe, undefined);
-          const [reprobedCodex] = yield* rebuiltError;
+          const reprobedCodex = yield* Fiber.join(rebuiltError);
           assert.deepStrictEqual(spawnedCommands, [firstMissing, secondMissing]);
           assert.strictEqual(reprobedCodex?.status, "error");
           assert.strictEqual(reprobedCodex?.installed, false);
@@ -3751,6 +3790,7 @@ it.layer(
               },
             ],
           }),
+          { PATH: "" },
         );
         const catalogSlugs = new Set(BUNDLED_CLAUDE_MODEL_CATALOG.models.map((m) => m.model.slug));
         const added = status.models.filter((model) => !catalogSlugs.has(model.slug));
@@ -3993,6 +4033,7 @@ it.layer(
         const status = yield* checkClaudeProviderStatus(
           defaultClaudeSettings,
           claudeCapabilities(),
+          { PATH: "" },
         );
         assert.strictEqual(status.status, "ready");
         assert.strictEqual(status.auth.status, "authenticated");
