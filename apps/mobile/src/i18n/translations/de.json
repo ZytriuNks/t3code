@@ -8455,5 +8455,11 @@
   "ee89485a13f54afb": "Ein Live-Aktivitätslabel; abgeschlossene Tools werden archiviert. Für sanfte Ausgabe erforderlich.",
   "a24980ac0fc69726": "Unterhaltungsstruktur",
   "1a180dc37ee5efa9": "In neuem Thread fortfahren",
-  "861e7505c1463eeb": "Neuer Thread konnte nicht vorbereitet werden"
+  "861e7505c1463eeb": "Neuer Thread konnte nicht vorbereitet werden",
+  "29c32c0d377c403f": "Thread-Status gespeichert",
+  "954c7a3a15c74822": "Thread und seine Subagenten archiviert",
+  "681aa386aa2c21ff": "Thread und seine Subagenten aus dem Archiv entfernt",
+  "f947ad38ecfc30a1": "Thread und seine Subagenten aus T3 gelöscht",
+  "47ad5cffd665f254": ["Der Thread-Status ist gespeichert. Die Ressourcenbereinigung steht aus (", ["count"], ")."],
+  "7aaffa24369482c3": ["Der Thread-Status ist gespeichert. Die Ressourcenbereinigung erfordert Aufmerksamkeit (", ["count"], " fehlgeschlagen)."]
 }

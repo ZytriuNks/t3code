@@ -1,3 +1,5 @@
+import { resolveThreadLifecycleNoticeMessage } from "@t3tools/client-runtime/state/thread-lifecycle-result";
+import { useMessages } from "gt-react";
 import { expect, it } from "vite-plus/test";
 import { act, render } from "../../test/render";
 import { startAppLanguage, switchAppLanguage } from "../../test/appLocale";
@@ -14,6 +16,22 @@ function Probe() {
     </>
   );
 }
+
+function LifecycleProbe() {
+  const m = useMessages();
+  return <span>{resolveThreadLifecycleNoticeMessage(m, "thread.lifecycle.saved")}</span>;
+}
+
+it("resolves lifecycle feedback in the selected application language", async () => {
+  await startAppLanguage("de");
+  await using screen = await render(
+    <I18nProvider>
+      <LifecycleProbe />
+    </I18nProvider>,
+    { locale: false },
+  );
+  await expect.element(screen.getByText("Thread-Status gespeichert")).toBeVisible();
+});
 
 it("updates translated copy and the document language with the client preference", async () => {
   await startAppLanguage("zh-CN");

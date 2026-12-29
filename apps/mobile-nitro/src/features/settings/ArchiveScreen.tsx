@@ -15,7 +15,11 @@ import {
   createArchivedThreadSnapshotsAtomFamily,
   makeArchivedThreadsEnvironmentKey,
 } from "@t3tools/client-runtime/state/threads";
-import { threadDeleteWarning } from "@t3tools/client-runtime/state/thread-lifecycle-result";
+import {
+  resolveThreadLifecycleNotice,
+  resolveThreadLifecycleNoticeMessage,
+  threadDeleteWarning,
+} from "@t3tools/client-runtime/state/thread-lifecycle-result";
 import { isIndependentThread } from "@t3tools/client-runtime/state/thread-visibility";
 import { threadSearchSubject } from "@t3tools/client-runtime/state/thread-search";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
@@ -166,6 +170,20 @@ async function runThreadAction(
   });
   if (result._tag === "Success") {
     appAtomRegistry.refresh(archivedSnapshotAtom(thread.environmentId));
+    const notice = resolveThreadLifecycleNotice(
+      action,
+      result.value,
+      appAtomRegistry.get(environmentServerConfigsAtom).get(thread.environmentId)?.environment
+        .capabilities.threadLifecycleCascade,
+    );
+    if (notice !== null) {
+      void showAlert(
+        resolveThreadLifecycleNoticeMessage(mNow, notice.title),
+        notice.warning === null
+          ? ""
+          : resolveThreadLifecycleNoticeMessage(mNow, notice.warning, notice.count),
+      );
+    }
     return true;
   }
   const failure = squashAtomCommandFailure(result);

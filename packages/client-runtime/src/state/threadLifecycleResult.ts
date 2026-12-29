@@ -9,6 +9,37 @@ export const THREAD_LIFECYCLE_MESSAGES = threadLifecycleMessages satisfies {
   readonly "zh-CN": Readonly<Record<keyof typeof threadLifecycleMessages.en, string>>;
 };
 
+type ThreadLifecycleNoticeMessageKey =
+  | "thread.lifecycle.saved"
+  | "thread.lifecycle.archived"
+  | "thread.lifecycle.unarchived"
+  | "thread.lifecycle.deleted"
+  | "thread.lifecycle.cleanupPending"
+  | "thread.lifecycle.cleanupFailed";
+
+export function resolveThreadLifecycleNoticeMessage(
+  resolve: M,
+  key: ThreadLifecycleNoticeMessageKey,
+  count = 0,
+): string {
+  switch (key) {
+    case "thread.lifecycle.saved":
+      return resolve(msg("Thread state saved"));
+    case "thread.lifecycle.archived":
+      return resolve(msg("Thread and its subagents archived"));
+    case "thread.lifecycle.unarchived":
+      return resolve(msg("Thread and its subagents unarchived"));
+    case "thread.lifecycle.deleted":
+      return resolve(msg("Thread and its subagents deleted from T3"));
+    case "thread.lifecycle.cleanupPending":
+      return resolve(msg`The thread state is saved. Resource cleanup is pending (${{ count }}).`);
+    case "thread.lifecycle.cleanupFailed":
+      return resolve(
+        msg`The thread state is saved. Resource cleanup needs attention (${{ count }} failed).`,
+      );
+  }
+}
+
 export function threadDeleteWarning(
   resolve: M,
   targets: ReadonlyArray<{ readonly environmentId: EnvironmentId }>,

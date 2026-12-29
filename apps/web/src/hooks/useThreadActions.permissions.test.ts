@@ -403,12 +403,12 @@ describe("thread action permissions", () => {
     expect(state.requests).toEqual([
       { action: "archive", environmentId: secondary, input: { threadId: target.threadId } },
     ]);
-    expect(state.toasts).toContain("thread.lifecycle.archived");
+    expect(state.toasts).toContain("Thread and its subagents archived");
     _configs.mockReturnValue(new Map());
     state.toasts = [];
     await useThreadActions().unarchiveThread(target);
-    expect(state.toasts).toContain("thread.lifecycle.saved");
-    expect(state.toasts).not.toContain("thread.lifecycle.unarchived");
+    expect(state.toasts).toContain("Thread state saved");
+    expect(state.toasts).not.toContain("Thread and its subagents unarchived");
   });
 
   it.each(operations)("$name requires the target environment's grant", async ({ run }) => {
@@ -734,7 +734,9 @@ it.each([
       { action: "stopSession", environmentId: secondary, input: { threadId: target.threadId } },
       { action: "delete", environmentId: secondary, input: { threadId: target.threadId } },
     ]);
-    expect(state.toasts.includes("thread.lifecycle.deleted")).toBe(capability === true && metadata);
+    expect(state.toasts.includes("Thread and its subagents deleted from T3")).toBe(
+      capability === true && metadata,
+    );
   },
 );
 
@@ -806,8 +808,8 @@ it.each([
       })),
     );
     expect(state.requests.every(({ input }) => input.threadId === target.threadId)).toBe(true);
-    expect(state.toasts.filter((title) => title === "thread.lifecycle.deleted")).toHaveLength(
-      capability === true && metadata ? 2 : 0,
-    );
+    expect(
+      state.toasts.filter((title) => title === "Thread and its subagents deleted from T3"),
+    ).toHaveLength(capability === true && metadata ? 2 : 0);
   },
 );

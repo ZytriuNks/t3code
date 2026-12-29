@@ -8259,5 +8259,11 @@
   "ee89485a13f54afb": "Um rótulo de atividade ao vivo; ferramentas concluídas são arquivadas. Necessário para a saída suave.",
   "a24980ac0fc69726": "Estrutura da conversa",
   "1a180dc37ee5efa9": "Continuar em uma nova thread",
-  "861e7505c1463eeb": "Não foi possível preparar uma nova thread"
+  "861e7505c1463eeb": "Não foi possível preparar uma nova thread",
+  "29c32c0d377c403f": "Estado da thread salvo",
+  "954c7a3a15c74822": "Thread e seus subagentes arquivados",
+  "681aa386aa2c21ff": "Thread e seus subagentes desarquivados",
+  "f947ad38ecfc30a1": "Thread e seus subagentes excluídos do T3",
+  "47ad5cffd665f254": ["O estado da thread foi salvo. A limpeza de recursos está pendente (", ["count"], ")."],
+  "7aaffa24369482c3": ["O estado da thread foi salvo. A limpeza de recursos requer atenção (", ["count"], " falhas)."]
 }

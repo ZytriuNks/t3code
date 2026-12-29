@@ -12656,5 +12656,11 @@
   "014670be0bcb63bb": "Scroll up",
   "890143c6fec741e6": "Scroll down",
   "721b9f1ce4be4270": "Scroll up one line",
-  "06725204a0cdcf3b": "Scroll down one line"
+  "06725204a0cdcf3b": "Scroll down one line",
+  "29c32c0d377c403f": "Thread state saved",
+  "954c7a3a15c74822": "Thread and its subagents archived",
+  "681aa386aa2c21ff": "Thread and its subagents unarchived",
+  "f947ad38ecfc30a1": "Thread and its subagents deleted from T3",
+  "47ad5cffd665f254": ["The thread state is saved. Resource cleanup is pending (", ["count"], ")."],
+  "7aaffa24369482c3": ["The thread state is saved. Resource cleanup needs attention (", ["count"], " failed)."]
 }

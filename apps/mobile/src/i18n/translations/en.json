@@ -7803,5 +7803,11 @@
   "ee89485a13f54afb": "One live activity label; finished tools are archived. Required for smooth output.",
   "a24980ac0fc69726": "Conversation structure",
   "1a180dc37ee5efa9": "Continue in new thread",
-  "861e7505c1463eeb": "Could not prepare a new thread"
+  "861e7505c1463eeb": "Could not prepare a new thread",
+  "29c32c0d377c403f": "Thread state saved",
+  "954c7a3a15c74822": "Thread and its subagents archived",
+  "681aa386aa2c21ff": "Thread and its subagents unarchived",
+  "f947ad38ecfc30a1": "Thread and its subagents deleted from T3",
+  "47ad5cffd665f254": ["The thread state is saved. Resource cleanup is pending (", ["count"], ")."],
+  "7aaffa24369482c3": ["The thread state is saved. Resource cleanup needs attention (", ["count"], " failed)."]
 }

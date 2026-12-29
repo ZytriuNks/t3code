@@ -8295,5 +8295,11 @@
   "ee89485a13f54afb": "Una etiqueta de actividad en vivo; las herramientas terminadas se archivan. Obligatorio para la salida fluida.",
   "a24980ac0fc69726": "Estructura de la conversación",
   "1a180dc37ee5efa9": "Continuar en un hilo nuevo",
-  "861e7505c1463eeb": "No se pudo preparar un hilo nuevo"
+  "861e7505c1463eeb": "No se pudo preparar un hilo nuevo",
+  "29c32c0d377c403f": "Estado del hilo guardado",
+  "954c7a3a15c74822": "Hilo y sus subagentes archivados",
+  "681aa386aa2c21ff": "Hilo y sus subagentes desarchivados",
+  "f947ad38ecfc30a1": "Hilo y sus subagentes eliminados de T3",
+  "47ad5cffd665f254": ["El estado del hilo se ha guardado. La limpieza de recursos está pendiente (", ["count"], ")."],
+  "7aaffa24369482c3": ["El estado del hilo se ha guardado. La limpieza de recursos requiere atención (", ["count"], " fallos)."]
 }

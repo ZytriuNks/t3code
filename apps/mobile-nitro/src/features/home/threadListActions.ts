@@ -3,7 +3,11 @@ import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { isIndependentThread } from "@t3tools/client-runtime/state/thread-visibility";
-import { threadDeleteWarning } from "@t3tools/client-runtime/state/thread-lifecycle-result";
+import {
+  resolveThreadLifecycleNotice,
+  resolveThreadLifecycleNoticeMessage,
+  threadDeleteWarning,
+} from "@t3tools/client-runtime/state/thread-lifecycle-result";
 import { getThreadListOrderedSection } from "@t3tools/client-runtime/state/thread-list";
 import {
   createPendingThreadOrder,
@@ -186,6 +190,22 @@ async function executeAction(
     if (result._tag === "Failure") {
       alert(title, failureText(result.cause, m(ACTION_FAILURES[action])));
       return false;
+    }
+    if (action === "archive" || action === "delete") {
+      const notice = resolveThreadLifecycleNotice(
+        action,
+        result.value,
+        appAtomRegistry.get(environmentServerConfigsAtom).get(thread.environmentId)?.environment
+          .capabilities.threadLifecycleCascade,
+      );
+      if (notice !== null) {
+        alert(
+          resolveThreadLifecycleNoticeMessage(m, notice.title),
+          notice.warning === null
+            ? ""
+            : resolveThreadLifecycleNoticeMessage(m, notice.warning, notice.count),
+        );
+      }
     }
     options.onSucceeded?.(result.value);
     if (action === "archive" || action === "delete") {

@@ -13150,5 +13150,11 @@
   "014670be0bcb63bb": "Rolar para cima",
   "890143c6fec741e6": "Rolar para baixo",
   "721b9f1ce4be4270": "Rolar uma linha para cima",
-  "06725204a0cdcf3b": "Rolar uma linha para baixo"
+  "06725204a0cdcf3b": "Rolar uma linha para baixo",
+  "29c32c0d377c403f": "Estado da thread salvo",
+  "954c7a3a15c74822": "Thread e seus subagentes arquivados",
+  "681aa386aa2c21ff": "Thread e seus subagentes desarquivados",
+  "f947ad38ecfc30a1": "Thread e seus subagentes excluídos do T3",
+  "47ad5cffd665f254": ["O estado da thread foi salvo. A limpeza de recursos está pendente (", ["count"], ")."],
+  "7aaffa24369482c3": ["O estado da thread foi salvo. A limpeza de recursos requer atenção (", ["count"], " falhas)."]
 }

@@ -13444,5 +13444,11 @@
   "014670be0bcb63bb": "Nach oben scrollen",
   "890143c6fec741e6": "Nach unten scrollen",
   "721b9f1ce4be4270": "Eine Zeile nach oben scrollen",
-  "06725204a0cdcf3b": "Eine Zeile nach unten scrollen"
+  "06725204a0cdcf3b": "Eine Zeile nach unten scrollen",
+  "29c32c0d377c403f": "Thread-Status gespeichert",
+  "954c7a3a15c74822": "Thread und seine Subagenten archiviert",
+  "681aa386aa2c21ff": "Thread und seine Subagenten aus dem Archiv entfernt",
+  "f947ad38ecfc30a1": "Thread und seine Subagenten aus T3 gelöscht",
+  "47ad5cffd665f254": ["Der Thread-Status ist gespeichert. Die Ressourcenbereinigung steht aus (", ["count"], ")."],
+  "7aaffa24369482c3": ["Der Thread-Status ist gespeichert. Die Ressourcenbereinigung erfordert Aufmerksamkeit (", ["count"], " fehlgeschlagen)."]
 }

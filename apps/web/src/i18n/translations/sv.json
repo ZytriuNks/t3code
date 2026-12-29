@@ -12930,5 +12930,11 @@
   "014670be0bcb63bb": "Rulla upp",
   "890143c6fec741e6": "Rulla ned",
   "721b9f1ce4be4270": "Rulla upp en rad",
-  "06725204a0cdcf3b": "Rulla ned en rad"
+  "06725204a0cdcf3b": "Rulla ned en rad",
+  "29c32c0d377c403f": "Trådens status har sparats",
+  "954c7a3a15c74822": "Tråden och dess underagenter har arkiverats",
+  "681aa386aa2c21ff": "Tråden och dess underagenter har avarkiverats",
+  "f947ad38ecfc30a1": "Tråden och dess underagenter har raderats från T3",
+  "47ad5cffd665f254": ["Trådens status har sparats. Rensning av resurser väntar (", ["count"], ")."],
+  "7aaffa24369482c3": ["Trådens status har sparats. Rensning av resurser kräver åtgärd (", ["count"], " misslyckade)."]
 }

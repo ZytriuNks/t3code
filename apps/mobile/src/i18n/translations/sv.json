@@ -8055,5 +8055,11 @@
   "ee89485a13f54afb": "En liveaktivitetsetikett; avslutade verktyg arkiveras. Krävs för mjuk utdata.",
   "a24980ac0fc69726": "Konversationsstruktur",
   "1a180dc37ee5efa9": "Fortsätt i en ny tråd",
-  "861e7505c1463eeb": "Det gick inte att förbereda en ny tråd"
+  "861e7505c1463eeb": "Det gick inte att förbereda en ny tråd",
+  "29c32c0d377c403f": "Trådens status har sparats",
+  "954c7a3a15c74822": "Tråden och dess underagenter har arkiverats",
+  "681aa386aa2c21ff": "Tråden och dess underagenter har avarkiverats",
+  "f947ad38ecfc30a1": "Tråden och dess underagenter har raderats från T3",
+  "47ad5cffd665f254": ["Trådens status har sparats. Rensning av resurser väntar (", ["count"], ")."],
+  "7aaffa24369482c3": ["Trådens status har sparats. Rensning av resurser kräver åtgärd (", ["count"], " misslyckade)."]
 }

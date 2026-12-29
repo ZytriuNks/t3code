@@ -8913,5 +8913,11 @@
   "ee89485a13f54afb": "Jedna etykieta bieżącej aktywności; zakończone narzędzia są archiwizowane. Wymagane dla płynnego wyjścia.",
   "a24980ac0fc69726": "Struktura rozmowy",
   "1a180dc37ee5efa9": "Kontynuuj w nowym wątku",
-  "861e7505c1463eeb": "Nie udało się przygotować nowego wątku"
+  "861e7505c1463eeb": "Nie udało się przygotować nowego wątku",
+  "29c32c0d377c403f": "Stan wątku zapisany",
+  "954c7a3a15c74822": "Wątek i jego subagenci zarchiwizowani",
+  "681aa386aa2c21ff": "Wątek i jego subagenci przywróceni z archiwum",
+  "f947ad38ecfc30a1": "Wątek i jego subagenci usunięci z T3",
+  "47ad5cffd665f254": ["Stan wątku został zapisany. Czyszczenie zasobów oczekuje (", ["count"], ")."],
+  "7aaffa24369482c3": ["Stan wątku został zapisany. Czyszczenie zasobów wymaga uwagi (", ["count"], " nieudanych)."]
 }

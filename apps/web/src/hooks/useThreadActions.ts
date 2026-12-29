@@ -13,8 +13,10 @@ import {
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { canSnooze, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
-import { resolveThreadLifecycleNotice } from "@t3tools/client-runtime/state/thread-lifecycle-result";
-import { useI18n } from "../i18n/I18nProvider";
+import {
+  resolveThreadLifecycleNotice,
+  resolveThreadLifecycleNoticeMessage,
+} from "@t3tools/client-runtime/state/thread-lifecycle-result";
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
@@ -368,7 +370,6 @@ function threadOperationFailure(target: ScopedThreadRef, m: M) {
 
 export function useThreadActions() {
   const m = useMessages();
-  const { t } = useI18n();
   const showLifecycleResult = (
     operation: "archive" | "unarchive" | "delete",
     target: ScopedThreadRef,
@@ -384,10 +385,12 @@ export function useThreadActions() {
     toastManager.add(
       stackedThreadToast({
         type: notice.warning === null ? "success" : "warning",
-        title: t(notice.title),
+        title: resolveThreadLifecycleNoticeMessage(m, notice.title),
         ...(notice.warning === null
           ? {}
-          : { description: t(notice.warning, { count: notice.count }) }),
+          : {
+              description: resolveThreadLifecycleNoticeMessage(m, notice.warning, notice.count),
+            }),
       }),
     );
   };

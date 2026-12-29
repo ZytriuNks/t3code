@@ -14004,5 +14004,11 @@
   "014670be0bcb63bb": "Przewiń w górę",
   "890143c6fec741e6": "Przewiń w dół",
   "721b9f1ce4be4270": "Przewiń o jeden wiersz w górę",
-  "06725204a0cdcf3b": "Przewiń o jeden wiersz w dół"
+  "06725204a0cdcf3b": "Przewiń o jeden wiersz w dół",
+  "29c32c0d377c403f": "Stan wątku zapisany",
+  "954c7a3a15c74822": "Wątek i jego subagenci zarchiwizowani",
+  "681aa386aa2c21ff": "Wątek i jego subagenci przywróceni z archiwum",
+  "f947ad38ecfc30a1": "Wątek i jego subagenci usunięci z T3",
+  "47ad5cffd665f254": ["Stan wątku został zapisany. Czyszczenie zasobów oczekuje (", ["count"], ")."],
+  "7aaffa24369482c3": ["Stan wątku został zapisany. Czyszczenie zasobów wymaga uwagi (", ["count"], " nieudanych)."]
 }

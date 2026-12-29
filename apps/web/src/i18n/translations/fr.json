@@ -13249,5 +13249,11 @@
   "014670be0bcb63bb": "Faire défiler vers le haut",
   "890143c6fec741e6": "Faire défiler vers le bas",
   "721b9f1ce4be4270": "Faire défiler d’une ligne vers le haut",
-  "06725204a0cdcf3b": "Faire défiler d’une ligne vers le bas"
+  "06725204a0cdcf3b": "Faire défiler d’une ligne vers le bas",
+  "29c32c0d377c403f": "État du thread enregistré",
+  "954c7a3a15c74822": "Thread et ses sous-agents archivés",
+  "681aa386aa2c21ff": "Thread et ses sous-agents désarchivés",
+  "f947ad38ecfc30a1": "Thread et ses sous-agents supprimés de T3",
+  "47ad5cffd665f254": ["L’état du thread est enregistré. Le nettoyage des ressources est en attente (", ["count"], ")."],
+  "7aaffa24369482c3": ["L’état du thread est enregistré. Le nettoyage des ressources nécessite une intervention (", ["count"], " échecs)."]
 }

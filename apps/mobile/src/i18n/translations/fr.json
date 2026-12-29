@@ -8315,5 +8315,11 @@
   "ee89485a13f54afb": "Un seul libellé d’activité en direct ; les outils terminés sont archivés. Requis pour la sortie fluide.",
   "a24980ac0fc69726": "Structure de la conversation",
   "1a180dc37ee5efa9": "Continuer dans un nouveau fil",
-  "861e7505c1463eeb": "Impossible de préparer un nouveau fil"
+  "861e7505c1463eeb": "Impossible de préparer un nouveau fil",
+  "29c32c0d377c403f": "État du thread enregistré",
+  "954c7a3a15c74822": "Thread et ses sous-agents archivés",
+  "681aa386aa2c21ff": "Thread et ses sous-agents désarchivés",
+  "f947ad38ecfc30a1": "Thread et ses sous-agents supprimés de T3",
+  "47ad5cffd665f254": ["L’état du thread est enregistré. Le nettoyage des ressources est en attente (", ["count"], ")."],
+  "7aaffa24369482c3": ["L’état du thread est enregistré. Le nettoyage des ressources nécessite une intervention (", ["count"], " échecs)."]
 }

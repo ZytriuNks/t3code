@@ -5,8 +5,8 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import { isIndependentThread } from "@t3tools/client-runtime/state/thread-visibility";
 import {
   resolveThreadLifecycleNotice,
+  resolveThreadLifecycleNoticeMessage,
   threadDeleteWarning,
-  THREAD_LIFECYCLE_MESSAGES,
 } from "@t3tools/client-runtime/state/thread-lifecycle-result";
 import { getThreadListOrderedSection } from "@t3tools/client-runtime/state/thread-list";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
@@ -256,15 +256,11 @@ function useThreadActionExecutor(
             .capabilities.threadLifecycleCascade,
         );
         if (notice !== null) {
-          const copy =
-            THREAD_LIFECYCLE_MESSAGES[
-              Intl.DateTimeFormat().resolvedOptions().locale.startsWith("zh") ? "zh-CN" : "en"
-            ];
           Dialog.alert(
-            copy[notice.title],
+            resolveThreadLifecycleNoticeMessage(m, notice.title),
             notice.warning === null
               ? ""
-              : copy[notice.warning].replace("{count}", String(notice.count)),
+              : resolveThreadLifecycleNoticeMessage(m, notice.warning, notice.count),
           );
         }
       }

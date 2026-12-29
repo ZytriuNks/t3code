@@ -13190,5 +13190,11 @@
   "014670be0bcb63bb": "Desplazar hacia arriba",
   "890143c6fec741e6": "Desplazar hacia abajo",
   "721b9f1ce4be4270": "Desplazar una línea hacia arriba",
-  "06725204a0cdcf3b": "Desplazar una línea hacia abajo"
+  "06725204a0cdcf3b": "Desplazar una línea hacia abajo",
+  "29c32c0d377c403f": "Estado del hilo guardado",
+  "954c7a3a15c74822": "Hilo y sus subagentes archivados",
+  "681aa386aa2c21ff": "Hilo y sus subagentes desarchivados",
+  "f947ad38ecfc30a1": "Hilo y sus subagentes eliminados de T3",
+  "47ad5cffd665f254": ["El estado del hilo se ha guardado. La limpieza de recursos está pendiente (", ["count"], ")."],
+  "7aaffa24369482c3": ["El estado del hilo se ha guardado. La limpieza de recursos requiere atención (", ["count"], " fallos)."]
 }
