@@ -2012,6 +2012,8 @@ it.live.each([
       const project = yield* repository("app");
       const dependency = yield* repository("app/vendor/lib");
       state.workspaceRoot = project;
+      // This fixture removes a checkout directly, bypassing the driver's cancellation of index refreshes.
+      state.refreshIndexBeforeReturning = true;
       const { taskFolder } = yield* create("feature");
       assert.lengthOf(taskFolder.repositories, 1);
       const worktree = path.join(taskFolder.projectPath, "vendor", "lib");

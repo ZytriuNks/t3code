@@ -143,6 +143,8 @@ const makeLaunchFixture = (options: LaunchFixtureOptions) => {
         workspaceRoot: options.workspaceRoot,
         trackedFolders: [],
         thread: null,
+        // The launch scope can release its temporary worktrees immediately after a branch change.
+        refreshIndexBeforeReturning: true,
       }).pipe(Layer.orDie),
     Layer.effect(
       ManagedProjectFolders.ManagedProjectFolders,
