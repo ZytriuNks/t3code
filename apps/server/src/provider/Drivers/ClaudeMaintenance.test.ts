@@ -1,4 +1,4 @@
-import * as NodeServices from "@effect/platform-node/NodeServices";
+import { layerPosixLaunchers } from "../../cli/posixLaunchers.testkit.ts";
 import { expect, it } from "@effect/vitest";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
@@ -122,7 +122,7 @@ const fixture = Effect.fn("ClaudeMaintenance.test.fixture")(function* (
   };
 });
 
-it.layer(NodeServices.layer)("ClaudeMaintenance", (it) => {
+it.layer(layerPosixLaunchers)("ClaudeMaintenance", (it) => {
   it.effect.each([
     {
       name: "stable channel",

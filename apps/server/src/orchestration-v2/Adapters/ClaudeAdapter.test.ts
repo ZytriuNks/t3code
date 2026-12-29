@@ -64,6 +64,7 @@ import {
 } from "@t3tools/provider-core/server/orchestrationInstructions";
 import * as AdapterHarness from "@t3tools/provider-testing/adapterHarness";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import { formatClaudeResumeCompactionQuestion } from "@t3tools/shared/claudeCompaction";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { mcpAppFromToolItem, toolOutputImages } from "@t3tools/shared/toolOutput";
@@ -518,7 +519,13 @@ it.effect("keeps the newer MCP catalog across sessions and excludes echoed crede
         API_KEY: "private-key",
       }).map(([name, value]) => ({ name, value, sensitive: true }));
       env.push({ name: "GITHUB_TOOLSETS", value: "repos", sensitive: false });
+      const exits: Promise<void>[] = [];
       const prepared = yield* prepareClaudeStdio({
+        track: () => {
+          const exited = Promise.withResolvers<void>();
+          exits.push(exited.promise);
+          return exited.resolve;
+        },
         session: makeMcpSession(ThreadId.make("thread-catalog"), {
           tools: {
             servers: [{ name: "files", transport: { type: "stdio", command, args, env } }],
@@ -542,7 +549,14 @@ it.effect("keeps the newer MCP catalog across sessions and excludes echoed crede
         pid: () => undefined,
       });
       assert.isDefined(prepared);
-      yield* Effect.addFinalizer(() => Effect.sync(prepared.close));
+      // close 仅发出 EOF；子进程退出前 Windows 仍占用工作目录。
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(prepared.close).pipe(
+          Effect.andThen(() =>
+            Effect.forEach(exits, (exit) => Effect.promise(() => exit), { discard: true }),
+          ),
+        ),
+      );
       const [route] = routes.values();
       assert.isDefined(route);
       const post = (method: string, name?: string) =>
@@ -583,7 +597,7 @@ it.effect(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const x = yield* fs.makeTempDirectoryScoped({ prefix: "t3-claude-storage-X-" });
-      const y = yield* fs.makeTempDirectoryScoped({ prefix: "t3-claude-storage-Y-" });
+      const { CLAUDE_CONFIG_DIR: y } = yield* savedClaudeHome("same-native");
       const first = yield* makeClaudeHarness({
         settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath: x },
         environment: { CLAUDE_CONFIG_DIR: y },
@@ -3303,6 +3317,9 @@ describe("ClaudeAdapter attachments, native fork & background compaction", () =>
       const configDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-root-" });
       const sourceCursor = "aaaaaaaa-0000-4000-8000-000000000002";
       const projectDir = NodePath.join(configDir, "projects", "-old-workspace");
+      const newWorkspace = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-claude-new-workspace-",
+      });
       yield* fileSystem.makeDirectory(projectDir, { recursive: true });
       const entry = (uuid: string, parentUuid: string | null, message: unknown) => ({
         type: parentUuid === null ? "user" : "assistant",
@@ -3341,6 +3358,7 @@ describe("ClaudeAdapter attachments, native fork & background compaction", () =>
       );
       const h = yield* makeClaudeHarness({
         environment: { CLAUDE_CONFIG_DIR: configDir },
+        runtimePolicy: { cwd: newWorkspace },
         query: { onForkSession: realRunner.forkSession },
       });
       const now = yield* DateTime.now;
@@ -3394,7 +3412,7 @@ describe("ClaudeAdapter attachments, native fork & background compaction", () =>
       });
       assert.equal(h.claude.latestOptions()?.resume, forkedSessionId);
       assert.isUndefined(h.claude.latestOptions()?.sessionId);
-      assert.equal(h.claude.latestOptions()?.cwd, NodePath.resolve("/workspace"));
+      assert.equal(h.claude.latestOptions()?.cwd, newWorkspace);
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
@@ -4981,12 +4999,14 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "claude-program-" });
-      const link = NodePath.join(root, "claude");
+      const windows = (yield* HostProcess.Platform) === "win32";
+      const link = NodePath.join(root, windows ? "claude.exe" : "claude");
       const install = (version: string) => {
         const file = NodePath.join(root, version);
         NodeFS.writeFileSync(file, "#!/bin/sh\n", { mode: 0o755 });
         NodeFS.rmSync(link, { force: true });
-        NodeFS.symlinkSync(file, link);
+        if (windows && !symlinksSupported) NodeFS.linkSync(file, link);
+        else NodeFS.symlinkSync(file, link);
       };
       install("1.0.0");
 
@@ -12139,7 +12159,9 @@ describe("ClaudeAdapter subagents, workflows & native goals", () => {
   const makeWorkflowHarness = (options: ClaudeHarnessOptions = {}) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
-      const configDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-wf-" });
+      const configDir =
+        options.environment?.CLAUDE_CONFIG_DIR ??
+        (yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-wf-" }));
       const transcriptDir = NodePath.join(configDir, "projects", "workflow");
       yield* fileSystem.makeDirectory(transcriptDir, { recursive: true });
       yield* fileSystem.writeFileString(
@@ -12911,11 +12933,16 @@ describe("ClaudeAdapter subagents, workflows & native goals", () => {
           }),
         );
 
-        // Re-reading across restart produces identical deterministic item ids
+        // 重启必须复用同一存储根；另一个根中的相同原生 ID 对应另一会话。
+        const configDir = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "t3-claude-wf-restart-",
+        });
         const runOnce = Effect.fnUntraced(function* (attemptId: string) {
           return yield* Effect.scoped(
             Effect.gen(function* () {
-              const h = yield* makeWorkflowHarness();
+              const h = yield* makeWorkflowHarness({
+                environment: { CLAUDE_CONFIG_DIR: configDir },
+              });
               yield* fileSystem.writeFileString(
                 NodePath.join(h.transcriptDir, "agent-a1.jsonl"),
                 memberTranscript,

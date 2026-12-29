@@ -7,6 +7,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as FileSystem from "effect/FileSystem";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
+import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import * as Effect from "effect/Effect";
 
 import {
@@ -193,20 +194,29 @@ describe("claudeProgramReader", () => {
     const fileSystem = yield* FileSystem.FileSystem;
     const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "claude-program-" });
     const bin = NodePath.join(root, "bin");
-    const link = NodePath.join(bin, "claude");
+    const windows = (yield* HostProcess.Platform) === "win32";
+    const name = windows ? "claude.exe" : "claude";
+    const link = NodePath.join(bin, name);
     const version = (name: string) => {
       const file = NodePath.join(root, "versions", name);
       NodeFS.mkdirSync(NodePath.dirname(file), { recursive: true });
       NodeFS.writeFileSync(file, "#!/bin/sh\n", { mode: 0o755 });
       return file;
     };
-    NodeFS.mkdirSync(bin);
-    NodeFS.symlinkSync(version("1.0.0"), link);
+    // 无文件链接权限时通过真实目录联接切换版本，仍须通过 PATH 找到新的可执行文件。
+    const useJunction = windows && !symlinksSupported;
+    const install = (release: string) => {
+      const target = version(useJunction ? NodePath.join(release, name) : release);
+      if (useJunction) NodeFS.symlinkSync(NodePath.dirname(target), bin, "junction");
+      else NodeFS.symlinkSync(target, link);
+    };
+    if (!useJunction) NodeFS.mkdirSync(bin);
+    install("1.0.0");
     return {
       bin,
       update: () => {
-        NodeFS.unlinkSync(link);
-        NodeFS.symlinkSync(version("1.0.1"), link);
+        NodeFS.rmSync(useJunction ? bin : link);
+        install("1.0.1");
       },
     };
   });
@@ -215,7 +225,7 @@ describe("claudeProgramReader", () => {
     Effect.scoped(
       Effect.gen(function* () {
         const { bin, update } = yield* makeInstall;
-        const readProgram = yield* claudeProgramReader("claude", { PATH: bin });
+        const readProgram = yield* claudeProgramReader("claude", { PATH: bin, PATHEXT: ".EXE" });
         const startedFrom = yield* readProgram;
         expect(startedFrom).toBeDefined();
         expect(claudeProgramWasReplaced(startedFrom, yield* readProgram)).toBe(false);
