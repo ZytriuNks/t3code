@@ -12,6 +12,7 @@ import { CommandId, EventId, ThreadId, type ProjectId } from "@t3tools/contracts
 import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { linkTestDirectory } from "@t3tools/shared/testing/symlinks";
 import * as NetService from "@t3tools/shared/Net";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -225,14 +226,15 @@ it.effect(
 
 it.effect("renames and removes a project added through a symlink by its real folder", () =>
   Effect.gen(function* () {
-    const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-v2-project-cli-"));
-    const realRoot = NodeFS.realpathSync(
-      NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-v2-project-real-")),
-    );
+    const fs = yield* FileSystem.FileSystem;
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-v2-project-alias-" });
+    const baseDir = NodePath.join(root, "base");
+    const realRoot = NodePath.join(yield* fs.realPath(root), "project");
+    yield* fs.makeDirectory(realRoot);
     const linkRoot = `${realRoot}-link`;
     const otherLinkRoot = `${realRoot}-other-link`;
-    NodeFS.symlinkSync(realRoot, linkRoot, "dir");
-    NodeFS.symlinkSync(realRoot, otherLinkRoot, "dir");
+    yield* linkTestDirectory(realRoot, linkRoot);
+    yield* linkTestDirectory(realRoot, otherLinkRoot);
 
     yield* runCli(["project", "add", linkRoot, "--base-dir", baseDir]);
     yield* runCli(["project", "add", otherLinkRoot, "--base-dir", baseDir]);

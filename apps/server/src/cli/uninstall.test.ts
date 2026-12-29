@@ -2,6 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
+import { layerPosixLaunchers } from "./posixLaunchers.testkit.ts";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -160,7 +161,7 @@ it.layer(layerTest)("t3 uninstall command", (it) => {
   );
 });
 
-it.layer(NodeServices.layer)("t3 uninstall launcher", (it) => {
+it.layer(layerPosixLaunchers)("t3 uninstall launcher", (it) => {
   it.effect("claims only a launcher that points into this home's runtime tree", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

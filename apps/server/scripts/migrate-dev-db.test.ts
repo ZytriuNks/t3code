@@ -9,6 +9,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { runMigrations } from "../src/persistence/Migrations.ts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { linkTestDirectory, symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import { dropResumableFamilies, runMigrateDevDb } from "./migrate-dev-db.ts";
 
 const withDatabase = <A, E, R>(
@@ -292,8 +294,12 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layerDigest))("migrate-dev-d
       const live = path.join(sharedHome, "userdata", "statev2.sqlite");
       yield* fs.makeDirectory(path.dirname(live), { recursive: true });
       yield* fs.rename(fixture, live);
-      const symlink = path.join(elsewhere, "statev2.sqlite");
-      yield* fs.symlink(live, symlink);
+      const alias = path.join(elsewhere, "linked-userdata");
+      const viaDirectory = (yield* HostProcess.isWindows) && !symlinksSupported;
+      const symlink = path.join(viaDirectory ? alias : elsewhere, "statev2.sqlite");
+      if (viaDirectory) yield* linkTestDirectory(path.dirname(live), alias);
+      else yield* fs.symlink(live, symlink);
+      assert.equal(yield* fs.realPath(symlink), yield* fs.realPath(live));
       // A hard link has its own path; only the file's identity gives it away.
       const hardLink = path.join(elsewhere, "copy.sqlite");
       yield* fs.link(live, hardLink);
