@@ -49,6 +49,9 @@ const sh = (cwd: string, args: ReadonlyArray<string>) =>
   );
 
 /** `git status --porcelain`, sorted; untrimmed, since its first column is a space. */
+const normalizeGitConfigPath = (value: string) => value.replaceAll("\\", "/");
+
+/** `git status --porcelain`, sorted; untrimmed, since its first column is a space. */
 const status = (cwd: string) =>
   VcsProcess.VcsProcess.pipe(
     Effect.flatMap((processes) =>
@@ -1081,15 +1084,23 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
           yield* fileSystem.makeDirectory(templateDir, { recursive: true });
           yield* fileSystem.writeFileString(
             path.join(templateDir, "config"),
-            `[hook "t3template"]\n\tevent = reference-transaction\n\tcommand = touch "${hookMarker}"\n`,
+            `[hook "t3template"]\n\tevent = reference-transaction\n\tcommand = touch "${normalizeGitConfigPath(hookMarker)}"\n`,
           );
           yield* fileSystem.writeFileString(
             scopedHookConfig,
-            `[hook "t3scoped"]\n\tevent = post-checkout\n\tcommand = touch "${hookMarker}"\n`,
+            `[hook "t3scoped"]\n\tevent = post-checkout\n\tcommand = touch "${normalizeGitConfigPath(hookMarker)}"\n`,
           );
           yield* sh(relBox, ["config", "hook.t3test.event", "post-checkout"]);
-          yield* sh(relBox, ["config", "hook.t3test.command", `touch "${hookMarker}"`]);
-          yield* sh(relBox, ["config", "includeIf.onbranch:rel-branch.path", scopedHookConfig]);
+          yield* sh(relBox, [
+            "config",
+            "hook.t3test.command",
+            `touch "${normalizeGitConfigPath(hookMarker)}"`,
+          ]);
+          yield* sh(relBox, [
+            "config",
+            "includeIf.onbranch:rel-branch.path",
+            normalizeGitConfigPath(scopedHookConfig),
+          ]);
 
           const baseProcesses = yield* VcsProcess.VcsProcess;
           const templateVcsLayer = Layer.succeed(
@@ -1888,7 +1899,7 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
         yield* fileSystem.makeDirectory(globalHooks);
         yield* fileSystem.writeFileString(
           path.join(home, "gitconfig"),
-          `[core]\n\thooksPath = ${globalHooks}\n`,
+          `[core]\n\thooksPath = ${normalizeGitConfigPath(globalHooks)}\n`,
         );
         const env = process.env;
         const previousGlobal = env.GIT_CONFIG_GLOBAL;
@@ -1911,7 +1922,7 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
               "--git-common-dir",
             ]);
             const hooks = path.join(gitDir, "hooks");
-            yield* sh(repo, ["config", "core.hooksPath", hooks]);
+            yield* sh(repo, ["config", "core.hooksPath", normalizeGitConfigPath(hooks)]);
             const hook = path.join(hooks, name);
             yield* fileSystem.makeDirectory(hooks, { recursive: true });
             yield* fileSystem.writeFileString(hook, `#!/bin/sh\ntouch "${ran}"\nexit 1\n`);
@@ -2036,7 +2047,7 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
         yield* workOnLaptop(laptop);
         const packed = yield* handoff.pack({ cwd: laptop, handoffId: "h4", outDir });
         assert.isFalse(
-          (yield* sh(packed.bundlePath.replace(/\/[^/]+$/, ""), [
+          (yield* sh(path.dirname(packed.bundlePath), [
             "bundle",
             "list-heads",
             packed.bundlePath,
