@@ -153,7 +153,7 @@ describe("CursorAdapter replay testkit", () => {
           assert.isTrue(isCursorReplayFrameMismatchError(error.cause));
           if (isCursorReplayFrameMismatchError(error.cause)) {
             assert.deepEqual(error.cause.expected, {
-              type: "run.cancel",
+              type: "run.cancel | run.steer",
               runId,
             });
             assert.deepEqual(error.cause.actual, {

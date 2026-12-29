@@ -50,6 +50,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as TestClock from "effect/testing/TestClock";
@@ -4181,6 +4182,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
     (external) =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
+        const host = yield* Path.Path;
         const attachmentsDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3 oc2 #images-" });
         const [screenshot, chart, missing, unsupported] = [
           imgAttach("12345678", "screen shot.png"),
@@ -4239,9 +4241,9 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
             text: [
               i === 0 ? "What is in this image?" : "And this one?",
               `[Attached image "${attachment.name}" is saved at: ${path}]`,
-              `[Attached image "missing.png" is saved at: ${attachmentsDir}/${missing.id}.png]`,
-              `[Attached image "diagram.svg" is saved at: ${attachmentsDir}/${unsupported.id}.svg]`,
-              `[Attached file "requirements.pdf" is saved at: ${attachmentsDir}/${doc.id}.pdf]`,
+              `[Attached image "missing.png" is saved at: ${host.join(attachmentsDir, `${missing.id}.png`)}]`,
+              `[Attached image "diagram.svg" is saved at: ${host.join(attachmentsDir, `${unsupported.id}.svg`)}]`,
+              `[Attached file "requirements.pdf" is saved at: ${host.join(attachmentsDir, `${doc.id}.pdf`)}]`,
             ].join("\n\n"),
           });
           if (external) assert.notProperty(prompts[i], "files");

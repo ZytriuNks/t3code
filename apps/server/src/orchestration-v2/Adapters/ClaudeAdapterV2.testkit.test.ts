@@ -42,40 +42,6 @@ const isClaudeReplayIncompleteError = Schema.is(ClaudeReplayIncompleteError);
 const isClaudeReplayRuntimeExitError = Schema.is(ClaudeReplayRuntimeExitError);
 const isClaudeReplayUnexpectedOutboundError = Schema.is(ClaudeReplayUnexpectedOutboundError);
 
-const claudeSdkMock = vi.hoisted(() => {
-  const close = vi.fn();
-  const interrupt = vi.fn(async () => {});
-  let prompt: AsyncIterable<unknown> | undefined;
-  const query = vi.fn((input: { readonly prompt: AsyncIterable<unknown> }) => {
-    prompt = input.prompt;
-    return {
-      [Symbol.asyncIterator]: () => ({
-        next: async () => ({ done: true as const, value: undefined }),
-      }),
-      close,
-      interrupt,
-    };
-  });
-
-  return {
-    close,
-    interrupt,
-    getPrompt: () => prompt,
-    query,
-    reset: () => {
-      close.mockClear();
-      interrupt.mockClear();
-      query.mockClear();
-      prompt = undefined;
-    },
-  };
-});
-
-vi.mock("@anthropic-ai/claude-agent-sdk", () => ({
-  forkSession: vi.fn(),
-  query: claudeSdkMock.query,
-}));
-
 function makeGatedReplaySession() {
   const options = {
     model: "claude-sonnet-4-6",
@@ -720,12 +686,24 @@ describe("ClaudeAdapter replay testkit", () => {
 
   it.effect("closes an interrupted recording and emits runtime_exit when no tool use arrives", () =>
     Effect.gen(function* () {
-      claudeSdkMock.reset();
+      let prompt: AsyncIterable<SDKUserMessage> | undefined;
+      const close = vi.fn();
+      const interrupt = vi.fn(async () => undefined);
       const entries: Array<ProviderReplayEntry> = [];
 
       const recordingExit = yield* Effect.exit(
         Effect.promise(() =>
           recordInterruptedClaudeQuery({
+            openQuery: async (request) => {
+              prompt = request.prompt;
+              return {
+                [Symbol.asyncIterator]: () => ({
+                  next: async () => ({ done: true as const, value: undefined }),
+                }),
+                close,
+                interrupt,
+              };
+            },
             scenario: "interrupt-without-tool-use",
             prompt: "use a tool",
             modelSelection: {
@@ -745,13 +723,13 @@ describe("ClaudeAdapter replay testkit", () => {
       );
       assert.isTrue(Exit.isFailure(recordingExit));
 
-      assert.equal(claudeSdkMock.close.mock.calls.length, 1);
+      assert.equal(close.mock.calls.length, 1);
+      assert.equal(interrupt.mock.calls.length, 0);
       assert.deepInclude(entries.at(-1), {
         type: "runtime_exit",
         status: "error",
       });
 
-      const prompt = claudeSdkMock.getPrompt();
       assert.isDefined(prompt);
       const promptIterator = prompt[Symbol.asyncIterator]();
       assert.isFalse((yield* Effect.promise(() => promptIterator.next())).done);
@@ -791,7 +769,7 @@ describe("ClaudeAdapter replay testkit", () => {
     Effect.gen(function* () {
       const rawTranscript = yield* readProviderReplayTranscript(
         new URL(
-          "../testkit/fixtures/tool_call_denied_write/claude_transcript.ndjson",
+          "../../../testkit/fixtures/tool_call_denied_write/claude_transcript.ndjson",
           import.meta.url,
         ),
       ).pipe(Effect.provide(NodeServices.layer));

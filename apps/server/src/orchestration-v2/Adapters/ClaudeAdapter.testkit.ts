@@ -2054,6 +2054,10 @@ async function recordClaudeResumeAtCursorQuery(input: {
 }
 
 export async function recordInterruptedClaudeQuery(input: {
+  readonly openQuery: (request: {
+    readonly prompt: AsyncIterable<SDKUserMessage>;
+    readonly options: ClaudeAdapter.ClaudeAgentSdkQueryOptions;
+  }) => Promise<AsyncIterable<SDKMessage> & Pick<ReturnType<typeof query>, "close" | "interrupt">>;
   readonly scenario: string;
   readonly prompt: string;
   readonly modelSelection: ModelSelection;
@@ -2098,7 +2102,7 @@ export async function recordInterruptedClaudeQuery(input: {
     label: input.queryOpenLabel,
     frame: makeClaudeQueryOpenFrame({ options }),
   });
-  const runtime = await openRecordingQuery({
+  const runtime = await input.openQuery({
     prompt: promptQueue,
     options,
   });
@@ -2186,6 +2190,7 @@ async function recordClaudeInterruptQuery(input: {
   }
 
   await recordInterruptedClaudeQuery({
+    openQuery: openRecordingQuery,
     scenario: input.scenario,
     prompt: input.prompts[0]!,
     modelSelection: input.modelSelection,
@@ -2233,6 +2238,7 @@ async function recordClaudeInterruptRestartQuery(input: {
   }
 
   await recordInterruptedClaudeQuery({
+    openQuery: openRecordingQuery,
     scenario: input.scenario,
     prompt: input.prompts[0]!,
     modelSelection: input.modelSelection,
