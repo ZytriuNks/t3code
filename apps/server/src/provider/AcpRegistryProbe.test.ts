@@ -10,6 +10,9 @@ import { AcpRegistrySettings } from "@t3tools/provider-acp-registry/settings";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Schema from "effect/Schema";
 import * as EffectAcpErrors from "effect-acp/errors";
@@ -318,7 +321,27 @@ describe("ACP Registry probe", () => {
       const fs = yield* FileSystem.FileSystem;
       const directory = yield* fs.makeTempDirectoryScoped({ prefix: "acp-session-path-" });
       const cwd = NodePath.join(directory, "project ");
-      yield* fs.makeDirectory(cwd);
+      const windows = yield* HostProcess.isWindows;
+      if (!windows) yield* fs.makeDirectory(cwd);
+      // Win32 不能用尾随空格的目录启动进程。只改变本地模拟进程的 cwd，
+      // 保留实际 session/list 请求及回复的原始路径，不让 process.cwd() 代答。
+      const host = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const spawner = ChildProcessSpawner.make((command) => {
+        if (
+          windows &&
+          ChildProcess.isStandardCommand(command) &&
+          command.options.cwd === cwd &&
+          command.args.includes(mockAgentPath)
+        ) {
+          return host.spawn(
+            ChildProcess.make(command.command, command.args, {
+              ...command.options,
+              cwd: directory,
+            }),
+          );
+        }
+        return host.spawn(command);
+      });
       const input = {
         instanceId,
         settings: localMockSettings,
@@ -330,7 +353,9 @@ describe("ACP Registry probe", () => {
           T3_ACP_LIST_ADDITIONAL_DIRECTORY: "/tmp/extra ",
         },
       };
-      const listed = yield* listAcpRegistrySessions(input);
+      const listed = yield* listAcpRegistrySessions(input).pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      );
       expect(listed).toMatchObject({
         canLoad: true,
         canResume: true,
@@ -344,7 +369,9 @@ describe("ACP Registry probe", () => {
           },
         ],
       });
-      yield* logoutAcpRegistry(input);
+      yield* logoutAcpRegistry(input).pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      );
     }).pipe(Effect.provide(layerCatalog)),
   );
 
