@@ -29,10 +29,14 @@ import { describe, expect, it } from "@effect/vitest";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
-import * as FileSystem from "effect/FileSystem";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { windowsPowerShellPath } from "@t3tools/shared/windowsSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as FileSystem from "effect/FileSystem";
 import * as Stream from "effect/Stream";
 import * as McpSchema from "effect/ai/McpSchema";
 import type * as Tool from "effect/ai/Tool";
@@ -61,6 +65,24 @@ import * as McpToolAccessTestkit from "../../McpToolAccess.testkit.ts";
 import * as PullRequestsHandlers from "./handlers.ts";
 import { PullRequestsToolkit } from "./tools.ts";
 
+const assertWindowsPrivateAcl = Effect.fnUntraced(function* (file: string) {
+  if (!(yield* HostProcess.isWindows)) return;
+  const env = yield* HostProcess.Environment;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const output = yield* spawner.string(
+    ChildProcess.make(
+      windowsPowerShellPath(env),
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        `$acl=[System.IO.File]::GetAccessControl($env:PATCH_PATH);$sid=[System.Security.Principal.SecurityIdentifier];$self=[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value;$allowed=$acl.GetAccessRules($true,$true,$sid)|Where-Object { $_.AccessControlType -eq 'Allow' -and ($_.FileSystemRights -band [System.Security.AccessControl.FileSystemRights]::ReadData) };$ownerRights=($allowed.IdentityReference.Value -contains 'S-1-3-4');$other=@($allowed|Where-Object { $_.IdentityReference.Value -notin @($self,'S-1-3-4','S-1-5-18','S-1-5-32-544') });[System.IO.File]::OpenRead($env:PATCH_PATH).Close();Write-Output ($acl.GetOwner($sid).Value -eq $self);Write-Output $ownerRights;Write-Output $other.Count;Write-Output @($other|Where-Object IsInherited).Count`,
+      ],
+      { env: { PATCH_PATH: file }, extendEnv: true },
+    ),
+  );
+  expect(output.trim().split(/\r?\n/)).toEqual(["True", "True", "0", "0"]);
+});
 const PROJECT_ID = ProjectId.make("project-1");
 const THREAD_ID = ThreadId.make("thread-1");
 
@@ -2076,7 +2098,10 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
         expect(first.patch).toBeUndefined();
         expect(first.patchFile).toMatch(/t3tools-t3code-42-abc123\.patch$/);
         expect(yield* fs.readFileString(first.patchFile!)).toBe(large);
-        expect((yield* fs.stat(first.patchFile!)).mode & 0o777).toBe(0o600);
+        yield* assertWindowsPrivateAcl(first.patchFile!);
+        if (!(yield* HostProcess.isWindows)) {
+          expect((yield* fs.stat(first.patchFile!)).mode & 0o777).toBe(0o600);
+        }
         const second = (yield* harness.call("pull_request_read", { cursor: first.nextCursor! }))
           .diff!;
         expect(second.patchFile).toMatch(/t3tools-t3code-42-abc123-from-2\.patch$/);

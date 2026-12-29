@@ -1,4 +1,6 @@
 import type { PullRequestOmittedFileStat } from "@t3tools/contracts/pullRequest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as NodeModule from "node:module";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { parseDiffFilePaths } from "@t3tools/source-control-core/server/diffFileRevisions";
 import * as Clock from "effect/Clock";
@@ -6,12 +8,64 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Path from "effect/Path";
 
 /** Up to this size the patch costs less inline than the extra call that reads it from a file. */
 export const INLINE_PATCH_MAX_CHARS = 16_000;
 
 const PATCH_FILE_MAX_AGE = Duration.days(1);
+
+class WindowsPrivateFileAclError extends Schema.TaggedError<WindowsPrivateFileAclError>()(
+  "WindowsPrivateFileAclError",
+  { cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return "Could not apply a private Windows file ACL.";
+  }
+}
+
+const applyWindowsPrivateFileAcl = async (filePath: string): Promise<void> => {
+  const requireForKoffi = NodeModule.createRequire(import.meta.url);
+  const koffi = requireForKoffi("koffi") as typeof import("koffi");
+  const advapi32 = koffi.load("advapi32.dll");
+  const kernel32 = koffi.load("kernel32.dll");
+  const convert = advapi32.func(
+    "__stdcall",
+    "ConvertStringSecurityDescriptorToSecurityDescriptorW",
+    "bool",
+    ["str16", "uint32", koffi.out(koffi.pointer("void *")), koffi.out(koffi.pointer("uint32"))],
+  );
+  const setFileSecurity = advapi32.func("__stdcall", "SetFileSecurityW", "bool", [
+    "str16",
+    "uint32",
+    "void *",
+  ]);
+  const localFree = kernel32.func("__stdcall", "LocalFree", "void *", ["void *"]);
+  const descriptor: [unknown] = [null];
+  const descriptorSize: [number] = [0];
+  const sddl = "D:P(A;;FA;;;OW)(A;;FA;;;SY)(A;;FA;;;BA)";
+  if (!convert(sddl, 1, descriptor, descriptorSize)) {
+    throw new Error("Could not build a private Windows file security descriptor.");
+  }
+  try {
+    if (!setFileSecurity(filePath, 0x00000004, descriptor[0])) {
+      throw new Error("Could not apply a private Windows file ACL.");
+    }
+  } finally {
+    if (descriptor[0] !== null) localFree(descriptor[0]);
+  }
+};
+
+const securePatchFile = Effect.fn("PullRequestsToolkit.securePatchFile")(function* (
+  filePath: string,
+) {
+  if (!(yield* HostProcess.isWindows)) return;
+  yield* Effect.tryPromise({
+    try: () => applyWindowsPrivateFileAcl(filePath),
+    catch: (cause) => new WindowsPrivateFileAclError({ cause }),
+  });
+});
 
 /** `git diff --numstat` lines for a patch, then the files the host left out of it. */
 export function patchFiles(
@@ -90,6 +144,7 @@ export const savePatch = Effect.fn("PullRequestsToolkit.savePatch")(function* (
   const dir = path.join(attachmentsDir, "pull-request-diffs");
   const filePath = path.join(dir, fileName);
   yield* writeFileStringAtomically({ filePath, contents: patch });
+  yield* securePatchFile(filePath);
   yield* removeOldPatches(dir).pipe(Effect.ignore({ log: true }));
   return filePath;
 });
