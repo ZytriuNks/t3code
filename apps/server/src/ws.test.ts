@@ -1,8 +1,7 @@
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
-import * as ThreadLaunchService from "./orchestration-v2/ThreadLaunchService.ts";
+import * as CommandReceiptStore from "./orchestration-v2/CommandReceiptStore.ts";
+import * as EffectOutbox from "./orchestration-v2/EffectOutbox.ts";
 import * as DocumentText from "./provider/DocumentText.ts";
-import * as ServerConfig from "./config.ts";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { WebSocket } from "@effect/platform-node/NodeWS";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Bind an isolated WebSocket negotiation fixture.
@@ -1658,9 +1657,13 @@ it.effect("shell enrichment loads only projects at refreshed workspace roots", (
   }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
 );
 
-it.effect(
-  "dispatch RPC reports final delete cleanup and preserves archive and legacy receipts",
-  () =>
+it.effect.each([
+  { type: "thread.archive", sequence: 17, legacy: false },
+  { type: "thread.archive", sequence: 18, legacy: true },
+  { type: "thread.delete", sequence: 19, legacy: false },
+] as const)(
+  "dispatch RPC reports final delete cleanup and preserves archive and legacy receipts ($type, sequence $sequence)",
+  ({ type, sequence, legacy }) =>
     Effect.gen(function* () {
       const root = ThreadId.make("root");
       const commandId = CommandId.make("lifecycle-command");
@@ -1670,85 +1673,154 @@ it.effect(
         affectedThreadIds: [root, ThreadId.make("child")],
         cleanup: { pendingCount: 2, failedCount: 1 },
       };
-      const finalCleanup = { pendingCount: 0, failedCount: 2 };
-      for (const { type, result, expected } of [
-        {
-          type: "thread.archive",
-          result: { sequence: 17, lifecycle },
-          expected: { sequence: 17, lifecycle },
-        },
-        { type: "thread.archive", result: { sequence: 18 }, expected: { sequence: 18 } },
-        {
-          type: "thread.delete",
-          result: { sequence: 19, lifecycle },
-          expected: { sequence: 19, lifecycle: { ...lifecycle, cleanup: finalCleanup } },
-        },
-      ] as const) {
-        const completed = yield* Deferred.make<unknown>();
-        const commands: unknown[] = [];
-        const dependencies = Layer.mergeAll(
-          Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
-          Layer.mock(DocumentText.DocumentText)({}),
-          ServerConfig.layerTest(process.cwd(), { prefix: "dispatch-receipt-" }),
-          ServerSettings.layerTest(),
-          Layer.mock(ServerRuntimeStartup.ServerRuntimeStartup)({
-            enqueueCommand: (effect) => effect,
-          }),
-          Layer.mock(ThreadManagement.ThreadManagementService)({
-            dispatch: (command) => {
-              commands.push(command);
-              return Effect.succeed({ ...result, storedEvents: [] });
-            },
-          }),
-          Layer.mock(ThreadLifecycleResources.ThreadLifecycleResources)({
-            awaitCleanup: (id) => {
-              assert.equal(id, commandId);
-              assert.equal(type, "thread.delete");
-              return Effect.succeed(finalCleanup);
-            },
-          }),
-          // Dispatch records feature usage for lifecycle commands.
-          layerTestAnalytics,
-        );
-        const server = yield* RpcServer.makeNoSerialization(
-          RpcGroup.make(
-            Rpc.make(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, {
-              payload: OrchestrationV2RpcSchemas.dispatchCommand.input,
-              success: OrchestrationV2RpcSchemas.dispatchCommand.output,
-            }),
-          ),
-          {
-            ...WS_RPC_SERVER_OPTIONS,
-            onFromServer: (response) =>
-              response._tag === "Exit"
-                ? Deferred.succeed(completed, response.exit).pipe(Effect.asVoid)
-                : Effect.void,
+      const now = yield* DateTime.now;
+      const sink = yield* EventSink.EventSinkV2;
+      const threads = lifecycle.affectedThreadIds.map((id) =>
+        makeThread(id, now, {
+          projectId: ProjectId.make("project"),
+          lineage: {
+            parentThreadId: id === root ? null : root,
+            relationshipToParent: id === root ? null : "subagent",
+            rootThreadId: root,
           },
-        ).pipe(
-          Effect.provide(
-            Ws.layerOrchestrationDispatchWsRpc({
-              currentSession: {
-                sessionId: AuthSessionId.make("test"),
-                subject: "test",
-                method: "browser-session-cookie",
-                scopes: [AuthOrchestrationOperateScope],
-              },
-              clientAnalyticsProps: {},
-            }).pipe(Layer.provide(dependencies)),
-          ),
-        );
-        const command = { type, commandId, threadId: root } as const;
-        yield* server.write(0, {
-          _tag: "Request",
-          id: RpcMessage.RequestId(commandId),
-          tag: ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
-          payload: command,
-          headers: Headers.empty,
+        }),
+      );
+      yield* sink.write({
+        events: threads.map((thread) => threadCreatedEvent(`created:${thread.id}`, thread)),
+      });
+      const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const resources = yield* ThreadLifecycleResources.ThreadLifecycleResources;
+      const workerId = "dispatch-test";
+      const settle = Effect.fnUntraced(function* (success: boolean) {
+        const effect = Option.getOrThrow(yield* outbox.claimNext({ workerId }));
+        const target = { effectId: effect.id, workerId };
+        const settled = success
+          ? outbox.succeed(target)
+          : outbox.fail({ ...target, error: "fixture cleanup failure" });
+        assert.isTrue(yield* settled);
+      });
+      // 旧回执可以比对应事件保留得更久；此时 RPC 只能返回序号。
+      if (!legacy) {
+        yield* sink.write({
+          commandId,
+          events: threads.map((thread) => ({
+            id: EventId.make(`receipt:${thread.id}`),
+            threadId: thread.id,
+            occurredAt: now,
+            ...(type === "thread.delete"
+              ? {
+                  type: "thread.deleted" as const,
+                  payload: { ...thread, deletedAt: now, lifecycleRevision: 1 },
+                }
+              : {
+                  type: "thread.archived" as const,
+                  payload: { ...thread, archivedAt: now, lifecycleRevision: 1 },
+                }),
+          })),
         });
-        assert.deepEqual(yield* Deferred.await(completed), Exit.succeed(expected));
-        assert.deepEqual(commands, [command]);
+        yield* outbox.enqueue(
+          (["terminal.cleanup", "preview.cleanup", "terminal.cleanup"] as const).map((kind, i) => ({
+            id: `cleanup:${i}`,
+            commandId,
+            threadId: i === 2 ? threads[1]!.id : root,
+            request: { type: kind, lifecycle: { commandId, rootThreadId: root, revision: 1 } },
+          })),
+        );
+        yield* settle(false);
+        assert.deepEqual(yield* resources.getCleanupStatus(commandId), lifecycle.cleanup);
       }
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+      yield* receipts.upsert({
+        commandId,
+        threadId: root,
+        commandType: type,
+        acceptedAt: now,
+        resultSequence: sequence,
+        status: "accepted",
+        error: null,
+      });
+      const gate = yield* ServerRuntimeStartup.makeCommandGate;
+      yield* gate.signalCommandReady;
+      const completed = yield* Deferred.make<unknown>();
+      const waiting = yield* Deferred.make<CommandId>();
+      const commands: unknown[] = [];
+      const server = yield* RpcServer.makeNoSerialization(
+        RpcGroup.make(
+          Rpc.make(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, {
+            payload: OrchestrationV2RpcSchemas.dispatchCommand.input,
+            success: OrchestrationV2RpcSchemas.dispatchCommand.output,
+          }),
+        ),
+        {
+          ...WS_RPC_SERVER_OPTIONS,
+          onFromServer: (response) =>
+            response._tag === "Exit"
+              ? Deferred.succeed(completed, response.exit).pipe(Effect.asVoid)
+              : Effect.void,
+        },
+      ).pipe(
+        Effect.provide(
+          Ws.layerOrchestrationDispatchWsRpc({
+            currentSession: {
+              sessionId: AuthSessionId.make("test"),
+              subject: "test",
+              method: "browser-session-cookie",
+              scopes: [AuthOrchestrationOperateScope],
+            },
+            clientAnalyticsProps: {},
+          }).pipe(
+            Layer.updateService(ThreadManagement.ThreadManagementService, (service) => ({
+              ...service,
+              dispatch: (command) => {
+                commands.push(command);
+                return service.dispatch(command);
+              },
+            })),
+            Layer.updateService(ThreadLifecycleResources.ThreadLifecycleResources, (service) => ({
+              ...service,
+              awaitCleanup: (id) =>
+                Deferred.succeed(waiting, id).pipe(Effect.andThen(service.awaitCleanup(id))),
+            })),
+            Layer.provide(
+              Layer.succeed(ServerRuntimeStartup.ServerRuntimeStartup, {
+                enqueueCommand: gate.enqueueCommand,
+                awaitCommandReady: gate.awaitCommandReady,
+                markHttpListening: Effect.die("unexpected HTTP startup"),
+              }),
+            ),
+          ),
+        ),
+      );
+      const command = { type, commandId, threadId: root } as const;
+      yield* server.write(0, {
+        _tag: "Request",
+        id: RpcMessage.RequestId(commandId),
+        tag: ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
+        payload: command,
+        headers: Headers.empty,
+      });
+      // 归档不等待清理；删除必须等到第二个未决任务结束，且返回最终失败数。
+      yield* Effect.raceFirst(Deferred.await(waiting), Deferred.await(completed));
+      if (type === "thread.delete") {
+        assert.isFalse(yield* Deferred.isDone(completed));
+        assert.equal(yield* Deferred.await(waiting), commandId);
+        yield* settle(false);
+        assert.isFalse(yield* Deferred.isDone(completed));
+        yield* settle(true);
+      } else assert.isFalse(yield* Deferred.isDone(waiting));
+      const cleanup =
+        type === "thread.delete" ? { pendingCount: 0, failedCount: 2 } : lifecycle.cleanup;
+      const expected = legacy ? { sequence } : { sequence, lifecycle: { ...lifecycle, cleanup } };
+      assert.deepEqual(yield* Deferred.await(completed), Exit.succeed(expected));
+      assert.deepEqual(commands, [command]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(DocumentText.layer, EffectOutbox.layer, layerTestAnalytics).pipe(
+          Layer.provideMerge(ReplayTestLayer),
+        ),
+      ),
+    ),
 );
 
 it.live.each([
