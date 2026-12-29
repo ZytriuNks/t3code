@@ -22,6 +22,7 @@ import * as DateTime from "effect/DateTime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { setLocale } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -996,6 +997,16 @@ it("hides Latest turn in the diff scope menu until a turn completes", async () =
     .not.toBeInTheDocument();
 
   await userEvent.keyboard("{Escape}");
+  await act(() => setLocale("de"));
+  await userEvent.click(screen.getByRole("button", { name: "Diff-Umfang: Änderungen" }));
+  await expect
+    .element(page.getByRole("menuitemradio", { name: "Änderungen", exact: true }))
+    .toHaveAttribute("aria-checked", "true");
+  await expect
+    .element(page.getByRole("menuitemradio", { name: "Lokal", exact: true }))
+    .toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await act(() => setLocale("en"));
   state.checkpoints = [
     {
       runId: RunId.make("run-1"),
@@ -1025,6 +1036,11 @@ it("hides Latest turn in the diff scope menu until a turn completes", async () =
   await expect
     .element(screen.getByRole("button", { name: "Diff scope: Latest turn" }))
     .toBeVisible();
+  await act(() => setLocale("de"));
+  await userEvent.click(screen.getByRole("button", { name: "Diff-Umfang: Letzte Runde" }));
+  await expect
+    .element(page.getByRole("menuitemradio", { name: "Letzte Runde", exact: true }))
+    .toHaveAttribute("aria-checked", "true");
 });
 
 it("reopens at the line it was left on in a file past the first batch", async () => {

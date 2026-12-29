@@ -141,7 +141,6 @@ import { observeIntersection } from "~/lib/observeIntersection";
 import { useReviewFilePatches } from "./diffs/useReviewFilePatches";
 import { DiffFileLoadingBoundary } from "./diffs/DiffFileLoadingBoundary";
 import { DiffFileStatus } from "./diffs/DiffFileStatus";
-import { useI18n } from "../i18n/I18nProvider";
 import { useLocalizedCopy } from "../i18n/localizedCopy";
 import { projectCommitUrl } from "@t3tools/client-runtime/change-request-links";
 import {
@@ -294,7 +293,6 @@ export default function DiffPanel({
 }: DiffPanelProps) {
   const gt = useGT();
   const messages = useMessages();
-  const { t } = useI18n();
   const copy = useLocalizedCopy();
   const resolvedTheme = useRenderedAppearance();
   const diffThemeName = useDiffThemeName(resolvedTheme);
@@ -1365,7 +1363,11 @@ export default function DiffPanel({
               headerCommitSha !== null && "min-w-0 shrink",
               repositorySections.length > 0 && "min-w-14 shrink",
             )}
-            aria-label={t("diff.scope.label", { scope: selectedScopeLabel })}
+            aria-label={copy(
+              "diff.scope.label",
+              msg`Diff scope: ${{ scope: selectedScopeLabel }}`,
+              { scope: selectedScopeLabel },
+            )}
             data-workspace-focus-default
           >
             <span className="truncate" dir={textDirection(selectedScopeLabel)}>
@@ -1400,18 +1402,16 @@ export default function DiffPanel({
               {turnDiffsOnly ? null : (
                 <>
                   <DropdownMenuRadioItem value="branch" closeOnClick>
-                    <span>{t("diff.scope.branchChanges")}</span>
+                    <span>{copy("diff.scope.branchChanges", msg("Changes"))}</span>
                   </DropdownMenuRadioItem>
                   <DropdownMenuRadioItem value="unstaged" closeOnClick>
-                    <span>{t("diff.scope.workingTree")}</span>
+                    <span>{copy("diff.scope.workingTree", msg("Uncommitted"))}</span>
                   </DropdownMenuRadioItem>
                 </>
               )}
               {latestTurn !== undefined ? (
                 <DropdownMenuRadioItem value="latest" closeOnClick>
-                  <span>
-                    <T>Latest turn</T>
-                  </span>
+                  <span>{gt`Latest turn`}</span>
                 </DropdownMenuRadioItem>
               ) : null}
             </DropdownMenuRadioGroup>
