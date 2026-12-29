@@ -13450,5 +13450,9 @@
   "681aa386aa2c21ff": "Thread und seine Subagenten aus dem Archiv entfernt",
   "f947ad38ecfc30a1": "Thread und seine Subagenten aus T3 gelöscht",
   "47ad5cffd665f254": ["Der Thread-Status ist gespeichert. Die Ressourcenbereinigung steht aus (", ["count"], ")."],
-  "7aaffa24369482c3": ["Der Thread-Status ist gespeichert. Die Ressourcenbereinigung erfordert Aufmerksamkeit (", ["count"], " fehlgeschlagen)."]
+  "7aaffa24369482c3": ["Der Thread-Status ist gespeichert. Die Ressourcenbereinigung erfordert Aufmerksamkeit (", ["count"], " fehlgeschlagen)."],
+  "a2412ead2d9184c9": "Thread konnte nicht archiviert werden",
+  "34967004640915a5": [["count", "plural", { "one": [["count"], " Thread konnte nicht archiviert werden"], "other": [["count"], " Threads konnten nicht archiviert werden"] }]],
+  "aaf8d3347f250eb2": "Thread konnte nicht gelöscht werden",
+  "5fb8231d1d42c797": [["count", "plural", { "one": [["count"], " Thread konnte nicht gelöscht werden"], "other": [["count"], " Threads konnten nicht gelöscht werden"] }]]
 }

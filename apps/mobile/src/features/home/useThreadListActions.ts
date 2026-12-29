@@ -4,6 +4,7 @@ import type { ThreadMoveDestination } from "../threads/threadOrder";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { isIndependentThread } from "@t3tools/client-runtime/state/thread-visibility";
 import {
+  resolveThreadBatchNotice,
   resolveThreadLifecycleNotice,
   resolveThreadLifecycleNoticeMessage,
   threadDeleteWarning,
@@ -12,6 +13,7 @@ import { getThreadListOrderedSection } from "@t3tools/client-runtime/state/threa
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { showThreadUndoNotice } from "./thread-undo-notice";
 import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
+import type { OrchestrationV2DispatchCommandResult } from "@t3tools/contracts/orchestrationV2";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import * as Cause from "effect/Cause";
 import * as Haptics from "expo-haptics";
@@ -1598,7 +1600,7 @@ export function useThreadListActions(): {
       eligible.push(thread);
     }
     if (eligible.length > 0) selectionHaptic();
-    let succeededCount = 0;
+    const saved: OrchestrationV2DispatchCommandResult[] = [];
     const refreshedEnvironments = new Set<EnvironmentThreadShell["environmentId"]>();
     await Promise.all(
       eligible.map(async (thread) => {
@@ -1613,30 +1615,15 @@ export function useThreadListActions(): {
         }
         for (const kind of ["settle", "snooze", "pin"]) ThreadUndo.invalidate(kind, key);
         refreshedEnvironments.add(thread.environmentId);
-        succeededCount += 1;
+        saved.push(result.value);
       }),
     );
     for (const environmentId of refreshedEnvironments) {
       refreshArchivedThreadsForEnvironment(environmentId);
     }
-    if (failures.length > 0) {
-      const count = failures.length;
-      Dialog.alert(
-        count === 1
-          ? actionFailureTitle(m, "archive")
-          : m(
-              msg`${plural(
-                { count },
-                {
-                  one: part`Could not archive ${{ count }} thread`,
-                  other: part`Could not archive ${{ count }} threads`,
-                },
-              )}`,
-            ),
-        failures[0]!,
-      );
-    }
-    return succeededCount;
+    const notice = resolveThreadBatchNotice(m, "archive", saved, failures);
+    if (notice) Dialog.alert(notice.title, notice.message);
+    return saved.length;
   };
 
   const confirmDeleteThreads = (
@@ -1707,6 +1694,7 @@ export function useThreadListActions(): {
             permitted.push(thread);
           }
           if (permitted.length > 0) selectionHaptic();
+          const saved: OrchestrationV2DispatchCommandResult[] = [];
           const refreshedEnvironments = new Set<EnvironmentThreadShell["environmentId"]>();
           if (permitted.length > 0) {
             await Promise.all(
@@ -1723,6 +1711,7 @@ export function useThreadListActions(): {
                 for (const kind of ["settle", "snooze", "pin"]) ThreadUndo.invalidate(kind, key);
                 clearComposerDraft(key);
                 refreshedEnvironments.add(thread.environmentId);
+                saved.push(result.value);
                 deletedKeys.add(key);
               }),
             );
@@ -1730,23 +1719,8 @@ export function useThreadListActions(): {
           for (const environmentId of refreshedEnvironments) {
             refreshArchivedThreadsForEnvironment(environmentId);
           }
-          if (failures.length > 0) {
-            const failureCount = failures.length;
-            Dialog.alert(
-              failureCount === 1
-                ? actionFailureTitle(m, "delete")
-                : m(
-                    msg`${plural(
-                      { count: failureCount },
-                      {
-                        one: part`Could not delete ${{ count: failureCount }} thread`,
-                        other: part`Could not delete ${{ count: failureCount }} threads`,
-                      },
-                    )}`,
-                  ),
-              failures[0]!,
-            );
-          }
+          const notice = resolveThreadBatchNotice(m, "delete", saved, failures);
+          if (notice) Dialog.alert(notice.title, notice.message);
           if (deletedKeys.size > 0) onDeleted?.(deletedKeys);
         })().finally(() => {
           confirmRunning = false;

@@ -13196,5 +13196,9 @@
   "681aa386aa2c21ff": "Hilo y sus subagentes desarchivados",
   "f947ad38ecfc30a1": "Hilo y sus subagentes eliminados de T3",
   "47ad5cffd665f254": ["El estado del hilo se ha guardado. La limpieza de recursos está pendiente (", ["count"], ")."],
-  "7aaffa24369482c3": ["El estado del hilo se ha guardado. La limpieza de recursos requiere atención (", ["count"], " fallos)."]
+  "7aaffa24369482c3": ["El estado del hilo se ha guardado. La limpieza de recursos requiere atención (", ["count"], " fallos)."],
+  "a2412ead2d9184c9": "No se pudo archivar el hilo",
+  "34967004640915a5": [["count", "plural", { "one": ["No se pudo archivar ", ["count"], " hilo"], "other": ["No se pudieron archivar ", ["count"], " hilos"] }]],
+  "aaf8d3347f250eb2": "No se pudo eliminar el hilo",
+  "5fb8231d1d42c797": [["count", "plural", { "one": ["No se pudo eliminar ", ["count"], " hilo"], "other": ["No se pudieron eliminar ", ["count"], " hilos"] }]]
 }

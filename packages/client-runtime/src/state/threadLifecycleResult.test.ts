@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
-import { mSource, type M } from "gt-i18n";
+import { mSource } from "gt-i18n";
 import { CommandId, ThreadId } from "@t3tools/contracts/baseSchemas";
 
 import {
+  resolveThreadBatchNotice,
   resolveThreadLifecycleNotice,
   resolveThreadLifecycleNoticeMessage,
 } from "./threadLifecycleResult.ts";
@@ -24,10 +25,17 @@ describe("lifecycle feedback", () => {
     expect(resolveThreadLifecycleNoticeMessage(mSource, "thread.lifecycle.cleanupFailed", 3)).toBe(
       "The thread state is saved. Resource cleanup needs attention (3 failed).",
     );
-    const marker = ((message: unknown) => `translated:${String(message)}`) as M;
-    expect(resolveThreadLifecycleNoticeMessage(marker, "thread.lifecycle.saved")).toBe(
-      "translated:Thread state saved",
-    );
+    expect(
+      resolveThreadBatchNotice(
+        mSource,
+        "delete",
+        [result, { sequence: 11 }],
+        ["Denied", "Offline"],
+      ),
+    ).toEqual({
+      title: "Could not delete 2 threads",
+      message: "Denied",
+    });
   });
   it("does not claim a cascade without both the capability and a real result", () => {
     expect(resolveThreadLifecycleNotice("archive", { sequence: 9 }, true)).toBeNull();
@@ -38,16 +46,15 @@ describe("lifecycle feedback", () => {
   });
   it("keeps a successful deletion and pending resource cleanup silent", () => {
     expect(resolveThreadLifecycleNotice("delete", result, true)).toBeNull();
+    const pending = {
+      ...result,
+      lifecycle: { ...result.lifecycle, cleanup: { pendingCount: 3, failedCount: 0 } },
+    };
+    expect(resolveThreadLifecycleNotice("delete", pending, true)).toBeNull();
+    expect(resolveThreadBatchNotice(mSource, "delete", [{ sequence: 3 }, pending], [])).toBeNull();
     expect(
-      resolveThreadLifecycleNotice(
-        "delete",
-        {
-          ...result,
-          lifecycle: { ...result.lifecycle, cleanup: { pendingCount: 3, failedCount: 0 } },
-        },
-        true,
-      ),
-    ).toBeNull();
+      resolveThreadBatchNotice(mSource, "archive", [{ sequence: 3 }, pending], [])?.message,
+    ).toBe("The thread state is saved. Resource cleanup is pending (3).");
   });
 
   it("reports failed deletion cleanup even if other resources are pending", () => {

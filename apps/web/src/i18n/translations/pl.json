@@ -14010,5 +14010,9 @@
   "681aa386aa2c21ff": "Wątek i jego subagenci przywróceni z archiwum",
   "f947ad38ecfc30a1": "Wątek i jego subagenci usunięci z T3",
   "47ad5cffd665f254": ["Stan wątku został zapisany. Czyszczenie zasobów oczekuje (", ["count"], ")."],
-  "7aaffa24369482c3": ["Stan wątku został zapisany. Czyszczenie zasobów wymaga uwagi (", ["count"], " nieudanych)."]
+  "7aaffa24369482c3": ["Stan wątku został zapisany. Czyszczenie zasobów wymaga uwagi (", ["count"], " nieudanych)."],
+  "a2412ead2d9184c9": "Nie udało się zarchiwizować wątku",
+  "34967004640915a5": [["count", "plural", { "one": ["Nie udało się zarchiwizować ", ["count"], " wątku"], "few": ["Nie udało się zarchiwizować ", ["count"], " wątków"], "many": ["Nie udało się zarchiwizować ", ["count"], " wątków"], "other": ["Nie udało się zarchiwizować ", ["count"], " wątków"] }]],
+  "aaf8d3347f250eb2": "Nie udało się usunąć wątku",
+  "5fb8231d1d42c797": [["count", "plural", { "one": ["Nie udało się usunąć ", ["count"], " wątku"], "few": ["Nie udało się usunąć ", ["count"], " wątków"], "many": ["Nie udało się usunąć ", ["count"], " wątków"], "other": ["Nie udało się usunąć ", ["count"], " wątków"] }]]
 }

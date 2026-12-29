@@ -12936,5 +12936,9 @@
   "681aa386aa2c21ff": "Tråden och dess underagenter har avarkiverats",
   "f947ad38ecfc30a1": "Tråden och dess underagenter har raderats från T3",
   "47ad5cffd665f254": ["Trådens status har sparats. Rensning av resurser väntar (", ["count"], ")."],
-  "7aaffa24369482c3": ["Trådens status har sparats. Rensning av resurser kräver åtgärd (", ["count"], " misslyckade)."]
+  "7aaffa24369482c3": ["Trådens status har sparats. Rensning av resurser kräver åtgärd (", ["count"], " misslyckade)."],
+  "a2412ead2d9184c9": "Kunde inte arkivera tråden",
+  "34967004640915a5": [["count", "plural", { "one": ["Kunde inte arkivera ", ["count"], " tråd"], "other": ["Kunde inte arkivera ", ["count"], " trådar"] }]],
+  "aaf8d3347f250eb2": "Kunde inte ta bort tråden",
+  "5fb8231d1d42c797": [["count", "plural", { "one": ["Kunde inte ta bort ", ["count"], " tråd"], "other": ["Kunde inte ta bort ", ["count"], " trådar"] }]]
 }

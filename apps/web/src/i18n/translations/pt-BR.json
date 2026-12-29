@@ -13156,5 +13156,9 @@
   "681aa386aa2c21ff": "Thread e seus subagentes desarquivados",
   "f947ad38ecfc30a1": "Thread e seus subagentes excluídos do T3",
   "47ad5cffd665f254": ["O estado da thread foi salvo. A limpeza de recursos está pendente (", ["count"], ")."],
-  "7aaffa24369482c3": ["O estado da thread foi salvo. A limpeza de recursos requer atenção (", ["count"], " falhas)."]
+  "7aaffa24369482c3": ["O estado da thread foi salvo. A limpeza de recursos requer atenção (", ["count"], " falhas)."],
+  "a2412ead2d9184c9": "Não foi possível arquivar a thread",
+  "34967004640915a5": [["count", "plural", { "one": ["Não foi possível arquivar ", ["count"], " thread"], "other": ["Não foi possível arquivar ", ["count"], " threads"] }]],
+  "aaf8d3347f250eb2": "Não foi possível excluir a thread",
+  "5fb8231d1d42c797": [["count", "plural", { "one": ["Não foi possível excluir ", ["count"], " thread"], "other": ["Não foi possível excluir ", ["count"], " threads"] }]]
 }

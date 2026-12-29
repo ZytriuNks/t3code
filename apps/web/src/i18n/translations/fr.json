@@ -13255,5 +13255,9 @@
   "681aa386aa2c21ff": "Thread et ses sous-agents désarchivés",
   "f947ad38ecfc30a1": "Thread et ses sous-agents supprimés de T3",
   "47ad5cffd665f254": ["L’état du thread est enregistré. Le nettoyage des ressources est en attente (", ["count"], ")."],
-  "7aaffa24369482c3": ["L’état du thread est enregistré. Le nettoyage des ressources nécessite une intervention (", ["count"], " échecs)."]
+  "7aaffa24369482c3": ["L’état du thread est enregistré. Le nettoyage des ressources nécessite une intervention (", ["count"], " échecs)."],
+  "a2412ead2d9184c9": "Impossible d’archiver le fil",
+  "34967004640915a5": [["count", "plural", { "one": ["Impossible d’archiver ", ["count"], " fil"], "other": ["Impossible d’archiver ", ["count"], " fils"] }]],
+  "aaf8d3347f250eb2": "Impossible de supprimer le fil",
+  "5fb8231d1d42c797": [["count", "plural", { "one": ["Impossible de supprimer ", ["count"], " fil"], "other": ["Impossible de supprimer ", ["count"], " fils"] }]]
 }

@@ -4,6 +4,7 @@ import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { isIndependentThread } from "@t3tools/client-runtime/state/thread-visibility";
 import {
+  resolveThreadBatchNotice,
   resolveThreadLifecycleNotice,
   resolveThreadLifecycleNoticeMessage,
   threadDeleteWarning,
@@ -18,6 +19,7 @@ import {
 import { canSnooze, resolveCustomSnooze } from "@t3tools/client-runtime/state/thread-settled";
 import { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
+import type { OrchestrationV2DispatchCommandResult } from "@t3tools/contracts/orchestrationV2";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import * as Cause from "effect/Cause";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -191,7 +193,9 @@ async function executeAction(
       alert(title, failureText(result.cause, m(ACTION_FAILURES[action])));
       return false;
     }
+    options.onSucceeded?.(result.value);
     if (action === "archive" || action === "delete") {
+      for (const kind of ["settle", "snooze", "pin"]) ThreadUndo.invalidate(kind, key);
       const notice = resolveThreadLifecycleNotice(
         action,
         result.value,
@@ -206,10 +210,6 @@ async function executeAction(
             : resolveThreadLifecycleNoticeMessage(m, notice.warning, notice.count),
         );
       }
-    }
-    options.onSucceeded?.(result.value);
-    if (action === "archive" || action === "delete") {
-      for (const kind of ["settle", "snooze", "pin"]) ThreadUndo.invalidate(kind, key);
     }
     return true;
   })();
@@ -1523,7 +1523,7 @@ export async function archiveThreads(inputThreads: ReadonlyArray<Thread>): Promi
     eligible.push(thread);
   }
   if (eligible.length > 0) impactHaptic();
-  let succeededCount = 0;
+  const saved: OrchestrationV2DispatchCommandResult[] = [];
   await Promise.all(
     eligible.map(async (thread) => {
       const key = threadKey(thread);
@@ -1538,27 +1538,12 @@ export async function archiveThreads(inputThreads: ReadonlyArray<Thread>): Promi
         return;
       }
       for (const kind of ["settle", "snooze", "pin"]) ThreadUndo.invalidate(kind, key);
-      succeededCount += 1;
+      saved.push(result.value);
     }),
   );
-  if (failures.length > 0) {
-    const count = failures.length;
-    alert(
-      count === 1
-        ? m(ACTION_FAILURE_TITLES.archive)
-        : m(
-            msg`${plural(
-              { count },
-              {
-                one: part`Could not archive ${{ count }} thread`,
-                other: part`Could not archive ${{ count }} threads`,
-              },
-            )}`,
-          ),
-      failures[0]!,
-    );
-  }
-  return succeededCount;
+  const notice = resolveThreadBatchNotice(m, "archive", saved, failures);
+  if (notice) alert(notice.title, notice.message);
+  return saved.length;
 }
 
 let bulkDeleteInFlight = false;
@@ -1612,6 +1597,7 @@ export async function confirmDeleteThreads(
     }
     if (permitted.length > 0) impactHaptic();
     const deletedKeys = new Set<string>();
+    const saved: OrchestrationV2DispatchCommandResult[] = [];
     await Promise.all(
       permitted.map(async (thread) => {
         const key = threadKey(thread);
@@ -1626,26 +1612,12 @@ export async function confirmDeleteThreads(
           return;
         }
         for (const kind of ["settle", "snooze", "pin"]) ThreadUndo.invalidate(kind, key);
+        saved.push(result.value);
         deletedKeys.add(key);
       }),
     );
-    if (failures.length > 0) {
-      const failureCount = failures.length;
-      alert(
-        failureCount === 1
-          ? m(ACTION_FAILURE_TITLES.delete)
-          : m(
-              msg`${plural(
-                { count: failureCount },
-                {
-                  one: part`Could not delete ${{ count: failureCount }} thread`,
-                  other: part`Could not delete ${{ count: failureCount }} threads`,
-                },
-              )}`,
-            ),
-        failures[0]!,
-      );
-    }
+    const notice = resolveThreadBatchNotice(m, "delete", saved, failures);
+    if (notice) alert(notice.title, notice.message);
     return deletedKeys;
   } finally {
     bulkDeleteInFlight = false;

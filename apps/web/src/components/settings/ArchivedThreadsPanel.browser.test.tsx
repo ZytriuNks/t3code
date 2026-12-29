@@ -1,6 +1,8 @@
 import { settingsEnvironment } from "../../../test/settingsEnvironment";
 import { ENVIRONMENT_ID as environmentId } from "../../../test/serverConfig";
-import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { CommandId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { page } from "vite-plus/test/browser";
+import { ToastProvider } from "../ui/toast";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
@@ -62,7 +64,7 @@ function thread(
   };
 }
 
-async function setup(initial: readonly OrchestrationV2ThreadShell[]) {
+async function setup(initial: readonly OrchestrationV2ThreadShell[], locale = "en") {
   await using stack = new AsyncDisposableStack();
   const { registry } = stack.use(settingsEnvironment());
   // 归档命令在应用 registry 中重新核对权限并刷新查询，视图也必须订阅同一份状态。
@@ -115,10 +117,13 @@ async function setup(initial: readonly OrchestrationV2ThreadShell[]) {
   const screen = stack.use(
     await render(
       <AppAtomRegistryProvider>
-        <SettingsScopeProvider search={{}} onChange={() => {}}>
-          <ArchivedThreadsPanel />
-        </SettingsScopeProvider>
+        <ToastProvider>
+          <SettingsScopeProvider search={{}} onChange={() => {}}>
+            <ArchivedThreadsPanel />
+          </SettingsScopeProvider>
+        </ToastProvider>
       </AppAtomRegistryProvider>,
+      { locale },
     ),
   );
   const owned = stack.move();
@@ -134,6 +139,24 @@ async function setup(initial: readonly OrchestrationV2ThreadShell[]) {
     [Symbol.asyncDispose]: () => owned.disposeAsync(),
   };
 }
+
+it("reports failed cleanup in the selected language when restoring an archived thread", async () => {
+  const root = thread("root", null);
+  await using fixture = await setup([root], "de");
+  fixture.unarchive.mockReturnValueOnce(
+    Effect.succeed({
+      sequence: 3,
+      lifecycle: {
+        commandId: CommandId.make("unarchive"),
+        rootThreadId: root.id,
+        affectedThreadIds: [root.id],
+        cleanup: { failedCount: 2, pendingCount: 1 },
+      },
+    }),
+  );
+  await fixture.screen.getByRole("button", { name: "root aus dem Archiv holen" }).click();
+  await expect.element(page.getByText(/2 fehlgeschlagen/)).toBeVisible();
+});
 
 it("counts independent archive rows, retains forks and unarchives only the selected root", async () => {
   const initial = [thread("root", null), thread("child", "subagent"), thread("fork", "fork")];

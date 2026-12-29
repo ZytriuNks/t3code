@@ -12662,5 +12662,9 @@
   "681aa386aa2c21ff": "Thread and its subagents unarchived",
   "f947ad38ecfc30a1": "Thread and its subagents deleted from T3",
   "47ad5cffd665f254": ["The thread state is saved. Resource cleanup is pending (", ["count"], ")."],
-  "7aaffa24369482c3": ["The thread state is saved. Resource cleanup needs attention (", ["count"], " failed)."]
+  "7aaffa24369482c3": ["The thread state is saved. Resource cleanup needs attention (", ["count"], " failed)."],
+  "a2412ead2d9184c9": "Could not archive thread",
+  "34967004640915a5": [["count", "plural", { "one": ["Could not archive ", ["count"], " thread"], "other": ["Could not archive ", ["count"], " threads"] }]],
+  "aaf8d3347f250eb2": "Could not delete thread",
+  "5fb8231d1d42c797": [["count", "plural", { "one": ["Could not delete ", ["count"], " thread"], "other": ["Could not delete ", ["count"], " threads"] }]]
 }

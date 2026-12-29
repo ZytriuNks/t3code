@@ -554,7 +554,7 @@ describe("thread archive guard", () => {
   it("shows real cleanup warnings after saving an independent thread", async () => {
     using _locale = vi
       .spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions")
-      .mockReturnValue({ ...new Intl.DateTimeFormat().resolvedOptions(), locale: "en-US" });
+      .mockReturnValue({ ...new Intl.DateTimeFormat().resolvedOptions(), locale: "zh-CN" });
     const root = makeThread();
     state.supportsCascade = true;
     state.dispatchResult = {
@@ -572,6 +572,52 @@ describe("thread archive guard", () => {
       message: "The thread state is saved. Resource cleanup needs attention (1 failed).",
     });
     expect(state.requests).toHaveLength(1);
+  });
+
+  it("distinguishes denied archive requests from cleanup of saved threads", async () => {
+    const root = makeThread();
+    const denied = makeThread({ environmentId: otherEnvironmentId });
+    state.dispatchResult = {
+      sequence: 7,
+      lifecycle: {
+        commandId: CommandId.make("archive"),
+        rootThreadId: root.id,
+        affectedThreadIds: [root.id],
+        cleanup: { pendingCount: 2, failedCount: 1 },
+      },
+    };
+    expect(await useThreadListActions().archiveThreads([root, denied])).toBe(1);
+    expect(state.alerts).toMatchObject([
+      {
+        title: "Could not archive thread",
+        message:
+          "This connection cannot change threads.\n\nThe thread state is saved. Resource cleanup needs attention (1 failed).",
+      },
+    ]);
+  });
+
+  it("reports cleanup failures once without dropping deleted keys across environments", async () => {
+    const actions = useThreadListActions();
+    const root = makeThread();
+    const other = makeThread({ environmentId: otherEnvironmentId });
+    state.scopes.get(otherEnvironmentId)!.add(AuthOrchestrationOperateScope);
+    const lifecycle = {
+      commandId: CommandId.make("delete"),
+      rootThreadId: root.id,
+      affectedThreadIds: [root.id],
+      cleanup: { pendingCount: 3, failedCount: 1 },
+    };
+    state.dispatchResult = { sequence: 8, lifecycle };
+    const settled = Promise.withResolvers<ReadonlySet<string>>();
+    actions.confirmDeleteThreads([root, other, root], undefined, settled.resolve);
+    state.dialogs.at(-1)!.onConfirm();
+    expect([...(await settled.promise)].sort()).toEqual(["other:thread", "primary:thread"]);
+    expect(state.alerts).toMatchObject([
+      {
+        title: "Thread state saved",
+        message: "The thread state is saved. Resource cleanup needs attention (2 failed).",
+      },
+    ]);
   });
 
   it("keeps active provider runs out of the archive", async () => {
