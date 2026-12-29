@@ -227,6 +227,15 @@ const make = Effect.gen(function* () {
           SELECT DISTINCT provider_session_id FROM orchestration_v2_projection_provider_threads
           WHERE ${sql.in("provider_thread_id", providerIds)} AND provider_session_id IS NOT NULL
           UNION
+          -- 断开或重绑会覆盖投影中的会话 ID。历史上持有相同原生线程的进程也必须通过归属和退出校验。
+          SELECT json_extract(payload_json, '$.providerSessionId')
+          FROM orchestration_events INDEXED BY idx_orchestration_events_agent_stream_sequence
+          WHERE application_event_version = 2 AND aggregate_kind = 'thread'
+            AND ${sql.in("stream_id", targetIds)} AND event_type = 'provider-thread.updated'
+            AND json_extract(payload_json, '$.id') IN ${sql.in(providerIds)}
+            AND json_extract(payload_json, '$.providerSessionId') IS NOT NULL
+            AND json_extract(payload_json, '$.nativeThreadRef') IS NOT NULL
+          UNION
           SELECT s.provider_session_id FROM orchestration_v2_projection_provider_sessions s
           LEFT JOIN orchestration_v2_projection_provider_session_bindings b USING (provider_session_id)
           WHERE s.driver = 'pi' AND ${sql.in("s.provider_instance_id", instanceIds)}

@@ -13,10 +13,7 @@ import {
   type NativeSessionBinding,
   type NativeSessionStorage,
 } from "@t3tools/contracts/threadLifecycle";
-import {
-  type OrchestrationV2AppThread,
-  type OrchestrationV2ThreadShell,
-} from "@t3tools/contracts/orchestrationV2";
+import * as Quiescence from "@t3tools/shared/Quiescence";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
@@ -25,7 +22,25 @@ import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import {
+  makeProviderThread,
+  makeThread,
+  threadCreatedEvent,
+} from "../../testkit/PersistenceFixtures.ts";
+import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import { makePersistenceLayers } from "../../testkit/PersistenceLayers.ts";
+import { layerRealGit } from "../../testkit/ProviderTurnStartFixtures.ts";
+import * as Calls from "../../testkit/story/Calls.ts";
+import * as StubAdapter from "../../testkit/story/StubAdapter.ts";
+import * as McpSessionRegistryTestkit from "../mcp/McpSessionRegistry.testkit.ts";
+import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as AgentPullRequestEnds from "./AgentPullRequestEnds.ts";
+import * as CommandOutputHub from "./CommandOutputHub.ts";
+import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
+import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
+import * as ThreadViewers from "./ThreadViewers.ts";
+import * as EventStore from "./EventStore.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
@@ -82,68 +97,95 @@ function deletionEffect(
   };
 }
 
-function shell(revision = 1): OrchestrationV2ThreadShell {
-  return {
-    id: root,
-    projectId: ProjectId.make("pi-delete:project"),
-    title: "Deleted",
-    createdBy: "user",
-    creationSource: "web",
-    lifecycleRevision: revision,
-    providerInstanceId: ProviderInstanceId.make("current-model-is-not-pi"),
-    modelSelection: {
-      instanceId: ProviderInstanceId.make("current-model-is-not-pi"),
-      model: "other",
-    },
-    runtimeMode: "full-access",
-    interactionMode: "default",
-    branch: null,
-    worktreePath: null,
-    lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: root },
-    forkedFrom: null,
-    activeProviderThreadId: null,
-    latestRunId: null,
-    activeRunId: null,
-    latestVisibleMessage: null,
-    latestUserMessageAt: null,
-    pendingRuntimeRequest: null,
-    hasActionableProposedPlan: false,
-    status: "idle",
-    itemCount: 0,
-    visibleItemCount: 0,
-    createdAt: now,
-    updatedAt: now,
-    archivedAt: null,
-    deletedAt: now,
-    settledAt: null,
-    settledOverride: null,
-  };
-}
-
-function appThread(revision = 1): OrchestrationV2AppThread {
-  return { ...shell(revision), lastVisitedAt: null };
-}
+const pi = ProviderDriverKind.make("pi");
+const beforeDeletion = ThreadLifecycleGuard.lifecycleSourceForPath([
+  { id: root, lifecycleRevision: 0 },
+]);
+const deletedSource = ThreadLifecycleGuard.lifecycleSourceForPath([
+  { id: root, lifecycleRevision: 1 },
+]);
 
 const seedThread = Effect.fn("test.seedDeletedPiThread")(function* (
   id: ThreadId = root,
   parent: ThreadId | null = null,
   deleted = true,
   relationship: "subagent" | "fork" | null = parent === null ? null : "subagent",
+  options: {
+    readonly revision?: number;
+    readonly live?: boolean;
+    readonly disconnected?: boolean;
+  } = {},
 ) {
-  const sql = yield* SqlClient.SqlClient;
-  const payload = JSON.stringify({
-    lifecycleRevision: 1,
-    lineage: { parentThreadId: parent, relationshipToParent: relationship },
+  const store = yield* ProjectionStore.ProjectionStoreV2;
+  const selected = ProviderInstanceId.make("current-model-is-not-pi");
+  const thread = makeThread(id, now, {
+    projectId: ProjectId.make("pi-delete:project"),
+    title: "Deleted",
+    providerInstanceId: selected,
+    modelSelection: { instanceId: selected, model: "other" },
+    lifecycleRevision: 0,
+    lineage: {
+      parentThreadId: parent,
+      relationshipToParent: relationship,
+      rootThreadId: parent ?? id,
+    },
   });
-  yield* sql`INSERT INTO orchestration_v2_projection_threads
-    (thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
-      created_at, updated_at, deleted_at, payload_json)
-    VALUES (${id}, 'pi-delete:project', 'fixture', 'pi', 'full-access', 'default',
-      ${timestamp}, ${timestamp}, ${deleted ? timestamp : null}, ${payload})`;
+  yield* store.apply(threadCreatedEvent(`created:${id}`, thread));
+  if (options.live || options.disconnected) yield* seedAttachment();
+  if (options.disconnected) yield* seedAttachment(null);
+  if (options.live) {
+    const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
+    yield* sessions.open({
+      threadId: id,
+      providerThreadId,
+      providerSessionId: sessionId,
+      modelSelection: { instanceId, model: "test" },
+      runtimePolicy: { cwd: null, runtimeMode: "full-access", interactionMode: "default" },
+    });
+    assert.isTrue(yield* sessions.isLive(sessionId));
+  }
   if (deleted)
-    yield* sql`INSERT INTO orchestration_v2_thread_deletions
-    (thread_id, project_id, parent_thread_id, operation_root_thread_id, deleted_at, command_id, scope, payload_json)
-    VALUES (${id}, 'pi-delete:project', ${parent}, ${root}, ${timestamp}, ${commandId}, 't3_only', '{}')`;
+    yield* store.apply({
+      id: EventId.make(`deleted:${id}`),
+      type: "thread.deleted",
+      threadId: id,
+      occurredAt: now,
+      payload: { ...thread, deletedAt: now, lifecycleRevision: options.revision ?? 1 },
+      deletionRecord: {
+        threadId: id,
+        projectId: thread.projectId,
+        parentThreadId: parent,
+        operationRootThreadId: root,
+        deletedAt: timestamp,
+        commandId,
+        scope: "t3_only",
+        sessions: [],
+      },
+    });
+});
+
+const seedAttachment = Effect.fn("test.seedPiAttachment")(function* (
+  session: ProviderSessionId | null = sessionId,
+) {
+  const events = yield* EventStore.EventStoreV2;
+  const store = yield* ProjectionStore.ProjectionStoreV2;
+  const attachment = {
+    id: EventId.make(session === null ? "pi-delete:disconnected" : "pi-delete:attachment"),
+    type: "provider-thread.updated" as const,
+    threadId: root,
+    occurredAt: now,
+    lifecycleSource: { lifecycleRevision: 0, sourceToken: beforeDeletion.sourceToken },
+    payload: makeProviderThread(root, providerThreadId, now, {
+      driver: pi,
+      providerInstanceId: instanceId,
+      providerSessionId: session,
+      status: session === null ? "closed" : "idle",
+      nativeStorage: storage,
+      nativeThreadRef: { driver: pi, nativeId: "native-session", strength: "strong" },
+    }),
+  };
+  yield* events.append({ events: [attachment] });
+  yield* store.apply(attachment);
 });
 
 const seedBinding = Effect.fn("test.seedPiBinding")(function* (
@@ -200,10 +242,10 @@ const seedBinding = Effect.fn("test.seedPiBinding")(function* (
     ${JSON.stringify({
       type: "provider-session.detach",
       providerSessionId: input.retirementSessionId ?? sessionId,
-      retirementRevision: input.retirementRevision ?? 1,
+      retirementRevision: input.retirementRevision ?? 0,
       ...(input.retirementSourceToken === null
         ? {}
-        : { retirementSourceToken: input.retirementSourceToken ?? "captured-source" }),
+        : { retirementSourceToken: input.retirementSourceToken ?? beforeDeletion.sourceToken }),
       lifecycle: {
         commandId: input.retirementPayloadCommandId ?? retirementCommandId,
         rootThreadId: retirementRootThreadId,
@@ -221,6 +263,7 @@ const seedProvider = Effect.fn("test.seedPiProviderThread")(function* (
   nativeStorage: NativeSessionStorage | null = storage,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  if (owner === root && id === providerThreadId) return yield* seedAttachment();
   yield* sql`INSERT INTO orchestration_v2_projection_provider_threads
     (provider_thread_id, thread_id, provider, driver, provider_instance_id, provider_session_id,
       status, updated_at, payload_json)
@@ -234,12 +277,9 @@ const seedProvider = Effect.fn("test.seedPiProviderThread")(function* (
 
 function testLayer(
   input: {
-    readonly revision?: number;
     readonly live?: boolean;
     readonly adapterFailure?: boolean;
     readonly missingAdapterMethod?: boolean;
-    readonly staleGuard?: boolean;
-    readonly sourceToken?: string;
     readonly adapterInstanceId?: ProviderInstanceId;
     readonly adapterDriver?: string;
     readonly missingInstance?: boolean;
@@ -251,82 +291,83 @@ function testLayer(
   const guardInputs: Array<
     Parameters<ThreadLifecycleGuard.ThreadLifecycleGuard["Service"]["check"]>[0]
   > = [];
-  const dependencies = Layer.mergeAll(
-    Layer.mock(ProjectionStore.ProjectionStoreV2)({
-      getThread: () => Effect.succeed(appThread(input.revision)),
-      getProviderAttachmentSources: () =>
-        Effect.succeed([
-          {
-            providerSessionId: sessionId,
-            lifecycleRevision: 1,
-            sourceToken: "captured-source",
-          },
-        ]),
-    }),
-    Layer.mock(ThreadLifecycleGuard.ThreadLifecycleGuard)({
-      check: (request) =>
-        Effect.sync(() => {
-          guardInputs.push(request);
-          return input.staleGuard ? "stale" : "accept";
+  const stub = StubAdapter.make({
+    key: instanceId,
+    config: { driver: input.adapterDriver ?? "pi" },
+    calls: Calls.make(Quiescence.makeController().tracker),
+    turns: new Map(),
+  });
+  const adapter = ProviderAdapter.ProviderAdapter.of({
+    ...stub,
+    openSession: input.live ? stub.openSession : () => Effect.die("runtime must not open"),
+    ...(input.missingAdapterMethod
+      ? {}
+      : {
+          deleteNativeThread: (request: ProviderAdapter.ProviderAdapterDeleteNativeThreadInput) =>
+            Effect.gen(function* () {
+              calls.push(request);
+              if (input.adapterFailure)
+                return yield* new ProviderAdapter.ProviderAdapterNativeThreadDeleteError({
+                  driver: pi,
+                  reason: "filesystem_failure",
+                  cause: "private-path-and-config",
+                });
+            }),
         }),
-      resolveLifecycleSource: () =>
-        Effect.succeed({
-          threadId: root,
-          lifecycleRevision: 1,
-          sourceToken: input.sourceToken ?? "current-source",
-          isLegacy: false,
-        }),
-    }),
-    Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({
-      isLive: (id) =>
-        Effect.sync(() => {
-          checkedSessions.push(id);
-          return input.live ?? false;
-        }),
-    }),
-    Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
-      get: (id) =>
-        Effect.gen(function* () {
-          lookups.push(id);
-          if (input.missingInstance)
-            return yield* new ProviderAdapterRegistry.ProviderAdapterRegistryLookupError({
-              instanceId: id,
-            });
-          return ProviderAdapter.ProviderAdapter.of({
-            instanceId: input.adapterInstanceId ?? instanceId,
-            driver: ProviderDriverKind.make(input.adapterDriver ?? "pi"),
-            getCapabilities: () => Effect.die("unused"),
-            planSelectionTransition: () => Effect.die("unused"),
-            openSession: () => Effect.die("runtime must not open"),
-            ...(input.missingAdapterMethod
-              ? {}
-              : {
-                  deleteNativeThread: (
-                    request: ProviderAdapter.ProviderAdapterDeleteNativeThreadInput,
-                  ) =>
-                    Effect.gen(function* () {
-                      calls.push(request);
-                      if (input.adapterFailure)
-                        return yield* new ProviderAdapter.ProviderAdapterNativeThreadDeleteError({
-                          driver: ProviderDriverKind.make("pi"),
-                          reason: "filesystem_failure",
-                          cause: "private-path-and-config",
-                        });
-                    }),
-                }),
-          });
-        }),
-    }),
+  });
+  const runtime = ProviderSessionManager.layer.pipe(
+    Layer.provideMerge(Layer.merge(ProviderEventIngestor.layer, CommandOutputHub.layer)),
+    Layer.provideMerge(
+      Layer.mergeAll(
+        makePersistenceLayers().layerAll,
+        AgentPullRequestEnds.layer,
+        ProviderAdapterRegistry.layerFromAdapters(input.missingInstance ? [] : [adapter]),
+        ProviderInstallationGate.layer,
+        ProviderInstanceRegistry.layerEmpty,
+        McpProviderSessions.layer,
+        McpSessionRegistryTestkit.layer,
+        ThreadViewers.layer,
+        ThreadCommandExecutor.layer,
+        layerRealGit,
+      ),
+    ),
+  );
+  // 只观察实际调用，不替代 SQL 归属校验和会话存活判断。错配实例只在对应负例中注入。
+  const service = ProviderThreadLifecycleService.layer.pipe(
+    Layer.updateService(ThreadLifecycleGuard.ThreadLifecycleGuard, (guards) => ({
+      ...guards,
+      check: (request) => {
+        guardInputs.push(request);
+        return guards.check(request);
+      },
+    })),
+    Layer.updateService(ProviderSessionManager.ProviderSessionManagerV2, (sessions) => ({
+      ...sessions,
+      isLive: (id) => {
+        checkedSessions.push(id);
+        return sessions.isLive(id);
+      },
+    })),
+    Layer.updateService(ProviderAdapterRegistry.ProviderAdapterRegistryV2, (registry) => ({
+      ...registry,
+      get: (id) => {
+        lookups.push(id);
+        return registry
+          .get(id)
+          .pipe(
+            Effect.map((found) =>
+              input.adapterInstanceId ? { ...found, instanceId: input.adapterInstanceId } : found,
+            ),
+          );
+      },
+    })),
   );
   return {
     calls,
     lookups,
     checkedSessions,
     guardInputs,
-    layer: ProviderThreadLifecycleService.layer.pipe(
-      Layer.provide(dependencies),
-      Layer.provideMerge(SqlitePersistence.layerMemory),
-    ),
+    layer: service.pipe(Layer.provideMerge(runtime)),
   };
 }
 
@@ -374,7 +415,7 @@ it.effect.each([
 it.effect(
   "deletes an exclusive persisted Pi identity through its original instance without opening a runtime",
   () => {
-    const fixture = testLayer({ sourceToken: "captured-source" });
+    const fixture = testLayer();
     return Effect.gen(function* () {
       yield* seedThread();
       yield* seedBinding();
@@ -382,7 +423,12 @@ it.effect(
       const service = yield* ProviderThreadLifecycleService.ProviderThreadLifecycleService;
       yield* service.delete(
         deletionEffect({
-          lifecycle: { commandId, rootThreadId: root, revision: 1, sourceToken: "captured-source" },
+          lifecycle: {
+            commandId,
+            rootThreadId: root,
+            revision: 1,
+            sourceToken: deletedSource.sourceToken,
+          },
         }),
       );
       assert.deepEqual(fixture.guardInputs, [
@@ -391,7 +437,7 @@ it.effect(
           guard: {
             threadId: root,
             lifecycleRevision: 1,
-            sourceToken: "captured-source",
+            sourceToken: deletedSource.sourceToken,
           },
         },
       ]);
@@ -407,8 +453,9 @@ it.effect(
 it.effect.each([{ revision: 2 }, { staleGuard: true }, { sourceToken: "changed-source" }])(
   "stale lifecycle %j succeeds before identity or adapter access",
   (input) => {
-    const fixture = testLayer(input);
+    const fixture = testLayer();
     return Effect.gen(function* () {
+      yield* seedThread(root, input.staleGuard ? outside : null, true, undefined, input);
       const service = yield* ProviderThreadLifecycleService.ProviderThreadLifecycleService;
       yield* service.delete(
         deletionEffect({
@@ -419,7 +466,7 @@ it.effect.each([{ revision: 2 }, { staleGuard: true }, { sourceToken: "changed-s
                   commandId,
                   rootThreadId: root,
                   revision: 1,
-                  sourceToken: "captured-source",
+                  sourceToken: beforeDeletion.sourceToken,
                 },
               }
             : {}),
@@ -458,8 +505,9 @@ const blockers = [
   "wrong-driver",
 ] as const;
 it.effect.each(blockers)("blocks Pi deletion for %s with a bounded observable error", (blocker) => {
+  const live = ["live-runtime", "session-only-runtime"].includes(blocker);
   const fixture = testLayer({
-    live: ["live-runtime", "session-only-runtime"].includes(blocker),
+    live,
     adapterFailure: blocker === "adapter-failure",
     missingAdapterMethod: blocker === "missing-capability",
     missingInstance: blocker === "missing-instance",
@@ -470,7 +518,7 @@ it.effect.each(blockers)("blocks Pi deletion for %s with a bounded observable er
   });
   return Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    yield* seedThread();
+    yield* seedThread(root, null, true, null, { live });
     if (blocker !== "unknown") yield* seedBinding();
     if (blocker === "orphan-session-binding")
       yield* sql`INSERT INTO orchestration_v2_projection_provider_session_bindings
@@ -484,11 +532,17 @@ it.effect.each(blockers)("blocks Pi deletion for %s with a bounded observable er
         instanceId: ProviderInstanceId.make("pi-different"),
       });
     }
-    if (["live-runtime", "outside-session-binding"].includes(blocker)) yield* seedProvider();
-    if (["session-only-runtime", "outside-session-projection"].includes(blocker)) {
+    if (blocker === "outside-session-binding") yield* seedProvider();
+    if (blocker === "session-only-runtime") {
+      // 保留首次绑定事件，模拟只剩会话投影、停止回执已落盘而进程尚未退出。
+      yield* sql`DELETE FROM orchestration_v2_projection_provider_threads WHERE provider_thread_id = ${providerThreadId}`;
+      yield* sql`UPDATE orchestration_v2_projection_provider_sessions SET status = 'stopped',
+        payload_json = json_set(payload_json, '$.status', 'stopped') WHERE provider_session_id = ${sessionId}`;
+    }
+    if (blocker === "outside-session-projection") {
       yield* sql`INSERT INTO orchestration_v2_projection_provider_sessions
           (provider_session_id, thread_id, provider, driver, provider_instance_id, status, updated_at, payload_json)
-          VALUES (${sessionId}, ${blocker === "outside-session-projection" ? outside : root}, 'pi', 'pi', ${instanceId}, 'stopped', ${timestamp}, '{}')`;
+          VALUES (${sessionId}, ${outside}, 'pi', 'pi', ${instanceId}, 'stopped', ${timestamp}, '{}')`;
       yield* sql`INSERT INTO orchestration_v2_projection_provider_session_bindings
           (provider_session_id, thread_id) VALUES (${sessionId}, ${root})`;
     }
@@ -594,9 +648,46 @@ it.effect.each(blockers)("blocks Pi deletion for %s with a bounded observable er
           ProviderAdapter.ProviderAdapterNativeThreadDeleteError,
         );
     }
+    if (live) assert.deepEqual(fixture.checkedSessions, [sessionId]);
     assert.lengthOf(fixture.calls, blocker === "adapter-failure" ? 1 : 0);
   }).pipe(Effect.provide(fixture.layer));
 });
+
+it.effect.each([
+  { name: "missing receipt", receipt: false, shared: false, reason: "runtime" },
+  { name: "outside session owner", receipt: true, shared: true, reason: "reference" },
+  { name: "confirmed exit", receipt: true, shared: false, reason: null },
+] as const)(
+  "rechecks the historic Pi session after the projection cleared its id: $name",
+  ({ receipt, shared, reason }) => {
+    const fixture = testLayer();
+    return Effect.gen(function* () {
+      yield* seedThread(root, null, true, null, { disconnected: true });
+      yield* seedBinding({ retirementReceipt: receipt });
+      const sql = yield* SqlClient.SqlClient;
+      const [projected] = yield* sql<{ provider_session_id: string | null }>`
+        SELECT provider_session_id FROM orchestration_v2_projection_provider_threads
+        WHERE provider_thread_id = ${providerThreadId}`;
+      assert.isNull(projected!.provider_session_id);
+      if (shared) {
+        yield* seedThread(outside, null, false);
+        yield* sql`INSERT INTO orchestration_v2_projection_provider_session_bindings
+        (provider_session_id,thread_id) VALUES (${sessionId},${outside})`;
+      }
+      const service = yield* ProviderThreadLifecycleService.ProviderThreadLifecycleService;
+      const result = yield* Effect.result(service.delete(deletionEffect()));
+      if (reason === null) {
+        assert.isTrue(Result.isSuccess(result));
+        assert.deepEqual(fixture.checkedSessions, [sessionId]);
+        assert.lengthOf(fixture.calls, 1);
+      } else {
+        assert.isTrue(Result.isFailure(result));
+        if (Result.isFailure(result)) assert.equal(result.failure.reason, reason);
+        assert.isEmpty(fixture.calls);
+      }
+    }).pipe(Effect.provide(fixture.layer));
+  },
+);
 
 it.effect("a resolved Pi file with a null native id still has a durable exclusive identity", () => {
   const fixture = testLayer();
@@ -643,10 +734,7 @@ const groupedIdentityCases = [
 it.effect.each(groupedIdentityCases)(
   "planner-to-executor preserves safety for non-representative native identity: $name",
   ({ name, nativeId, blocked }) => {
-    const fixture = testLayer({
-      sourceToken: ThreadLifecycleGuard.lifecycleSourceForPath([{ id: root, lifecycleRevision: 1 }])
-        .sourceToken,
-    });
+    const fixture = testLayer();
     return Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const aliasProviderId = ProviderThreadId.make(`${providerThreadId}:B`);
@@ -677,10 +765,10 @@ it.effect.each(groupedIdentityCases)(
           threadId: binding.threadId,
           occurredAt: now,
           payload: {
-            ...shell(0),
-            id: binding.threadId,
-            deletedAt: null,
-            lastVisitedAt: null,
+            ...makeThread(binding.threadId, now, {
+              projectId: ProjectId.make("pi-delete:project"),
+              lifecycleRevision: 0,
+            }),
             lineage: {
               parentThreadId: binding.threadId === root ? null : root,
               relationshipToParent: binding.threadId === root ? null : "subagent",
