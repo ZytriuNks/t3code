@@ -1,4 +1,4 @@
-import { layerPosixLaunchers } from "../cli/posixLaunchers.testkit.ts";
+import { layerPosixLaunchers } from "@t3tools/shared/testing/posixLaunchers";
 import { expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";

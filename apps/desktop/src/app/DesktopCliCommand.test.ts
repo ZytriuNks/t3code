@@ -4,6 +4,9 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { resolveCommandPath } from "@t3tools/shared/shell";
+import { layerPosixLaunchers } from "@t3tools/shared/testing/posixLaunchers";
+import { linkTestDirectory, symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -134,7 +137,7 @@ const fakePowerShell = (initial: string, inherited: Record<string, string> = {})
 
 const hasPosixShell = NodeChildProcess.spawnSync("sh", ["-c", "true"]).status === 0;
 
-it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
+it.layer(layerPosixLaunchers)("DesktopCliCommand", (it) => {
   it.effect("links the launcher onto PATH and removes only that link", () =>
     Effect.gen(function* () {
       const env: NodeJS.ProcessEnv = { PATH: "", SHELL: "/bin/zsh" };
@@ -216,6 +219,7 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
       yield* fs.writeFileString(theirs, "npm's t3\n");
       yield* fs.makeDirectory(path.join(home, "bin"), { recursive: true });
       yield* fs.symlink(path.join(home, "gone"), path.join(home, "bin", "t3"));
+      expect(yield* fs.exists(path.join(home, "bin", "t3"))).toBe(false);
 
       const error = yield* Effect.flip(command.install);
       expect(error.message).toContain("Another t3 command is already in");
@@ -245,7 +249,9 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
       expect(yield* fs.readFileString(launcher)).toBe("npm's t3\n");
     }),
   );
+});
 
+it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
   it.effect("leaves the Windows PATH alone when it cannot be read", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -343,12 +349,30 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const home = yield* fs.makeTempDirectoryScoped();
-        const linuxHome = yield* fs.makeTempDirectoryScoped();
-        const aliasDir = `${linuxHome}/alias`;
-        const distroPath = `${aliasDir}:${linuxHome}/.local/bin:/usr/bin:/bin`;
-        const distroEnv = { HOME: linuxHome, PATH: distroPath, WSL_DISTRO_NAME: "Ubuntu" };
+        const hostHome = yield* fs.makeTempDirectoryScoped();
+        const windows = yield* HostProcess.isWindows;
+        // A drive colon is a PATH separator inside the POSIX shell. Resolve sh before replacing PATH.
+        const shell = windows ? yield* resolveCommandPath("sh.exe") : "sh";
+        if (!shell) throw new Error("Missing POSIX shell");
+        const unixPath = (file: string) =>
+          windows
+            ? NodeChildProcess.execFileSync(shell, ["-c", 'cygpath -u "$1"', "sh", file], {
+                encoding: "utf8",
+              }).trim()
+            : file;
+        const linuxHome = unixPath(hostHome);
+        const aliasDir = path.join(hostHome, "alias");
+        const distroPath = `${linuxHome}/alias:${linuxHome}/.local/bin:/usr/bin:/bin`;
+        const distroEnv = {
+          HOME: linuxHome,
+          PATH: distroPath,
+          WSL_DISTRO_NAME: "Ubuntu",
+          ...(windows
+            ? { USERPROFILE: hostHome, SystemRoot: (yield* HostProcess.Environment).SystemRoot }
+            : {}),
+        };
         for (const profile of [".profile", ".zprofile"]) {
-          yield* fs.writeFileString(path.join(linuxHome, profile), "echo 'Welcome to Ubuntu'\n");
+          yield* fs.writeFileString(path.join(hostHome, profile), "echo 'Welcome to Ubuntu'\n");
         }
         // Stands in for wsl.exe: the script runs in a real shell, and nothing else may be spawned.
         const real = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -358,16 +382,21 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
           if (file !== "wsl.exe") return Effect.die(`spawned ${file}`);
           wslArgs.push(args);
           return real.spawn(
-            ChildProcess.make("sh", ["-s"], { ...options, env: distroEnv, extendEnv: false }),
+            ChildProcess.make(shell, ["-s"], { ...options, env: distroEnv, extendEnv: false }),
           );
         });
         const command = yield* commandIn({ home, platform: "win32", wslOnly: "Ubuntu" }, spawner);
         const installed = `${linuxHome}/.local/bin/t3`;
+        const hostInstalled = path.join(hostHome, ".local", "bin", "t3");
         const runT3 = () =>
-          NodeChildProcess.spawnSync(installed, ["--version"], {
-            env: distroEnv,
-            encoding: "utf8",
-          });
+          NodeChildProcess.spawnSync(
+            windows ? shell : installed,
+            windows ? [installed, "--version"] : ["--version"],
+            {
+              env: distroEnv,
+              encoding: "utf8",
+            },
+          );
 
         expect(yield* command.state).toEqual({
           supported: true,
@@ -381,14 +410,21 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
         expect(runT3()).toMatchObject({ status: 127 });
 
         // A link to the launcher earlier on PATH is the launcher, not another t3.
-        yield* fs.makeDirectory(aliasDir);
-        yield* fs.symlink(installed, `${aliasDir}/t3`);
+        const alias = path.join(aliasDir, "t3");
+        if (windows && !symlinksSupported) {
+          // A hard link would keep the old inode when reinstall replaces t3 by rename.
+          yield* linkTestDirectory(path.dirname(hostInstalled), aliasDir);
+        } else {
+          yield* fs.makeDirectory(aliasDir);
+          yield* fs.symlink(hostInstalled, alias);
+        }
         expect(yield* command.state).toMatchObject({ installedPath: installed, onPath: true });
         expect(yield* command.install).toMatchObject({ installedPath: installed, onPath: true });
+        expect(yield* fs.realPath(alias)).toBe(yield* fs.realPath(hostInstalled));
         yield* fs.remove(aliasDir, { recursive: true });
 
         // Each app version stages a new runtime and prunes old ones; the backend moves `current`.
-        const runtimes = path.join(linuxHome, ".t3", "wsl-runtime");
+        const runtimes = path.join(hostHome, ".t3", "wsl-runtime");
         for (const id of ["sha256-old", "sha256-new"]) {
           yield* fs.makeDirectory(path.join(runtimes, id), { recursive: true });
           yield* fs.writeFileString(
@@ -397,19 +433,19 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
             { mode: 0o755 },
           );
           yield* fs.remove(path.join(runtimes, "current")).pipe(Effect.ignore);
-          yield* fs.symlink(id, path.join(runtimes, "current"));
+          yield* linkTestDirectory(id, path.join(runtimes, "current"));
         }
         yield* fs.remove(path.join(runtimes, "sha256-old"), { recursive: true });
         // Pruning spares a runtime only while a process names its real folder.
         expect(runT3().stdout).toBe(
-          `${path.join(yield* fs.realPath(runtimes), "sha256-new", "t3")} --version via ${installed}\n`,
+          `${unixPath(path.join(yield* fs.realPath(runtimes), "sha256-new", "t3"))} --version via ${installed}\n`,
         );
 
-        const theirs = path.join(linuxHome, "bin", "t3");
+        const theirs = path.join(hostHome, "bin", "t3");
         yield* fs.makeDirectory(path.dirname(theirs), { recursive: true });
         yield* fs.writeFileString(theirs, "npm's t3\n");
         expect(yield* command.uninstall).toMatchObject({ installedPath: null, onPath: false });
-        expect(yield* fs.exists(installed)).toBe(false);
+        expect(yield* fs.exists(hostInstalled)).toBe(false);
         expect(yield* fs.readFileString(theirs)).toBe("npm's t3\n");
         // The launcher the Windows command uses is never written in WSL-only mode.
         expect(yield* fs.exists(path.join(home, ".t3", "bin", "t3.cmd"))).toBe(false);

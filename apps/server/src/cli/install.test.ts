@@ -1,4 +1,4 @@
-import { layerPosixLaunchers } from "./posixLaunchers.testkit.ts";
+import { layerPosixLaunchers } from "@t3tools/shared/testing/posixLaunchers";
 import { assert, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 import * as HostProcess from "@t3tools/shared/HostProcess";

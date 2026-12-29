@@ -1,4 +1,4 @@
-import { layerPosixLaunchers } from "../../cli/posixLaunchers.testkit.ts";
+import { layerPosixLaunchers } from "@t3tools/shared/testing/posixLaunchers";
 import { expect, it } from "@effect/vitest";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";

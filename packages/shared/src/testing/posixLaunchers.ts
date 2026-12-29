@@ -1,7 +1,7 @@
 import * as NodePath from "@effect/platform-node/NodePath";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { linkTestDirectory } from "@t3tools/shared/testing/symlinks";
+import * as HostProcess from "../HostProcess.ts";
+import { linkTestDirectory } from "./symlinks.ts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -48,6 +48,17 @@ const posixFiles = Layer.effect(
       makeTempDirectoryScoped: (options) =>
         fs.makeTempDirectoryScoped(options).pipe(Effect.map(unix)),
       realPath,
+      // 悬空链接仍能 readLink，但不能把保存链接文本的占位文件当作有效目标。
+      exists: (file) =>
+        links.has(file)
+          ? realPath(file).pipe(
+              Effect.as(true),
+              Effect.catchIf(
+                (error) => error.reason._tag === "NotFound",
+                () => Effect.succeed(false),
+              ),
+            )
+          : fs.exists(file),
       symlink: (target, link) =>
         Effect.gen(function* () {
           const file = path.resolve(path.dirname(link), target);
