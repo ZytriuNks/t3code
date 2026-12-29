@@ -2,6 +2,7 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { threadDeleteWarning } from "@t3tools/client-runtime/state/thread-lifecycle-result";
 import { getThreadListOrderedSection } from "@t3tools/client-runtime/state/thread-list";
 import {
   createPendingThreadOrder,
@@ -348,9 +349,7 @@ export async function confirmDeleteThread(thread: Thread) {
   if (!checkPermission(live, m(ACTION_FAILURE_TITLES.delete))) return false;
   const confirmed = await confirm({
     title: m(msg("Delete thread?")),
-    message: m(
-      msg`“${{ title: live.title }}” will be permanently deleted, including its terminal history.`,
-    ),
+    message: `“${live.title}”\n${threadDeleteWarning(m, [live], appAtomRegistry.get(environmentServerConfigsAtom))}`,
     confirmText: m(msg({ context: "verb, confirms deleting a thread" })`Delete`),
     destructive: true,
   });
@@ -1555,6 +1554,11 @@ export async function confirmDeleteThreads(
   try {
     const count = targets.length;
     const only = count === 1 ? targets[0]! : null;
+    const warning = threadDeleteWarning(
+      m,
+      targets,
+      appAtomRegistry.get(environmentServerConfigsAtom),
+    );
     const confirmed = await confirm({
       title:
         only !== null
@@ -1568,20 +1572,7 @@ export async function confirmDeleteThreads(
                 },
               )}`,
             ),
-      message:
-        only !== null
-          ? m(
-              msg`“${{ title: only.title }}” will be permanently deleted, including its terminal history.`,
-            )
-          : m(
-              msg`${plural(
-                { count },
-                {
-                  one: part`This ${{ count }} thread will be permanently deleted, including its terminal history.`,
-                  other: part`These ${{ count }} threads will be permanently deleted, including their terminal history.`,
-                },
-              )}`,
-            ),
+      message: only ? `“${only.title}”\n${warning}` : warning,
       confirmText: m(msg({ context: "verb, confirms deleting a thread" })`Delete`),
       destructive: true,
     });

@@ -64,17 +64,9 @@ const state = vi.hoisted(() => ({
   dispatchResult: { sequence: 1 } as OrchestrationV2DispatchCommandResult,
 }));
 
-vi.mock("../i18n/I18nProvider", async () => {
-  const { translate } = await import("../i18n/messages");
-  return {
-    useI18n: () => ({
-      t: (
-        key: import("../i18n/messages").MessageKey,
-        values?: import("../i18n/messages").MessageValues,
-      ) => (key === "thread.lifecycle.deleteTitle" ? translate("en", key, values) : key),
-    }),
-  };
-});
+vi.mock("../i18n/I18nProvider", () => ({
+  useI18n: () => ({ t: (key: string) => key }),
+}));
 vi.mock("gt-react", async (importOriginal) => {
   const gt = await importOriginal<typeof import("gt-react")>();
   return { ...gt, useMessages: () => gt.mSource };
@@ -733,10 +725,10 @@ it.each([
       };
     const result = await useThreadActions().confirmAndDeleteThread(target);
     expect(result._tag).toBe("Success");
-    expect(state.confirm.mock.calls[0]![0]).toContain(
+    expect(state.confirm.mock.calls[0]![0].split("\n")[1]).toBe(
       capability === true
-        ? "thread.lifecycle.deleteConfirm"
-        : "thread.lifecycle.deleteConfirmLegacy",
+        ? "Delete this thread from T3? Subagents are included if the server confirms cascading deletion. This cannot be undone."
+        : "Delete this thread from T3? This cannot be undone.",
     );
     expect(state.requests).toEqual([
       { action: "stopSession", environmentId: secondary, input: { threadId: target.threadId } },
@@ -803,8 +795,8 @@ it.each([
     expect(state.confirm).toHaveBeenCalledOnce();
     expect(state.confirm.mock.calls[0]![0].split("\n")[1]).toBe(
       capability === true
-        ? "thread.lifecycle.deleteConfirmMany"
-        : "thread.lifecycle.deleteConfirmManyLegacy",
+        ? "Delete these threads from T3? Subagents are included if the server confirms cascading deletion. This cannot be undone."
+        : "Delete these threads from T3? This cannot be undone.",
     );
     expect(state.requests.filter(({ action }) => action === "delete")).toEqual(
       targets.map(({ environmentId, threadId }) => ({

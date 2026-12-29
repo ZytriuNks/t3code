@@ -15,6 +15,7 @@ import {
   createArchivedThreadSnapshotsAtomFamily,
   makeArchivedThreadsEnvironmentKey,
 } from "@t3tools/client-runtime/state/threads";
+import { threadDeleteWarning } from "@t3tools/client-runtime/state/thread-lifecycle-result";
 import { threadSearchSubject } from "@t3tools/client-runtime/state/thread-search";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -38,6 +39,7 @@ import { useEnvironmentSymbol } from "../../state/environmentSymbol.ts";
 import { environmentPresentations, environmentShell } from "../../state/environments.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { readEnvironmentScope } from "../../state/server.ts";
+import { environmentServerConfigsAtom } from "../../state/threadList.ts";
 import { environmentThreadShells, threadEnvironment } from "../../state/threads.ts";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { type SwipeActionSpec, SwipeActions } from "../../ui/SwipeActions.tsx";
@@ -184,9 +186,7 @@ async function runThreadAction(
 async function confirmDelete(thread: EnvironmentThreadShell): Promise<boolean> {
   const confirmed = await confirmAlert({
     title: mNow(msg("Delete thread?")),
-    message: mNow(
-      msg`“${{ title: thread.title }}” will be permanently deleted, including its terminal history.`,
-    ),
+    message: `“${thread.title}”\n${threadDeleteWarning(mNow, [thread], appAtomRegistry.get(environmentServerConfigsAtom))}`,
     confirmTitle: mNow(msg({ context: "verb, confirms deleting a thread" })`Delete`),
     destructive: true,
   });

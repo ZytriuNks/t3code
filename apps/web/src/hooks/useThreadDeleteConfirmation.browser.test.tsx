@@ -92,7 +92,9 @@ async function setup(cascade?: boolean, language = "en", enabled = true) {
     const dialog = page.getByRole("alertdialog");
     await expect.element(dialog).toBeVisible();
     const message = dialog.element().textContent!;
-    await dialog.getByRole("button", { name: accept ? /^(Confirm|确认)$/ : "Cancel" }).click();
+    await dialog
+      .getByRole("button", { name: accept ? /^(Confirm|确认|Bestätigen)$/ : "Cancel" })
+      .click();
     expect(await result).toMatchObject({ _tag: "Success", value: accept });
     await expect.element(dialog).not.toBeInTheDocument();
     return message;
@@ -142,6 +144,19 @@ it("respects disabled confirmations and rejects an empty selection", async () =>
   expect(await fixture.confirm([legacy])).toMatchObject({ _tag: "Success", value: true });
   expect(await fixture.confirm([])).toMatchObject({ _tag: "Success", value: false });
   expect(dialog).not.toHaveBeenCalled();
+});
+
+it("localizes the warning and mentions subagents only for supported targets", async () => {
+  await using fixture = await setup(true, "de");
+  const single = await fixture.answer([current]);
+  const mixed = await fixture.answer([current, legacy]);
+  expect(single).toContain("Thread „Root or fork“ löschen?");
+  expect(single).toContain("Subagenten");
+  expect(mixed).toContain("2 Threads löschen?");
+  expect(mixed).not.toContain("Subagenten");
+  for (const message of [single, mixed]) {
+    expect(message).toContain("Dies kann nicht rückgängig gemacht werden.");
+  }
 });
 
 it("localizes single and bulk confirmations", async () => {

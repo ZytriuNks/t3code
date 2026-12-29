@@ -527,7 +527,6 @@
   "94a3b12ed12fc440": "Nie udało się uśpić wątku.",
   "094a9abda77d1989": "Nie udało się cofnąć akcji wątku",
   "c81f48a1488d2e78": "Usunąć wątek?",
-  "64030fb4a166c441": ["“", ["title"], "” zostanie trwale usunięty, wraz z historią jego terminala."],
   "b380e2b9067dce82": "Usuń",
   "ab1925265e8f195c": "Minuty",
   "638aecaf76618853": "Snooze for how many minutes?",
@@ -4512,6 +4511,10 @@
   "dd07bcf545851ad4": "Nie udało się wysłać informacji zwrotnej do OpenAI",
   "b194c0c461e28712": ["Informacja zwrotna wysłana do OpenAI.\n\nIdentyfikator wątku: `", ["feedbackId"], "`"],
   "a1dbcb6bfbe48af8": ["Nie udało się wysłać informacji zwrotnej do OpenAI.\n\n", ["errorMessage"]],
+  "24551a5523984620": "Usunąć ten wątek z T3? Jeśli serwer potwierdzi usunięcie kaskadowe, subagenci również zostaną usunięci. Tej operacji nie można cofnąć.",
+  "d2814cb9cdcbbf35": "Usunąć ten wątek z T3? Tej operacji nie można cofnąć.",
+  "216289ccace9b67b": "Usunąć te wątki z T3? Jeśli serwer potwierdzi usunięcie kaskadowe, subagenci również zostaną usunięci. Tej operacji nie można cofnąć.",
+  "cca5c5d720389fbe": "Usunąć te wątki z T3? Tej operacji nie można cofnąć.",
   "99176868269d7231": "Więcej",
   "945d51eefb352167": "Gość wysłał wiadomość do tego wątku. Przejrzyj ją, zanim uśpisz wątek.",
   "9d8419ae066f8832": "Zmień kolejność",
@@ -8163,18 +8166,6 @@
   ],
   "34967004640915a5": [["count", "plural", { "one": ["Nie udało się zarchiwizować ", ["count"], " wątku"], "few": ["Nie udało się zarchiwizować ", ["count"], " wątków"], "many": ["Nie udało się zarchiwizować ", ["count"], " wątków"], "other": ["Nie udało się zarchiwizować ", ["count"], " wątków"] }]],
   "67b15904fced4288": [["count", "plural", { "one": ["Usunąć ", ["count"], " wątek?"], "few": ["Usunąć ", ["count"], " wątki?"], "many": ["Usunąć ", ["count"], " wątków?"], "other": ["Usunąć ", ["count"], " wątków?"] }]],
-  "46d17a7af9b7dd41": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Ten ", ["count"], " wątek zostanie trwale usunięty wraz z historią terminala."],
-        "few": ["Te ", ["count"], " wątki zostaną trwale usunięte wraz z historią terminala."],
-        "many": ["Tych ", ["count"], " wątków zostanie trwale usuniętych wraz z historią terminala."],
-        "other": ["Tych ", ["count"], " wątków zostanie trwale usuniętych wraz z historią terminala."]
-      }
-    ]
-  ],
   "5fb8231d1d42c797": [["count", "plural", { "one": ["Nie udało się usunąć ", ["count"], " wątku"], "few": ["Nie udało się usunąć ", ["count"], " wątków"], "many": ["Nie udało się usunąć ", ["count"], " wątków"], "other": ["Nie udało się usunąć ", ["count"], " wątków"] }]],
   "2e7823c3a1ea0564": [["count", "plural", { "one": ["Dokończono ", ["count"], " wątek"], "few": ["Dokończono ", ["count"], " wątki"], "many": ["Dokończono ", ["count"], " wątków"], "other": ["Dokończono ", ["count"], " wątków"] }]],
   "665b0fefb5dad10b": [["count", "plural", { "one": ["Uśpiono ", ["count"], " wątek"], "few": ["Uśpiono ", ["count"], " wątki"], "many": ["Uśpiono ", ["count"], " wątków"], "other": ["Uśpiono ", ["count"], " wątków"] }]],

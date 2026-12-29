@@ -1,8 +1,9 @@
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
+import { threadDeleteWarning } from "@t3tools/client-runtime/state/thread-lifecycle-result";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { msg, part, plural, useMessages } from "gt-react";
 
-import { useI18n } from "../i18n/I18nProvider";
 import { readLocalApi } from "../localApi";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { readThreadShell } from "../state/entities";
@@ -10,7 +11,7 @@ import { environmentServerConfigsAtom } from "../state/server";
 import { useClientSettings } from "./useSettings";
 
 export function useThreadDeleteConfirmation() {
-  const { t } = useI18n();
+  const m = useMessages();
   const confirmThreadDelete = useClientSettings((settings) => settings.confirmThreadDelete);
 
   return (targets: ReadonlyArray<ScopedThreadRef>, knownTitle?: string) => {
@@ -18,33 +19,23 @@ export function useThreadDeleteConfirmation() {
     const api = readLocalApi();
     if (!confirmThreadDelete || !api) return Promise.resolve(AsyncResult.success(true));
 
-    const configs = appAtomRegistry.get(environmentServerConfigsAtom);
-    const supportsCascade = targets.every(
-      (target) =>
-        configs.get(target.environmentId)?.environment.capabilities.threadLifecycleCascade === true,
-    );
-    const single = targets.length === 1 ? targets[0]! : null;
-    return settlePromise(() =>
-      api.dialogs.confirm(
-        [
-          single
-            ? t("thread.lifecycle.deleteTitle", {
-                title:
-                  readThreadShell(single)?.title ?? knownTitle ?? t("thread.lifecycle.untitled"),
-              })
-            : t("thread.lifecycle.deleteTitleMany", { count: targets.length }),
-          t(
-            single
-              ? supportsCascade
-                ? "thread.lifecycle.deleteConfirm"
-                : "thread.lifecycle.deleteConfirmLegacy"
-              : supportsCascade
-                ? "thread.lifecycle.deleteConfirmMany"
-                : "thread.lifecycle.deleteConfirmManyLegacy",
-          ),
-        ].join("\n"),
-        { variant: "destructive" },
-      ),
-    );
+    return settlePromise(() => {
+      const configs = appAtomRegistry.get(environmentServerConfigsAtom);
+      const count = targets.length;
+      const single = count === 1 ? targets[0]! : null;
+      const heading = single
+        ? m(
+            msg`Delete thread "${{ title: readThreadShell(single)?.title ?? knownTitle ?? m(msg("Untitled thread")) }}"?`,
+          )
+        : m(
+            msg`${plural(
+              { count },
+              { one: part`Delete ${{ count }} thread?`, other: part`Delete ${{ count }} threads?` },
+            )}`,
+          );
+      return api.dialogs.confirm([heading, threadDeleteWarning(m, targets, configs)].join("\n"), {
+        variant: "destructive",
+      });
+    });
   };
 }

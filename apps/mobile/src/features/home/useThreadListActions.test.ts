@@ -36,7 +36,7 @@ const state = vi.hoisted(() => ({
     environmentId: string;
     input: { threadId: string; orderKey?: string; snoozedUntil?: string; reason?: string };
   }[],
-  dialogs: [] as { onConfirm: () => void; onCancel?: () => void }[],
+  dialogs: [] as { message: string; onConfirm: () => void; onCancel?: () => void }[],
   alerts: [] as {
     title: string;
     message?: string;
@@ -71,7 +71,8 @@ vi.mock("expo-haptics", () => ({
 vi.mock("../../components/ui/Dialog", () => ({
   alert: (title: string, _message: string, buttons?: { text: string; onPress?: () => void }[]) =>
     state.alerts.push({ title, message: _message, buttons }),
-  confirm: (dialog: { onConfirm: () => void; onCancel?: () => void }) => state.dialogs.push(dialog),
+  confirm: (dialog: { message: string; onConfirm: () => void; onCancel?: () => void }) =>
+    state.dialogs.push(dialog),
 }));
 vi.mock("../archive/useArchivedThreadSnapshots", () => ({
   refreshArchivedThreadsForEnvironment: (environmentId: string) => {
@@ -651,6 +652,7 @@ describe("bulk thread actions", () => {
     );
     const firstDialog = state.dialogs.at(-1);
     expect(firstDialog?.onConfirm).toBeTypeOf("function");
+    expect(firstDialog?.message).toBe("Delete these threads from T3? This cannot be undone.");
 
     state.scopes.get(otherEnvironmentId)!.clear();
     firstDialog!.onConfirm();
@@ -676,8 +678,14 @@ describe("bulk thread actions", () => {
     const deniedSettled = new Promise<ReadonlySet<string>>((resolve) => {
       resolveDeniedSettled = resolve;
     });
+    state.supportsCascade = true;
     actions.confirmDeleteThreads([retryTarget], undefined, (keys) => resolveDeniedSettled?.(keys));
     const deniedDialog = state.dialogs.at(-1);
+    expect(deniedDialog?.message).toContain("“Three”");
+    expect(deniedDialog?.message).toContain(
+      "Subagents are included if the server confirms cascading deletion.",
+    );
+    expect(deniedDialog?.message).not.toContain("terminal history");
     state.scopes.get(primaryEnvironmentId)!.clear();
     deniedDialog!.onConfirm();
     expect([...(await deniedSettled)]).toEqual([]);
