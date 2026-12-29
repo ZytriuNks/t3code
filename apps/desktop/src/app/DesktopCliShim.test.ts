@@ -4,6 +4,7 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { type CliShimTarget, renderCliShim } from "./DesktopCliShim.ts";
@@ -32,9 +33,16 @@ const writeShim = (root: string, target: CliShimTarget) => {
   return shim;
 };
 
-const run = (shim: string, args: ReadonlyArray<string>, env: NodeJS.ProcessEnv = {}) =>
-  NodeChildProcess.spawnSync(shim, args, {
+const windows = HostProcess.Platform.defaultValue() === "win32";
+const run = (
+  shim: string,
+  args: ReadonlyArray<string>,
+  env: NodeJS.ProcessEnv = {},
+  cwd?: string,
+) =>
+  NodeChildProcess.spawnSync(windows ? "sh" : shim, windows ? [shim, ...args] : args, {
     encoding: "utf8",
+    cwd,
     env: { PATH: process.env.PATH, ...env },
   });
 
@@ -149,7 +157,7 @@ describe("renderCliShim", () => {
     });
     expect(run(shim, []).stdout).toContain(`home=${root}/home`);
     expect(run(shim, [], { T3CODE_HOME: "/elsewhere" }).stdout).toContain("home=/elsewhere");
-    const relative = NodeChildProcess.spawnSync("./bin/t3", [], { cwd: root, encoding: "utf8" });
+    const relative = run("./bin/t3", [], {}, root);
     expect(relative.stdout).toContain(`cli=${shim}`);
   });
 
