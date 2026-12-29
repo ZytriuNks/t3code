@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/global-timers -- Hands a real file on disk to a real desktop browser; a fake timer holds a profile removal open.
 import * as NodeEvents from "node:events";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import { INCOGNITO_BROWSER_PROFILE_ID } from "@t3tools/contracts/browserProfile";
 import type { Browser, BrowserContext, BrowserType } from "playwright-core";
@@ -50,6 +51,10 @@ const makeBrowser = () => {
     }),
   };
 };
+
+const profiles =
+  HostProcess.Platform.defaultValue() === "win32" ? "\\test\\profiles\\" : "/test/profiles/";
+const teamProfile = `${profiles}work%2Fteam`;
 
 const options = () => ({
   profilesDir: "/test/profiles",
@@ -163,11 +168,13 @@ describe("ServerBrowserContexts", () => {
     expect(await pool.contextFor("work/team")).toBe(persistent);
     expect(await pool.contextFor("work/team", "agent")).not.toBe(persistent);
     expect(launches.persistent).toHaveBeenCalledExactlyOnceWith(
-      "/test/profiles/work%2Fteam",
+      teamProfile,
       expect.objectContaining({ chromiumSandbox: true, executablePath: "/test/chromium-launcher" }),
     );
     expect(release).toHaveBeenCalledTimes(2);
-    expect(launches.mkdir).toHaveBeenCalledWith("/test/profiles/work%2Fteam", { recursive: true });
+    expect(launches.mkdir).toHaveBeenCalledWith(teamProfile, {
+      recursive: true,
+    });
     await pool.close();
     expect(human.close).toHaveBeenCalledTimes(1);
   });
@@ -186,7 +193,7 @@ describe("ServerBrowserContexts", () => {
     });
     await pool.clearProfile("work/team");
     expect(onContextClose).toHaveBeenCalledExactlyOnceWith(persistent);
-    expect(launches.rm).toHaveBeenCalledExactlyOnceWith("/test/profiles/work%2Fteam", {
+    expect(launches.rm).toHaveBeenCalledExactlyOnceWith(teamProfile, {
       recursive: true,
       force: true,
     });
@@ -195,7 +202,7 @@ describe("ServerBrowserContexts", () => {
     launches.persistent.mockResolvedValue(makeContext() as unknown as BrowserContext);
     expect(await pool.contextFor("work/team")).not.toBe(persistent);
     await pool.clearProfile("never-opened");
-    expect(launches.rm).toHaveBeenLastCalledWith("/test/profiles/never-opened", {
+    expect(launches.rm).toHaveBeenLastCalledWith(`${profiles}never-opened`, {
       recursive: true,
       force: true,
     });

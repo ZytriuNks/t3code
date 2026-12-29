@@ -165,7 +165,7 @@ it.effect("fetches a file from its own URL and keeps a repository subfolder out 
     };
     const installed = yield* h.store.download(archive);
     expect(h.requests.map((request) => request.url)).toEqual([archive.url]);
-    expect(installed).toBe(`${h.directory}/library.tar.gz`);
+    expect(installed).toBe((yield* Path.Path).join(h.directory, "library.tar.gz"));
     expect(yield* h.store.installedPath(archive)).toBe(installed);
   }).pipe(Effect.provide(dependencies)),
 );

@@ -406,10 +406,19 @@ describe("headlessServeOutput", () => {
     ),
   );
 
-  it.effect("names the service's T3 home in the pair command when it is not the default", () =>
-    Effect.gen(function* () {
-      const { text } = yield* output(true, { baseDir: "/srv/t3 home" });
-      expect(text).toContain("Run `t3 pair --base-dir '/srv/t3 home'` on this machine");
-    }).pipe(Effect.provideService(HostProcess.HomeDirectory, "/home/tester")),
+  it.effect.each([
+    { platform: "linux", baseDir: "/srv/t3 home", quoted: "'/srv/t3 home'" },
+    { platform: "win32", baseDir: "C:\\srv\\t3 home", quoted: '"C:\\srv\\t3 home"' },
+  ] as const)(
+    "names the service's T3 home in the pair command when it is not the default ($platform)",
+    ({ platform, baseDir, quoted }) =>
+      Effect.gen(function* () {
+        const { text, issued } = yield* output(true, { baseDir });
+        expect(text).toContain(`Run \`t3 pair --base-dir ${quoted}\` on this machine`);
+        expect(issued).toBe(0);
+      }).pipe(
+        Effect.provideService(HostProcess.HomeDirectory, "/home/tester"),
+        Effect.provideService(HostProcess.Platform, platform),
+      ),
   );
 });

@@ -1,4 +1,4 @@
-import * as NodeServices from "@effect/platform-node/NodeServices";
+import { layerPosixLaunchers } from "../cli/posixLaunchers.testkit.ts";
 import { expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
@@ -45,5 +45,5 @@ it.effect("writes a BROWSER script that reaches this server's own state", () =>
     }
     expect(yield* write({ stateDir: "user data" })).toBeUndefined();
     expect(yield* write({ stateDir: "o'connor" })).toBeUndefined();
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  }).pipe(Effect.scoped, Effect.provide(layerPosixLaunchers)),
 );

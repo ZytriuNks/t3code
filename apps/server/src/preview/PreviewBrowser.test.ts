@@ -5,6 +5,7 @@ import { expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
+import * as TestClock from "effect/testing/TestClock";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
@@ -128,8 +129,16 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("PreviewBrowser",
       const abandoned = path.join(installRoot, ".install-abandoned");
       yield* fs.makeDirectory(active);
       yield* fs.makeDirectory(abandoned);
-      const twoHoursAgo = DateTime.toDate(DateTime.subtract(yield* DateTime.now, { hours: 2 }));
+      // TestClock 从纪元开始，两小时前的负时间戳在 Windows 上不能可靠地回读。
+      const now = DateTime.makeUnsafe("2026-01-01T12:00:00Z");
+      yield* TestClock.setTime(DateTime.toEpochMillis(now));
+      const recent = DateTime.toDate(DateTime.subtract(now, { minutes: 30 }));
+      const twoHoursAgo = DateTime.toDate(DateTime.subtract(now, { hours: 2 }));
+      yield* fs.utimes(active, recent, recent);
       yield* fs.utimes(abandoned, twoHoursAgo, twoHoursAgo);
+      expect(Option.getOrThrow((yield* fs.stat(abandoned)).mtime).getTime()).toBe(
+        twoHoursAgo.getTime(),
+      );
       expect(yield* browser.installed).toEqual(Option.none());
 
       const executable = yield* browser.executable;
