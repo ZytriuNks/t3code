@@ -4,6 +4,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import type * as PlatformError from "effect/PlatformError";
 import * as Result from "effect/Result";
+import type * as Scope from "effect/Scope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSymlinkTarget } from "@t3tools/shared/symlink";
 
@@ -34,6 +35,14 @@ const replacedMode = (fs: FileSystem.FileSystem, targetPath: string) =>
 export const writeFileStringAtomically = <E = never, R = never>(input: {
   readonly filePath: string;
   readonly contents: string | Iterable<string>;
+  /** Create a restricted staging file before writing any bytes. All handles close before rename. */
+  readonly openTempFile?: (
+    path: string,
+  ) => Effect.Effect<
+    FileSystem.File,
+    E | PlatformError.PlatformError,
+    R | Scope.Scope | FileSystem.FileSystem
+  >;
   /** Runs once the new contents are on disk; a failure leaves the target untouched. */
   readonly beforeRename?: Effect.Effect<void, E, R>;
 }) =>
@@ -61,7 +70,7 @@ export const writeFileStringAtomically = <E = never, R = never>(input: {
       // Closed before the rename, which Windows refuses for open files.
       yield* Effect.scoped(
         Effect.gen(function* () {
-          const file = yield* fs.open(tempPath, { flag: "w" });
+          const file = yield* input.openTempFile?.(tempPath) ?? fs.open(tempPath, { flag: "w" });
           const encoder = new TextEncoder();
           const contents = input.contents;
           if (typeof contents === "string") {

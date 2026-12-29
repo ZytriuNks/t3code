@@ -27,16 +27,17 @@ import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import { describe, expect, it } from "@effect/vitest";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import * as Effect from "effect/Effect";
-import * as Base64Url from "effect/encoding/Base64Url";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { windowsPowerShellPath } from "@t3tools/shared/windowsSystem";
+import * as Effect from "effect/Effect";
+import * as Base64Url from "effect/encoding/Base64Url";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import * as FileSystem from "effect/FileSystem";
 import * as Stream from "effect/Stream";
 import * as McpSchema from "effect/ai/McpSchema";
 import type * as Tool from "effect/ai/Tool";
@@ -63,10 +64,15 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as McpToolAccessTestkit from "../../McpToolAccess.testkit.ts";
 import * as PullRequestsHandlers from "./handlers.ts";
+import { savePatch } from "./patchFile.ts";
 import { PullRequestsToolkit } from "./tools.ts";
 
-const assertWindowsPrivateAcl = Effect.fnUntraced(function* (file: string) {
-  if (!(yield* HostProcess.isWindows)) return;
+const assertPrivatePatch = Effect.fnUntraced(function* (file: string) {
+  if (!(yield* HostProcess.isWindows)) {
+    const fs = yield* FileSystem.FileSystem;
+    expect((yield* fs.stat(file)).mode & 0o777).toBe(0o600);
+    return;
+  }
   const env = yield* HostProcess.Environment;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const output = yield* spawner.string(
@@ -76,13 +82,28 @@ const assertWindowsPrivateAcl = Effect.fnUntraced(function* (file: string) {
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        `$acl=[System.IO.File]::GetAccessControl($env:PATCH_PATH);$sid=[System.Security.Principal.SecurityIdentifier];$self=[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value;$allowed=$acl.GetAccessRules($true,$true,$sid)|Where-Object { $_.AccessControlType -eq 'Allow' -and ($_.FileSystemRights -band [System.Security.AccessControl.FileSystemRights]::ReadData) };$ownerRights=($allowed.IdentityReference.Value -contains 'S-1-3-4');$other=@($allowed|Where-Object { $_.IdentityReference.Value -notin @($self,'S-1-3-4','S-1-5-18','S-1-5-32-544') });[System.IO.File]::OpenRead($env:PATCH_PATH).Close();Write-Output ($acl.GetOwner($sid).Value -eq $self);Write-Output $ownerRights;Write-Output $other.Count;Write-Output @($other|Where-Object IsInherited).Count`,
+        `
+$ErrorActionPreference = 'Stop'
+$acl = [System.IO.File]::GetAccessControl($env:PATCH_PATH)
+$sid = [System.Security.Principal.SecurityIdentifier]
+$rules = $acl.GetAccessRules($true, $true, $sid)
+[System.IO.File]::Open($env:PATCH_PATH, 'Open', 'Read', 'ReadWrite').Close()
+Write-Output ($acl.GetOwner($sid) -eq [System.Security.Principal.WindowsIdentity]::GetCurrent().User)
+Write-Output $acl.AreAccessRulesProtected
+Write-Output @($rules).Count
+foreach ($principal in 'S-1-3-4', 'S-1-5-18', 'S-1-5-32-544') {
+  Write-Output @($rules | Where-Object {
+    $_.IdentityReference.Value -eq $principal -and -not $_.IsInherited -and
+    $_.AccessControlType -eq 'Allow' -and ($_.FileSystemRights -band [System.Security.AccessControl.FileSystemRights]::ReadData)
+  }).Count
+}`,
       ],
       { env: { PATCH_PATH: file }, extendEnv: true },
     ),
   );
-  expect(output.trim().split(/\r?\n/)).toEqual(["True", "True", "0", "0"]);
+  expect(output.trim().split(/\r?\n/)).toEqual(["True", "True", "3", "1", "1", "1"]);
 });
+
 const PROJECT_ID = ProjectId.make("project-1");
 const THREAD_ID = ThreadId.make("thread-1");
 
@@ -2098,15 +2119,78 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
         expect(first.patch).toBeUndefined();
         expect(first.patchFile).toMatch(/t3tools-t3code-42-abc123\.patch$/);
         expect(yield* fs.readFileString(first.patchFile!)).toBe(large);
-        yield* assertWindowsPrivateAcl(first.patchFile!);
-        if (!(yield* HostProcess.isWindows)) {
-          expect((yield* fs.stat(first.patchFile!)).mode & 0o777).toBe(0o600);
-        }
+        yield* assertPrivatePatch(first.patchFile!);
         const second = (yield* harness.call("pull_request_read", { cursor: first.nextCursor! }))
           .diff!;
         expect(second.patchFile).toMatch(/t3tools-t3code-42-abc123-from-2\.patch$/);
         const last = yield* harness.call("pull_request_read", { cursor: second.nextCursor! });
         expect(last.diff).toEqual({ patch: small, truncated: false, nextCursor: null });
+      }),
+    );
+
+    it.effect("keeps the previous patch when its private staging file cannot be created", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-private-patch-" });
+        const file = yield* savePatch(root, "head.patch", "previous");
+        const occupied = FileSystem.make({
+          ...fs,
+          makeTempDirectory: (options) =>
+            fs
+              .makeTempDirectory(options)
+              .pipe(
+                Effect.tap((dir) =>
+                  fs.writeFileString(path.join(dir, "contents.tmp"), "occupied", { flag: "wx" }),
+                ),
+              ),
+        });
+        const attempt = yield* savePatch(root, "head.patch", "replacement").pipe(
+          Effect.provideService(FileSystem.FileSystem, occupied),
+          Effect.result,
+        );
+        expect(attempt._tag).toBe("Failure");
+        expect(yield* fs.readFileString(file)).toBe("previous");
+        expect(yield* fs.readDirectory(path.dirname(file))).toEqual(["head.patch"]);
+      }),
+    );
+
+    it.effect("protects staged patch data before publishing concurrent writes", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-staged-patch-" });
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        let observed = 0;
+        const recording = FileSystem.make({
+          ...fs,
+          open: (file, options) =>
+            fs.open(file, options).pipe(
+              Effect.tap((handle) =>
+                Effect.gen(function* () {
+                  if (path.basename(file) !== "contents.tmp") return;
+                  expect(Number((yield* handle.stat).size)).toBe(0);
+                  if (yield* HostProcess.isWindows)
+                    yield* assertPrivatePatch(file).pipe(
+                      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+                      Effect.provideService(FileSystem.FileSystem, fs),
+                      Effect.orDie,
+                    );
+                  observed++;
+                }),
+              ),
+            ),
+        });
+        const versions = ["a".repeat(20000), "b".repeat(19000)];
+        const [file] = yield* Effect.forEach(
+          versions,
+          (contents) => savePatch(root, "head.patch", contents),
+          { concurrency: 2 },
+        ).pipe(Effect.provideService(FileSystem.FileSystem, recording));
+        expect(observed).toBe(2);
+        expect(versions).toContain(yield* fs.readFileString(file!));
+        yield* assertPrivatePatch(file!);
+        expect(yield* fs.readDirectory(path.dirname(file!))).toEqual(["head.patch"]);
       }),
     );
 

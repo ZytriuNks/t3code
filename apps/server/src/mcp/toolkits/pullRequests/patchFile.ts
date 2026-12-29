@@ -1,6 +1,7 @@
 import type { PullRequestOmittedFileStat } from "@t3tools/contracts/pullRequest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeModule from "node:module";
+import * as NodeUtil from "node:util";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { parseDiffFilePaths } from "@t3tools/source-control-core/server/diffFileRevisions";
 import * as Clock from "effect/Clock";
@@ -25,46 +26,104 @@ class WindowsPrivateFileAclError extends Schema.TaggedError<WindowsPrivateFileAc
   }
 }
 
-const applyWindowsPrivateFileAcl = async (filePath: string): Promise<void> => {
-  const requireForKoffi = NodeModule.createRequire(import.meta.url);
-  const koffi = requireForKoffi("koffi") as typeof import("koffi");
-  const advapi32 = koffi.load("advapi32.dll");
-  const kernel32 = koffi.load("kernel32.dll");
-  const convert = advapi32.func(
-    "__stdcall",
-    "ConvertStringSecurityDescriptorToSecurityDescriptorW",
-    "bool",
-    ["str16", "uint32", koffi.out(koffi.pointer("void *")), koffi.out(koffi.pointer("uint32"))],
+// Build the descriptor before CREATE_NEW: changing a published file's ACL cannot revoke an open reader.
+const windowsFileApi = () => {
+  const koffi = NodeModule.createRequire(import.meta.url)("koffi") as typeof import("koffi");
+  const kernel = koffi.load("kernel32.dll");
+  const attributes = koffi.struct({ length: "uint32", descriptor: "void *", inherit: "int32" });
+  const convert = koffi
+    .load("advapi32.dll")
+    .func("__stdcall", "ConvertStringSecurityDescriptorToSecurityDescriptorW", "int32", [
+      "str16",
+      "uint32",
+      koffi.out(koffi.pointer("void *")),
+      "void *",
+    ]);
+  const free = kernel.func("__stdcall", "LocalFree", "void *", ["void *"]);
+  const close = kernel.func("__stdcall", "CloseHandle", "int32", ["intptr_t"]);
+  const create = NodeUtil.promisify(
+    kernel.func("__stdcall", "CreateFileW", "intptr_t", [
+      "str16",
+      "uint32",
+      "uint32",
+      koffi.pointer(attributes),
+      "uint32",
+      "uint32",
+      "void *",
+    ]).async,
   );
-  const setFileSecurity = advapi32.func("__stdcall", "SetFileSecurityW", "bool", [
-    "str16",
-    "uint32",
-    "void *",
-  ]);
-  const localFree = kernel32.func("__stdcall", "LocalFree", "void *", ["void *"]);
-  const descriptor: [unknown] = [null];
-  const descriptorSize: [number] = [0];
-  const sddl = "D:P(A;;FA;;;OW)(A;;FA;;;SY)(A;;FA;;;BA)";
-  if (!convert(sddl, 1, descriptor, descriptorSize)) {
-    throw new Error("Could not build a private Windows file security descriptor.");
-  }
-  try {
-    if (!setFileSecurity(filePath, 0x00000004, descriptor[0])) {
-      throw new Error("Could not apply a private Windows file ACL.");
+  const volume = NodeUtil.promisify(
+    kernel.func("__stdcall", "GetVolumeInformationByHandleW", "int32", [
+      "intptr_t",
+      "void *",
+      "uint32",
+      "void *",
+      "void *",
+      koffi.out(koffi.pointer("uint32")),
+      "void *",
+      "uint32",
+    ]).async,
+  );
+  return async (file: string) => {
+    const descriptor: [unknown] = [null];
+    // Protected DACL: Owner Rights, SYSTEM and local administrators only.
+    if (!convert("D:P(A;;FA;;;OW)(A;;FA;;;SY)(A;;FA;;;BA)", 1, descriptor, null)) {
+      throw new Error("Could not build a private Windows file security descriptor.");
     }
-  } finally {
-    if (descriptor[0] !== null) localFree(descriptor[0]);
-  }
+    try {
+      // Share read/write but not delete, pinning the new file until the writer closes.
+      const security = { length: koffi.sizeof(attributes), descriptor: descriptor[0], inherit: 0 };
+      const FILE_READ_ATTRIBUTES = 0x80;
+      const FILE_SHARE_READ_WRITE = 3;
+      const CREATE_NEW = 1;
+      const FILE_ATTRIBUTE_NORMAL = 0x80;
+      const handle = await create(
+        file,
+        FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ_WRITE,
+        security,
+        CREATE_NEW,
+        FILE_ATTRIBUTE_NORMAL,
+        null,
+      );
+      if (handle === -1 || handle === -1n) throw new Error("Could not create private patch.");
+      try {
+        const flags: [number] = [0];
+        // Volumes without FILE_PERSISTENT_ACLS can silently ignore the descriptor.
+        const FILE_PERSISTENT_ACLS = 8;
+        if (
+          !(await volume(handle, null, 0, null, null, flags, null, 0)) ||
+          !(flags[0] & FILE_PERSISTENT_ACLS)
+        ) {
+          throw new Error("Patch storage does not support persistent ACLs.");
+        }
+        return () => {
+          close(handle);
+        };
+      } catch (cause) {
+        close(handle);
+        throw cause;
+      }
+    } finally {
+      free(descriptor[0]);
+    }
+  };
 };
+let createWindowsPatch: ReturnType<typeof windowsFileApi> | undefined;
 
-const securePatchFile = Effect.fn("PullRequestsToolkit.securePatchFile")(function* (
-  filePath: string,
+const openPrivatePatch = Effect.fn("PullRequestsToolkit.openPrivatePatch")(function* (
+  file: string,
 ) {
-  if (!(yield* HostProcess.isWindows)) return;
-  yield* Effect.tryPromise({
-    try: () => applyWindowsPrivateFileAcl(filePath),
-    catch: (cause) => new WindowsPrivateFileAclError({ cause }),
-  });
+  const fs = yield* FileSystem.FileSystem;
+  if (!(yield* HostProcess.isWindows)) return yield* fs.open(file, { flag: "wx", mode: 0o600 });
+  yield* Effect.acquireRelease(
+    Effect.tryPromise({
+      try: () => (createWindowsPatch ??= windowsFileApi())(file),
+      catch: (cause) => new WindowsPrivateFileAclError({ cause }),
+    }),
+    (release) => Effect.sync(release),
+  );
+  return yield* fs.open(file, { flag: "r+" });
 });
 
 /** `git diff --numstat` lines for a patch, then the files the host left out of it. */
@@ -143,8 +202,7 @@ export const savePatch = Effect.fn("PullRequestsToolkit.savePatch")(function* (
   const path = yield* Path.Path;
   const dir = path.join(attachmentsDir, "pull-request-diffs");
   const filePath = path.join(dir, fileName);
-  yield* writeFileStringAtomically({ filePath, contents: patch });
-  yield* securePatchFile(filePath);
+  yield* writeFileStringAtomically({ filePath, contents: patch, openTempFile: openPrivatePatch });
   yield* removeOldPatches(dir).pipe(Effect.ignore({ log: true }));
   return filePath;
 });
