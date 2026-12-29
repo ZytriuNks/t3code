@@ -25,6 +25,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 
 import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
 import * as DesktopSavedEnvironments from "../settings/DesktopSavedEnvironments.ts";
@@ -450,6 +451,7 @@ export const make = Effect.gen(function* () {
   // good. Read it as empty so the user can reconnect, but keep a copy first: the catalog stays
   // in place until the next save replaces it, and the content-derived name keeps repeated and
   // concurrent reads to one backup.
+  const backupPermit = yield* Semaphore.make(1);
   const preserveUndecryptableCatalog = Effect.fn(
     "desktop.connectionCatalogStore.preserveUndecryptableCatalog",
   )(function* (
@@ -465,18 +467,22 @@ export const make = Effect.gen(function* () {
         path: backupPath,
         cause,
       });
-    if (!(yield* fileSystem.exists(backupPath).pipe(Effect.mapError(preserveError)))) {
-      const suffix = (yield* random.uuidV4()).replace(/-/g, "");
-      // Back up the document that failed to decrypt, not the file at `catalogPath`: a
-      // concurrent `set` may already have replaced it.
-      yield* writeDocument({ fileSystem, path, catalogPath: backupPath, contents, suffix }).pipe(
-        Effect.mapError(preserveError),
-      );
-      yield* Effect.logWarning(
-        "The desktop connection catalog can no longer be decrypted; starting a new one.",
-        { catalogPath, backupPath, reason: decryptError._tag },
-      );
-    }
+    // Serialize the existence check and publication, not ordinary reads or encryption.
+    yield* backupPermit.withPermit(
+      Effect.gen(function* () {
+        if (yield* fileSystem.exists(backupPath).pipe(Effect.mapError(preserveError))) return;
+        const suffix = (yield* random.uuidV4()).replace(/-/g, "");
+        // Back up the document that failed to decrypt, not the file at `catalogPath`: a
+        // concurrent `set` may already have replaced it.
+        yield* writeDocument({ fileSystem, path, catalogPath: backupPath, contents, suffix }).pipe(
+          Effect.mapError(preserveError),
+        );
+        yield* Effect.logWarning(
+          "The desktop connection catalog can no longer be decrypted; starting a new one.",
+          { catalogPath, backupPath, reason: decryptError._tag },
+        );
+      }),
+    );
   });
 
   const decryptDocument = Effect.fn("desktop.connectionCatalogStore.decryptDocument")(

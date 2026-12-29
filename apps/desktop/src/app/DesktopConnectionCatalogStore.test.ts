@@ -257,8 +257,19 @@ describe("DesktopConnectionCatalogStore", () => {
         prefix: "t3-desktop-connection-catalog-test-",
       });
       const key = yield* Ref.make("original-key");
+      let backupsWritten = 0;
+      const observed = FileSystem.FileSystem.of({
+        ...fileSystem,
+        rename: (from, to) =>
+          Effect.suspend(() => {
+            if (to.endsWith(".undecryptable")) backupsWritten++;
+            return fileSystem.rename(from, to);
+          }),
+      });
       const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore.pipe(
-        Effect.provide(layerFor(baseDir, true, key)),
+        Effect.provide(
+          layerFor(baseDir, true, key, Layer.succeed(FileSystem.FileSystem, observed)),
+        ),
       );
       const stateDir = path.join(baseDir, "userdata");
       const catalogPath = path.join(stateDir, "connection-catalog.json");
@@ -268,6 +279,8 @@ describe("DesktopConnectionCatalogStore", () => {
 
       const results = yield* Effect.all([store.get, store.get], { concurrency: "unbounded" });
       assert.deepStrictEqual(results, [Option.none(), Option.none()]);
+      assert.equal(backupsWritten, 1);
+      assert.equal(yield* fileSystem.readFileString(catalogPath), original);
       const findBackups = Effect.gen(function* () {
         const backups: Array<string> = [];
         for (const name of yield* fileSystem.readDirectory(stateDir)) {
