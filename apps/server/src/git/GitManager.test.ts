@@ -12,6 +12,7 @@ import {
   GitCommandError,
   TextGenerationError,
 } from "@t3tools/contracts/git";
+import { linkTestDirectory } from "@t3tools/shared/testing/symlinks";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
@@ -49,6 +50,7 @@ import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
 import * as Scope from "effect/Scope";
 import * as TestClock from "effect/testing/TestClock";
+import * as Tracer from "effect/Tracer";
 import * as Clock from "effect/Clock";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { expect } from "vite-plus/test";
@@ -1901,7 +1903,22 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
           },
         });
 
-        const status = yield* manager.status({ cwd: repoDir });
+        // status 在后台维护完成前就返回，等待该次维护结束再回收临时仓库。
+        const maintained = yield* Deferred.make<void>();
+        const trace = Tracer.make({
+          span: (options) => {
+            const span = new Tracer.NativeSpan(options);
+            if (options.name !== "GitVcsDriver.repackFetchedObjects") return span;
+            const end = span.end.bind(span);
+            span.end = (time, exit) => {
+              end(time, exit);
+              Deferred.doneUnsafe(maintained, Effect.void);
+            };
+            return span;
+          },
+        });
+        const status = yield* manager.status({ cwd: repoDir }).pipe(Effect.withTracer(trace));
+        yield* Deferred.await(maintained);
         expect(status.refName).toBe("main");
         expect(status.pr).toBeNull();
       }),
@@ -3896,7 +3913,7 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
         // A project opened through a symlink to a subdirectory is still this repository.
         NodeFS.mkdirSync(NodePath.join(repoDir, "packages", "app"), { recursive: true });
         const linkedDir = NodePath.join(yield* makeTempDir("t3code-git-manager-link-"), "app");
-        NodeFS.symlinkSync(NodePath.join(repoDir, "packages", "app"), linkedDir);
+        yield* linkTestDirectory(NodePath.join(repoDir, "packages", "app"), linkedDir);
         const sibling = yield* makeManager({ providerScenario: { prListSequence: [[], []] } });
         yield* open(sibling, "feature/sibling", linkedDir);
         expect(yield* remoteHead("feature/sibling")).toBe(
