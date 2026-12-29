@@ -80,7 +80,17 @@ describe("device setup localization", () => {
     await expect.element(page.getByRole("heading", { name: "Geräte einrichten" })).toBeVisible();
     await expect.element(page.getByText("Simulatoren", { exact: true })).toBeVisible();
     await expect.element(page.getByText("Geräte-Hub aktivieren", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await expect
+      .element(page.getByRole("button", { name: "Abbrechen", exact: true }))
+      .toBeVisible();
+    await expect.element(page.getByText("Geräte-Hub", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("Agentenzugriff", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Weiter", exact: true }).click();
+    await expect.element(page.getByText("Simulator-Unterstützung prüfen")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Erneut prüfen" })).toBeVisible();
+    await page.getByRole("button", { name: "Weiter", exact: true }).click();
+    await expect.element(page.getByRole("button", { name: "Fertig", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Zurück", exact: true }).click();
     await expect.element(page.getByText("Simulator-Unterstützung prüfen")).toBeVisible();
   });
   it("renders the setup copy from the GT catalog in Polish", async () => {

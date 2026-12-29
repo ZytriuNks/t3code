@@ -1,4 +1,3 @@
-import { useI18n } from "~/i18n/I18nProvider";
 import { useLocalizedCopy } from "~/i18n/localizedCopy";
 import { DeviceHostUpdates } from "./DeviceHostUpdates";
 import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
@@ -179,7 +178,6 @@ export function DeviceSetup(props: {
   readonly onComplete?: () => void;
 }) {
   const canConfigure = useEnvironmentScope(props.environmentId, AuthSettingsWriteScope);
-  const { t } = useI18n();
   const copy = useLocalizedCopy();
   const configure = useAtomCommand(deviceEnvironment.configure);
   const list = useAtomCommand(deviceEnvironment.list, { reportFailure: false });
@@ -216,9 +214,9 @@ export function DeviceSetup(props: {
       >
         <WizardSteps
           steps={[
-            t("settings.devices.setup.step.deviceHub"),
+            copy("settings.devices.setup.step.deviceHub", msg("Device hub")),
             copy("settings.devices.setup.step.simulators", msg("Simulators")),
-            t("settings.devices.setup.step.agentAccess"),
+            copy("settings.devices.setup.step.agentAccess", msg("Agent access")),
           ]}
           currentStep={step}
           onStepChange={setStep}
@@ -328,7 +326,7 @@ export function DeviceSetup(props: {
       <WizardFooter>
         {step === 0 ? (
           <DialogClose render={<Button variant="outline" />}>
-            {t("settings.general.cancel")}
+            {copy("settings.general.cancel", msg("Cancel"))}
           </DialogClose>
         ) : (
           <Button
@@ -336,12 +334,12 @@ export function DeviceSetup(props: {
             disabled={busy || pending !== null}
             onClick={() => setStep(step - 1)}
           >
-            {t("settings.devices.setup.back")}
+            {copy("settings.devices.setup.back", msg("Back"))}
           </Button>
         )}
         {step < 2 ? (
           <Button disabled={!ready || pending !== null} onClick={() => setStep(step + 1)}>
-            {t("settings.devices.setup.continue")}
+            {copy("settings.devices.setup.continue", msg("Continue"))}
           </Button>
         ) : (
           <Button
@@ -349,8 +347,8 @@ export function DeviceSetup(props: {
             onClick={() => void update("complete", { onboardingCompleted: true })}
           >
             {pending === "complete"
-              ? t("settings.devices.setup.saving")
-              : t("settings.devices.setup.done")}
+              ? copy("settings.devices.setup.saving", msg("Saving…"))
+              : copy("settings.devices.setup.done", msg("Done"))}
           </Button>
         )}
       </WizardFooter>
@@ -367,7 +365,6 @@ export function DeviceHubSetupStatus({
   readonly pending: boolean;
   readonly compact?: boolean;
 }) {
-  const { t } = useI18n();
   const copy = useLocalizedCopy();
   if (!pending && !deviceHubReadiness(state).ready) return null;
   return (
@@ -376,14 +373,14 @@ export function DeviceHubSetupStatus({
       {pending
         ? state.hostStatus === "installing"
           ? compact
-            ? t("settings.devices.setup.installing")
+            ? copy("settings.devices.setup.installing", msg("Installing…"))
             : copy("settings.devices.setup.installingHub", msg("Installing device hub…"))
           : state.hostStatus === "starting"
             ? compact
-              ? t("settings.devices.setup.starting")
+              ? copy("settings.devices.setup.starting", msg("Starting…"))
               : copy("settings.devices.setup.startingHub", msg("Starting device hub…"))
             : compact
-              ? t("settings.devices.setup.updating")
+              ? copy("settings.devices.setup.updating", msg("Updating…"))
               : copy("settings.devices.setup.updatingHub", msg("Updating device hub…"))
         : copy("settings.devices.setup.hubReady", msg("Device hub is ready."))}
     </p>
@@ -396,7 +393,6 @@ function DevicePlatformSetup(props: {
   readonly disabled: boolean;
   readonly onCheck: () => void;
 }) {
-  const { t } = useI18n();
   const copy = useLocalizedCopy();
   const m = useMessages();
   return (
@@ -415,8 +411,8 @@ function DevicePlatformSetup(props: {
       <Button size="compact" variant="outline" disabled={props.disabled} onClick={props.onCheck}>
         {props.checking ? <Spinner size="xs" /> : null}
         {props.checking
-          ? t("settings.devices.setup.checking")
-          : t("settings.devices.setup.checkAgain")}
+          ? copy("settings.devices.setup.checking", msg("Checking…"))
+          : copy("settings.devices.setup.checkAgain", msg("Check again"))}
       </Button>
     </div>
   );
@@ -427,20 +423,19 @@ export function AgentDeviceSetupStatus(props: {
   readonly pending: boolean;
   readonly compact?: boolean;
 }) {
-  const { t } = useI18n();
   const copy = useLocalizedCopy();
   if (props.pending) {
     const label =
       props.state.hostStatus === "installing"
         ? props.compact
-          ? t("settings.devices.setup.installing")
+          ? copy("settings.devices.setup.installing", msg("Installing…"))
           : copy("settings.devices.setup.installingAgentTools", msg("Installing agent tools…"))
         : props.state.hostStatus === "starting"
           ? props.compact
-            ? t("settings.devices.setup.starting")
+            ? copy("settings.devices.setup.starting", msg("Starting…"))
             : copy("settings.devices.setup.startingAgentTools", msg("Starting agent tools…"))
           : props.compact
-            ? t("settings.devices.setup.updating")
+            ? copy("settings.devices.setup.updating", msg("Updating…"))
             : copy("settings.devices.setup.updatingAgentAccess", msg("Updating agent access…"));
     return (
       <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -483,7 +478,7 @@ function PlatformStatus(props: {
         <p className="font-medium">{props.platform}</p>
         <p className="text-xs text-muted-foreground">
           {props.compact && props.status.ready
-            ? copy("settings.devices.setup.ready", msg("Ready"))
+            ? copy("settings.devices.setup.ready", msg({ context: "platform status" })`Ready`)
             : props.status.message}
         </p>
       </div>
