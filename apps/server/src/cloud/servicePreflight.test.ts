@@ -401,4 +401,24 @@ it.layer(NodeServices.layer)("service preflight database", (it) => {
       );
     }),
   );
+
+  it.effect("blocks a readable non-empty database with no migration history", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const databasePath = path.join(
+        yield* fs.makeTempDirectoryScoped({ prefix: "t3-unknown-history-" }),
+        "statev2.sqlite",
+      );
+      const db = new NodeSqlite.DatabaseSync(databasePath);
+      db.exec("CREATE TABLE user_data (value TEXT NOT NULL)");
+      db.prepare("INSERT INTO user_data VALUES (?)").run("preserve me");
+      db.close();
+
+      expect(databaseMigrationHead(databasePath)).toBeUndefined();
+      expect(
+        runServicePreflight({ databasePath, launcherProtocol: SERVICE_LAUNCHER_PROTOCOL }).status,
+      ).toBe("blocked");
+    }),
+  );
 });

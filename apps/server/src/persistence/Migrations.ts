@@ -666,12 +666,28 @@ export function checkMigrationHistory(
   };
 }
 
-export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId?: number) {
+export const checkMigrations = Effect.fn("checkMigrations")(function* (
+  throughId?: number,
+  options?: { readonly allowMissingHistory?: boolean },
+) {
   const sql = yield* SqlClient.SqlClient;
   const tables = yield* sql`
     SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'
   `;
-  if (tables.length === 0) return { latest: 0, preview: false, legacyRows: undefined };
+  if (tables.length === 0) {
+    const userTables = yield* sql`
+      SELECT name FROM sqlite_master
+      WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
+    `;
+    if (userTables.length > 0 && options?.allowMissingHistory !== true) {
+      return yield* new Migrator.MigrationError({
+        kind: "Failed",
+        message:
+          "The database has no recognized migration history. Preserve the file and restore the matching T3 Code database before restarting.",
+      });
+    }
+    return { latest: 0, preview: false, legacyRows: undefined };
+  }
   const recorded = yield* sql<MigrationRow>`
     SELECT migration_id AS id, name FROM effect_sql_migrations ORDER BY migration_id
   `;
@@ -703,11 +719,17 @@ export const checkDatabaseFile = Effect.fn("checkDatabaseFile")(function* (
   filename: string,
   options?: {
     readonly writerWorker?: boolean;
+    readonly allowMissingMigrationHistory?: boolean;
     readonly sqliteClientLayer?: typeof NodeSqliteClient.layer;
   },
 ) {
   const clientLayer = options?.sqliteClientLayer ?? NodeSqliteClient.layer;
-  yield* checkMigrations().pipe(
+  yield* checkMigrations(
+    undefined,
+    options?.allowMissingMigrationHistory === undefined
+      ? undefined
+      : { allowMissingHistory: options.allowMissingMigrationHistory },
+  ).pipe(
     Effect.provide(
       clientLayer({
         ...(options?.writerWorker === undefined ? {} : { writerWorker: options.writerWorker }),
