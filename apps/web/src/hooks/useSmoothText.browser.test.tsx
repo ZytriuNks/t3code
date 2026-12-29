@@ -1,3 +1,4 @@
+import "../../test/withoutLocalDiscovery";
 import { Fragment, StrictMode, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { act, fakeTimers, render as renderScreen, stubGlobal } from "../../test/render";
