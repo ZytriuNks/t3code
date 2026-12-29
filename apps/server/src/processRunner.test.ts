@@ -282,7 +282,7 @@ describe("runProcess", () => {
       yield* Deferred.succeed(finish, undefined);
       expect((yield* Fiber.join(poll)).stdout).toBe("idle");
       expect((yield* Fiber.join(check)).stdout).toBe("active");
-    }),
+    }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
   );
 
   // macOS `U` and Linux `D` states survive SIGKILL, so the spawner's release never sees an exit.
@@ -325,7 +325,7 @@ describe("runProcess", () => {
       yield* TestClock.adjust(0);
       expect((yield* run(poll)).timedOut).toBe(false);
       expect(spawns).toBe(3);
-    }),
+    }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
   );
 });
 

@@ -104,7 +104,7 @@ const makeFolder = Effect.fn("makeFolder")(function* () {
 /** A folder holding `hold.ts`, and the workflow runtime over it on a fresh database. */
 const setup = Effect.fn("setup")(function* (
   options: {
-    readonly wrap?: (fileSystem: FileSystem.FileSystem) => FileSystem.FileSystem;
+    readonly changed?: Queue.Dequeue<FileSystem.WatchEvent>;
     readonly agents?: WorkflowAgents["Service"];
     readonly store?: typeof WorkflowStore.layer;
   } = {},
@@ -125,6 +125,7 @@ const setup = Effect.fn("setup")(function* (
     ),
     database,
   );
+  const { changed } = options;
   const made = WorkflowRuntime.make(
     Effect.succeed((definitions) =>
       WorkflowEngine.layer(definitions, options.store).pipe(
@@ -138,7 +139,16 @@ const setup = Effect.fn("setup")(function* (
   ).pipe(
     Effect.provideService(
       FileSystem.FileSystem,
-      options.wrap ? options.wrap(fileSystem) : fileSystem,
+      changed
+        ? {
+            ...fileSystem,
+            // A parent event can restart the watch mid-delivery. Like Node, rescan on each open.
+            watch: (_, watchOptions) =>
+              Stream.fromQueue(changed).pipe(
+                Stream.onStart(Effect.sync(() => watchOptions?.onReady?.())),
+              ),
+          }
+        : fileSystem,
     ),
   );
   return { fileSystem, at, directory, made, runtime: Layer.effectContext(made) };
@@ -149,12 +159,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const changed = yield* Queue.unbounded<FileSystem.WatchEvent>();
-      const { fileSystem, at, runtime } = yield* setup({
-        wrap: (fileSystem) => ({
-          ...fileSystem,
-          watch: () => Stream.fromQueue(changed),
-        }),
-      });
+      const { fileSystem, at, runtime } = yield* setup({ changed });
       const writeOutside = (name: string, contents: string) =>
         fileSystem
           .writeFileString(at(name), contents)
@@ -469,12 +474,7 @@ it.effect("a change held back by a run goes in once that run ends, with no furth
   Effect.gen(function* () {
     // The folder's changes are told by hand, so the test does not hang on a watcher starting.
     const changed = yield* Queue.unbounded<FileSystem.WatchEvent>();
-    const { fileSystem, at, runtime } = yield* setup({
-      wrap: (fileSystem) => ({
-        ...fileSystem,
-        watch: () => Stream.fromQueue(changed),
-      }),
-    });
+    const { fileSystem, at, runtime } = yield* setup({ changed });
     yield* Effect.gen(function* () {
       const workflows = yield* Workflows.Workflows;
       const definitions = yield* WorkflowRuntime.WorkflowDefinitions;
@@ -503,7 +503,7 @@ it.effect("a change held back by a run goes in once that run ends, with no furth
 // on a missing helper must count that helper as imported for its creation to be seen.
 it.live("a load that cannot find a helper counts it among the files it imports", () =>
   Effect.gen(function* () {
-    const { at, fileSystem } = yield* makeFolder();
+    const { at, fileSystem, path } = yield* makeFolder();
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     yield* fileSystem.writeFileString(
       at("demo.ts"),
@@ -549,8 +549,8 @@ it.live("a load that cannot find a helper counts it among the files it imports",
       stdout.trim(),
       JSON.stringify([
         "WorkflowDefinitionsLoadError",
-        ["helpers/value.ts"],
-        ["helpers/value.ts"],
+        [path.join("helpers", "value.ts")],
+        [path.join("helpers", "value.ts")],
         1,
       ]),
       stderr,
@@ -568,10 +568,7 @@ it.effect("with no engine up, a change still keeps a version a waiting run needs
         failing ? Effect.die(new Error("database temporarily unavailable")) : WorkflowStore.make,
       ),
     );
-    const { fileSystem, at, runtime } = yield* setup({
-      wrap: (fileSystem) => ({ ...fileSystem, watch: () => Stream.fromQueue(changed) }),
-      store,
-    });
+    const { fileSystem, at, runtime } = yield* setup({ changed, store });
     yield* Effect.gen(function* () {
       const workflows = yield* Workflows.Workflows;
       const held = yield* workflows.start("hold", {}, { idempotencyKey: "h" });

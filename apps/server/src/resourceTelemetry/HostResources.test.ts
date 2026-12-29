@@ -28,7 +28,6 @@ interface DiskFixture {
 interface HostProbeOptions {
   readonly busy?: number;
   readonly disk?: DiskFixture;
-  readonly worktreesDisk?: DiskFixture | null;
   readonly disksByPath?: Readonly<Record<string, DiskFixture>>;
   readonly hungStatfsPaths?: ReadonlyArray<string>;
   readonly deferredStatfsPaths?: ReadonlyArray<string>;
@@ -48,7 +47,6 @@ const DEFAULT_DISK: DiskFixture = {
 function makeHostProbes(options: HostProbeOptions = {}) {
   const busy = options.busy ?? 0;
   const disk = options.disk ?? DEFAULT_DISK;
-  const worktreesDisk = options.worktreesDisk ?? null;
   const disksByPath = options.disksByPath ?? {};
   const hungStatfsPaths = new Set(options.hungStatfsPaths ?? []);
   const deferredStatfs = new Map<string, () => void>(
@@ -77,10 +75,7 @@ function makeHostProbes(options: HostProbeOptions = {}) {
       statfsCalls++;
       options.onStatfsStart?.(path);
       if (hangStatfs || hungStatfsPaths.has(path)) return new Promise(() => {});
-      const exact = disksByPath[path];
-      const resolved = exact
-        ? { ...exact }
-        : { ...(path.endsWith("/worktrees") && worktreesDisk ? worktreesDisk : disk) };
+      const resolved = { ...(disksByPath[path] ?? disk) };
       if (deferredStatfs.has(path)) {
         return new Promise<DiskFixture>((resolve) => {
           deferredStatfs.set(path, () => resolve(resolved));
@@ -329,8 +324,19 @@ describe("HostResources.layer", () => {
     Effect.gen(function* () {
       const rootStarted = yield* Deferred.make<void>();
       const stalledStarted = yield* Deferred.make<void>();
+      const config = yield* Config.ServerConfig;
       const probes = makeHostProbes({
-        worktreesDisk: { bavail: 4 * 1024 * 1024, blocks: 2048 * 1024 * 1024, bsize: 512 },
+        disksByPath: {
+          [config.worktreesDir]: {
+            bavail: 4 * 1024 * 1024,
+            blocks: 2048 * 1024 * 1024,
+            bsize: 512,
+          },
+        },
+        realPaths: {
+          [config.baseDir]: "/home/me/.t3",
+          [config.worktreesDir]: "/home/me/.t3/worktrees",
+        },
         deferredStatfsPaths: ["/"],
         hungStatfsPaths: ["/mnt/stalled-1", "/mnt/stalled-2"],
         onStatfsStart: (path) => {
@@ -373,7 +379,7 @@ describe("HostResources.layer", () => {
           ),
         ),
       );
-    }),
+    }).pipe(Effect.provide(layerConfig)),
   );
 
   it.effect("bounds total optional disk probing to one shared deadline across slow mounts", () =>
