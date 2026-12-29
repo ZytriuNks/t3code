@@ -973,6 +973,7 @@ const writeReplayTaskOutputFiles = Effect.fn("ClaudeReplay.writeTaskOutputFiles"
     path,
     null,
     yield* HostProcess.Platform,
+    yield* HostProcess.UserId,
   );
   for (const frame of frames) {
     if (frame.type !== "system" || frame.subtype !== "task_started") continue;
@@ -1062,6 +1063,8 @@ function layerClaudeProviderAdapterRegistryReplay(
   ).pipe(
     Layer.provide(
       Layer.mergeAll(
+        // 录制场景来自有 UID 的宿主，写入和跟读都只访问本次回放的临时目录。
+        Layer.succeed(HostProcess.UserId, 1000),
         layerClaudeAgentSdkReplay(transcript, options),
         IdAllocator.layer,
         ProviderInstallationGate.layer,

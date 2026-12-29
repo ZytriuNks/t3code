@@ -7113,6 +7113,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     storage.resolve({ driver: CLAUDE_PROVIDER, nativeId, storageRoot: homePath });
   const hostEnvironment = yield* HostProcess.Environment;
   const hostPlatform = yield* HostProcess.Platform;
+  const hostUserId = yield* HostProcess.UserId;
   const hostHome = yield* HostProcess.HomeDirectory;
   const customHome =
     adapterOptions.settings.homePath.trim().length > 0 ||
@@ -17065,6 +17066,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               path,
               resolvedTurnCwd,
               hostPlatform,
+              hostUserId,
             ),
             emittedMessageUuids: new Set(),
             transcriptPath: undefined,

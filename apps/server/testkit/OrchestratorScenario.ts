@@ -324,7 +324,10 @@ export function runOrchestratorV2Scenario(
         attemptsRemaining = SCENARIO_WAIT_ATTEMPTS,
         deadlineAt = scenarioWaitDeadline(),
       ): Effect.Effect<
-        OrchestrationV2RuntimeRequest,
+        {
+          readonly request: OrchestrationV2RuntimeRequest;
+          readonly questionIds?: ReadonlySet<string>;
+        },
         Orchestrator.OrchestratorV2Error | OrchestratorV2ScenarioStepError,
         never
       > =>
@@ -332,7 +335,20 @@ export function runOrchestratorV2Scenario(
           const projection = yield* orchestrator.getThreadProjection(threadId);
           const request = findPendingRuntimeRequest(projection);
           if (request !== undefined) {
-            return request;
+            if (request.kind !== "user_input") return { request };
+            // ACP 可能先发布请求，稍后才提交问题。只使用同一份投影里与请求、节点都匹配的题目。
+            const item = projection.turnItems.find(
+              (item) =>
+                item.type === "user_input_request" &&
+                item.requestId === request.id &&
+                item.nodeId === request.nodeId,
+            );
+            if (item?.type === "user_input_request") {
+              return {
+                request,
+                questionIds: new Set(item.questions.map((question) => question.id)),
+              };
+            }
           }
           if (scenarioWaitExhausted(attemptsRemaining, deadlineAt)) {
             const runState = projection.runs.map((run) => `${run.id}:${run.status}`).join(",");
@@ -733,17 +749,10 @@ export function runOrchestratorV2Scenario(
             capturedShellSnapshots.set(step.key, yield* orchestrator.getShellSnapshot());
             break;
           case "respond_to_next_runtime_request": {
-            const request = yield* waitForPendingRuntimeRequest(step.threadId);
+            const { request, questionIds } = yield* waitForPendingRuntimeRequest(step.threadId);
             // Fixture inputs are shared across providers, so they carry every provider's question ids.
-            const questionIds = new Set(
-              (yield* orchestrator.getThreadProjection(step.threadId)).turnItems.flatMap((item) =>
-                item.type === "user_input_request" && item.requestId === request.id
-                  ? item.questions.map((question) => question.id)
-                  : [],
-              ),
-            );
             const answers =
-              step.answers === undefined || questionIds.size === 0
+              step.answers === undefined || questionIds === undefined
                 ? step.answers
                 : Object.fromEntries(
                     Object.entries(step.answers).filter(([questionId]) =>
