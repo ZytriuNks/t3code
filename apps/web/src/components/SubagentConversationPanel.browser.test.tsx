@@ -311,8 +311,15 @@ function setup() {
       const pending = document.createElement("pre");
       pending.dataset.markdownCodePending = "";
       pending.textContent = "Pending code";
-      if (state.codeOffscreen) pending.style.marginTop = "900px";
-      findElement(container, "[data-timeline-root]").append(pending);
+      const row = findElement(container, "[data-timeline-root]");
+      if (state.codeOffscreen) {
+        // Keep the pending block below the viewport without moving the list's end pin.
+        const clipped = document.createElement("div");
+        clipped.style.cssText = "height: 1px; overflow: clip; display: flow-root";
+        pending.style.marginTop = "900px";
+        clipped.append(pending);
+        row.append(clipped);
+      } else row.append(pending);
     }
     if (container.querySelector('[data-timeline-empty="true"]')) return;
     expect(state.load).not.toBeNull();
@@ -844,6 +851,17 @@ describe("SubagentConversationPanel", () => {
     await using view = await renderPanel("sidebar");
     await finishLayout(view.container);
     await expectReady(view.container);
+    const viewport = findElement(
+      view.container,
+      "[data-assistant-citation-viewport]",
+    ).getBoundingClientRect();
+    const code = findElement(
+      view.container,
+      "[data-markdown-code-pending]",
+    ).getBoundingClientRect();
+    expect(code.height).toBeGreaterThan(0);
+    expect(code.top).toBeGreaterThan(viewport.bottom);
+    expect(view.container.textContent).toContain("visible paragraph");
   });
 
   it("waits for a populated list to commit its first row after onLoad", async () => {
