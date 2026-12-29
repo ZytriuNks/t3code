@@ -1,13 +1,35 @@
-import { useLayoutEffect, useState, type ComponentProps, type ReactNode } from "react";
-import { act, render } from "../../test/render";
+import { settingsEnvironment } from "../../test/settingsEnvironment";
+import { ENVIRONMENT_ID as environmentId, makeServerConfig } from "../../test/serverConfig";
+import { RegistryContext } from "@effect/atom-react";
+import { LegendList, type LegendListRef } from "@legendapp/list/react";
+import {
+  EMPTY_ENVIRONMENT_THREAD_STATE,
+  ThreadSyncError,
+} from "@t3tools/client-runtime/state/threads";
+import {
+  use,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  type ComponentProps,
+  type ReactNode,
+  type Ref,
+} from "react";
+import { act, render as renderScreen } from "../../test/render";
 import "~/index.css";
 import { describe, expect, it, vi } from "vite-plus/test";
 import * as Option from "effect/Option";
-import * as entities from "~/state/entities";
-import { useEnvironmentThread } from "~/state/threads";
-import { useEnvironment, useEnvironments, useEnvironmentProviders } from "~/state/environments";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import {
-  EnvironmentId,
+  environmentThreadShells,
+  environmentThreadStateAtom,
+  threadEnvironment,
+  threadFamilies,
+} from "~/state/threads";
+import { orchestrationEnvironment } from "~/state/orchestration";
+import { TimelineRowActivityCtx, TimelineRowCtx } from "./chat/timelineRowContext";
+import {
   NodeId,
   ProviderThreadId,
   ProviderTurnId,
@@ -20,253 +42,282 @@ import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { type OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as DateTime from "effect/DateTime";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import { createInlineBufferPlugin } from "../markdown-streaming";
-import { makeThreadFixture, makeThreadProjectionFixture } from "../test-fixtures";
+import {
+  makeThreadFixture,
+  makeThreadProjectionFixture,
+  makeStreamingTimelineFixture,
+} from "../test-fixtures";
 import {
   SubagentConversationOverlay,
   useSubagentConversation,
 } from "./SubagentConversationOverlay";
+import { SubagentConversationPanel, subagentTimelineActivity } from "./SubagentConversationPanel";
 import { ThreadAgentsPanel } from "./ThreadAgentsPanel";
 import { SubagentOverlayContext, useSideThreadTrigger } from "../hooks/useSideThreadTrigger";
 import { ensureLocalApi } from "../localApi";
+import { ChatCanvasContext } from "./chat/ChatCanvasContext";
+import { resolveChatCanvasLayout } from "./chat/chatCanvasLayout";
 import { ThreadDetailsPanel } from "./chat/ThreadDetailsPanel";
 import { PopoverCreateHandle as createPopoverHandle } from "./ui/popover";
 import { RightPanelTabs } from "./RightPanelTabs";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { selectThreadRightPanelState, useRightPanelStore } from "../rightPanelStore";
 
-const v2Projection = makeThreadProjectionFixture();
+const base = makeThreadProjectionFixture();
+const v2Projection = { ...base, thread: { ...base.thread, id: ThreadId.make("child-1") } };
 
-const state = vi.hoisted(() => ({
-  shells: [] as ReturnType<typeof makeThreadFixture>[],
-  parentProjection: null as OrchestrationV2ThreadProjection | null,
-  projection: null as
-    | (Partial<OrchestrationV2ThreadProjection> & {
-        text: string;
-        streaming?: boolean;
-      })
-    | null,
-  status: "synchronizing" as "cached" | "synchronizing" | "live" | "deleted",
-  error: { _tag: "None" } as unknown,
-  listHidden: false,
-  codePending: false,
-  codeOffscreen: false,
-  activity: null as {
-    isWorking: boolean;
-    activeTurnInProgress: boolean;
-    activeTurnStartedAt: string | null;
-    runningRunId: RunId | null;
-    runlessWorkActive: boolean;
-    latestRun: { runId: RunId } | null;
-    liveFollowEnabled?: boolean;
-    onManualNavigation?: (direction?: -1 | 1) => void;
-    onIsAtEndChange?: (isAtEnd: boolean) => void;
-  } | null,
-}));
-
-vi.mock("~/state/entities", { spy: true });
-
-vi.mock("@tanstack/react-router", { spy: true });
-vi.mock("~/hooks/useT3ProjectFileScripts", () => ({
-  useT3ProjectFileState: () => ({ status: "missing", file: null, scripts: [], refresh: () => {} }),
-}));
-vi.mock("./BranchToolbar", () => ({ BranchToolbar: () => null }));
-vi.mock("./GitActionsControl", () => ({ default: () => null }));
-vi.mock("./ProjectScriptsControl", () => ({ default: () => null }));
-vi.mock("./chat/ThreadAutomationsPanel", () => ({ ThreadAutomationsPanel: () => null }));
-vi.mock("./chat/ThreadDetailsCard", () => ({
-  ThreadDetailsCard: ({ children }: { children: (density: "full") => ReactNode }) =>
-    children("full"),
-}));
-vi.mock("~/lib/archivedThreadsState", () => ({
-  useArchivedThreadSnapshots: () => ({ snapshots: [] }),
-}));
-vi.mock("~/state/use-atom-command", () => ({
-  useAtomCommand: () => async () => ({ _tag: "Success" }),
-}));
-vi.mock("~/state/orchestration", async () => {
-  const { Atom } = await import("effect/reactivity");
-  const granted = Atom.make(true);
-  return { orchestrationEnvironment: { stopWorkflow: { permissionAtom: () => granted } } };
-});
-
-vi.mock("~/state/threads", { spy: true });
-vi.mock("~/state/environments", { spy: true });
-vi.mock("~/browser/browserDefaults", async () => ({
-  ...(await vi.importActual<typeof import("~/browser/browserDefaults")>(
-    "~/browser/browserDefaults",
-  )),
-  useBrowserDefaults: () => ({ profiles: [] }),
-}));
-
-vi.mock("~/hooks/useTheme", () => ({
-  useTheme: () => ({ resolvedTheme: "light" }),
-}));
-
-vi.mock("~/hooks/useSettings", async () => ({
-  ...(await vi.importActual<typeof import("~/hooks/useSettings")>("~/hooks/useSettings")),
-  useEnvironmentSettings: () => ({
-    timestampFormat: "locale",
-    responseStreamingMode: "smooth",
-    conversationStructure: "restructured",
-  }),
-}));
-
-vi.mock("~/session-logic", () => ({
-  deriveTimelineEntriesFromVisibleTurnItemsWithState: () => ({
-    entries: !state.projection?.text ? [] : [{ id: "entry", text: state.projection.text }],
-  }),
-}));
-
-vi.mock("./chat/ComposerSurface", () => ({
-  ComposerSurface: { Shell: "div" },
-}));
-
-vi.mock("./SubagentModelInfo", () => ({
-  resolveSubagentModelInfo: () => ({
-    providerLabel: "Codex",
-    modelLabel: "gpt-6",
-    effortLabel: "medium",
-    fast: true,
-  }),
-  SubagentModelInfo: () => <span>Codex · gpt-6</span>,
-}));
-
-vi.mock("./chat/MessagesTimeline", () => ({
-  MessagesTimeline: function TestTimeline(props: {
-    isWorking: boolean;
-    activeTurnStartedAt: string | null;
-    runningRunId: RunId | null;
-    runlessWorkActive: boolean;
-    latestRun: { runId: RunId } | null;
-    smoothStreaming: boolean;
-    onInitialLayout?: () => void;
-    onOpenThread?: (threadId: ThreadId) => void;
-    parentThreadLink?: { threadId: ThreadId; title: string } | null;
-    timelineEntries?: Array<{ text?: string }>;
-    listRef?: { current: { getScrollableNode: () => HTMLElement } | null };
-  }) {
-    state.activity = { ...props, activeTurnInProgress: props.isWorking };
-    // Consume the real Markdown buffer with Timeline's native-message completion
-    // condition. The activity derivation in the panel is not mocked.
-    const [buffer] = useState(createInlineBufferPlugin);
-    const plugin = buffer.configure(
-      props.smoothStreaming && Boolean(state.projection?.streaming) && props.isWorking,
-    );
-    useLayoutEffect(() => buffer.commit());
-    return (
-      <div
-        data-testid="timeline"
-        data-timeline-empty={props.timelineEntries?.length ? undefined : "true"}
-        style={{ height: "100%" }}
-      >
-        <div
-          data-testid="list-content"
-          style={{ opacity: state.listHidden ? 0 : 1, height: "100%", overflow: "auto" }}
-          ref={(element) => {
-            if (props.listRef)
-              props.listRef.current =
-                element === null ? null : { getScrollableNode: () => element };
-          }}
-        >
-          {props.timelineEntries?.length ? (
-            <div data-timeline-root="true" style={{ minHeight: 1200 }}>
-              <ReactMarkdown remarkPlugins={[remarkGfm, ...(plugin ? [plugin] : [])]}>
-                {props.timelineEntries[0]?.text}
-              </ReactMarkdown>
-              {state.codePending ? (
-                <pre
-                  data-markdown-code-pending=""
-                  style={{ marginTop: state.codeOffscreen ? 900 : undefined }}
-                >
-                  Pending code
-                </pre>
-              ) : null}
-            </div>
-          ) : (
-            <span>Send a message to start the conversation.</span>
-          )}
-        </div>
-        <button type="button" onClick={props.onInitialLayout}>
-          Finish initial layout
-        </button>
-        {props.parentThreadLink ? (
-          <button
-            data-parent-thread
-            type="button"
-            onClick={() => props.onOpenThread?.(props.parentThreadLink!.threadId)}
-          >
-            {props.parentThreadLink.title}
-          </button>
-        ) : null}
-      </div>
-    );
-  },
-}));
-
-vi.mock("@legendapp/list/react", () => ({
-  // The panel only needs a stable ref type in this test; the list itself is mocked above.
-}));
-
-import { SubagentConversationPanel } from "./SubagentConversationPanel";
 function setup() {
-  const entityMocks = {
-    useVisibleThreadShells: () => state.shells,
-    useThreadRelationshipShells: (ref: ScopedThreadRef) =>
-      state.shells
-        .filter((shell) => shell.environmentId === ref.environmentId)
-        .map((shell) => shell.source),
-    useProjects: () => [],
-    useServerConfigs: () => new Map(),
-    useThreadShell: (ref: ScopedThreadRef | null) =>
-      state.shells.find((shell) => shell.id === ref?.threadId) ?? {
-        title: "Review child",
-        projectId: "project-test",
-        worktreePath: null,
-        modelSelection: { instanceId: "codex", model: "gpt-6" },
-        lineage: { relationshipToParent: null, parentThreadId: null },
-      },
-    useThreadProjection: (ref: ScopedThreadRef | null) =>
-      ref?.threadId === "parent" && state.parentProjection !== null
-        ? { projection: state.parentProjection }
-        : ref === null || state.projection === null
-          ? null
-          : { projection: { ...v2Projection, ...state.projection } },
-    useQuietThreadProjection: (ref: ScopedThreadRef | null) =>
-      ref?.threadId === "parent" && state.parentProjection !== null
-        ? { projection: state.parentProjection }
-        : null,
-    useThreadVisibleTurnItems: () => [],
-    useThreadTextPlayback: () => null,
-    useProject: () => null,
-  };
-  for (const key of Object.keys(entityMocks) as Array<keyof typeof entityMocks>) {
-    vi.mocked(entities[key]).mockImplementation(entityMocks[key] as never);
-  }
-
-  vi.mocked(useEnvironmentThread).mockImplementation(
-    () => ({ status: state.status, error: state.error }) as never,
-  );
-  vi.mocked(useEnvironment).mockReturnValue(null);
-  vi.mocked(useEnvironments).mockReturnValue({ environments: [] } as never);
-  vi.mocked(useEnvironmentProviders).mockImplementation(() => new Map());
-  state.projection = null;
-  state.shells = [];
-  state.parentProjection = null;
-  state.status = "synchronizing";
-  state.error = Option.none();
-  state.listHidden = false;
-  state.codePending = false;
-  state.codeOffscreen = false;
-  state.activity = null;
-  const panels = useRightPanelStore.getState().byThreadKey;
-  return {
-    [Symbol.dispose]() {
-      useRightPanelStore.setState({ byThreadKey: panels });
+  const state = {
+    shells: [] as ReturnType<typeof makeThreadFixture>[],
+    parentProjection: null as OrchestrationV2ThreadProjection | null,
+    projection: null as
+      | (Partial<OrchestrationV2ThreadProjection> & {
+          text: string;
+          streaming?: boolean;
+        })
+      | null,
+    status: "synchronizing" as "cached" | "synchronizing" | "live" | "deleted",
+    error: Option.none<ThreadSyncError>(),
+    listHidden: false,
+    codePending: false,
+    codeOffscreen: false,
+    load: null as (() => void) | null,
+    get activity() {
+      const activity = subagentTimelineActivity(
+        this.projection ? { ...v2Projection, ...this.projection } : null,
+      );
+      expect(this.committed?.isWorking).toBe(activity.isWorking);
+      expect(this.committed?.latestRunId).toBe(activity.latestRun?.runId ?? null);
+      return {
+        ...activity,
+        activeTurnInProgress: this.committed?.isWorking,
+        liveFollowEnabled: this.committed?.liveFollowEnabled,
+      };
+    },
+    committed: null as null | {
+      isWorking: boolean;
+      latestRunId: RunId | null;
+      liveFollowEnabled: boolean;
     },
   };
+
+  type Row = { id: string };
+  // 只控制第三方虚拟列表的首次 onLoad 和可见性；行、状态和 Markdown 都由实际时间线渲染。
+  function renderList(
+    props: {
+      data: Row[];
+      renderItem: (input: { item: Row }) => ReactNode;
+      keyExtractor: (item: Row) => string;
+      ListHeaderComponent?: ReactNode;
+      ListFooterComponent?: ReactNode;
+      onLoad: () => void;
+      onScroll: () => void;
+    },
+    ref: Ref<LegendListRef>,
+  ) {
+    const scroll = useRef<HTMLDivElement>(null);
+    const rows = useRef(props.data);
+    const activity = use(TimelineRowActivityCtx);
+    const shared = use(TimelineRowCtx);
+    useLayoutEffect(() => {
+      rows.current = props.data;
+      state.load = props.onLoad;
+      state.committed = {
+        isWorking: activity.isWorking,
+        latestRunId: activity.latestRunId,
+        liveFollowEnabled: shared.liveFollowEnabled,
+      };
+      return () => {
+        state.load = null;
+      };
+    });
+    useImperativeHandle(ref, () => {
+      const element = scroll.current!;
+      return {
+        getScrollableNode: () => element,
+        cancelScroll() {},
+        anchorVisibleContent() {},
+        setItemSize() {},
+        getState: () => ({
+          data: rows.current,
+          contentLength: element.scrollHeight,
+          scrollLength: element.clientHeight,
+          scroll: element.scrollTop,
+          sizes: new Map(),
+          listen: () => () => {},
+          positionAtIndex: () => 0,
+          sizeAtIndex: () => element.scrollHeight,
+          elementAtIndex: () => element.querySelector("[data-timeline-row-id]"),
+          indexByKey: () => 0,
+        }),
+        scrollToEnd: async () => {
+          element.scrollTop = element.scrollHeight;
+        },
+        scrollToOffset: async ({ offset }: { offset: number }) => {
+          element.scrollTop = offset;
+        },
+        scrollToIndex: async () => {},
+      } as unknown as LegendListRef;
+    }, []);
+    return (
+      <div
+        data-testid="list-content"
+        ref={scroll}
+        style={{ height: "100%", overflow: "auto", opacity: state.listHidden ? 0 : 1 }}
+        onScroll={props.onScroll}
+      >
+        {props.ListHeaderComponent}
+        {props.data.map((item) => (
+          <div key={props.keyExtractor(item)}>{props.renderItem({ item })}</div>
+        ))}
+        {props.ListFooterComponent}
+      </div>
+    );
+  }
+
+  function threadState(id: ThreadId) {
+    const raw = state.projection;
+    const thread = raw?.thread ?? v2Projection.thread;
+    const message = raw?.messages?.[0];
+    const item = {
+      ...makeStreamingTimelineFixture().base("reply", RunId.make("app-run"), 1),
+      type: "assistant_message" as const,
+      messageId: message?.id ?? MessageId.make("child-message"),
+      threadId: id,
+      nodeId: message?.nodeId ?? null,
+      runId: raw?.nodes?.[0]?.runId ?? null,
+      text: raw?.text ?? "",
+      streaming: raw?.streaming ?? false,
+      status: raw?.streaming ? ("running" as const) : ("completed" as const),
+      completedAt: raw?.streaming ? null : nativeStartedAt,
+    };
+    const projection: OrchestrationV2ThreadProjection = {
+      ...v2Projection,
+      ...raw,
+      thread: { ...thread, id },
+      messages: message
+        ? [{ ...message, threadId: id, text: item.text, streaming: item.streaming }]
+        : [],
+      turnItems: item.text ? [item] : [],
+      visibleTurnItems: item.text
+        ? [{ position: 0, visibility: "local", sourceThreadId: id, sourceItemId: item.id, item }]
+        : [],
+    };
+    const data =
+      id === "parent"
+        ? state.parentProjection
+        : !id.startsWith("child-") || raw === null
+          ? null
+          : projection;
+    return AsyncResult.success({
+      ...EMPTY_ENVIRONMENT_THREAD_STATE,
+      status: state.status,
+      error: state.error,
+      data: Option.fromNullishOr(data),
+    });
+  }
+
+  async function render(ui: ReactNode, options: { container: HTMLElement }) {
+    await using stack = new AsyncDisposableStack();
+    const seed = <A,>(atom: Atom.Atom<A>, value: A) =>
+      Atom.initialValue(atom, value, { skipInitialRun: true });
+    const shells = state.shells.map((shell) => shell.source);
+    const ids = ["child-1", "child-2", "parent", "other-parent"].map((id) => ThreadId.make(id));
+    const { registry } = stack.use(
+      settingsEnvironment({
+        serverConfig: makeServerConfig([], false, {
+          responseStreamingMode: "smooth",
+          conversationStructure: "restructured",
+          smoothTextFadeDurationMs: 0,
+        }),
+        initialValues: [
+          seed(threadEnvironment.snapshotAtom(environmentId), {
+            schemaVersion: 1,
+            snapshotSequence: 1,
+            projects: [],
+            threads: shells,
+            archivedThreads: [],
+          }),
+          seed(environmentThreadShells.visibleThreadShellsAtom, state.shells),
+          seed(
+            orchestrationEnvironment.archivedShellSnapshot({ environmentId, input: {} }),
+            AsyncResult.success({
+              schemaVersion: 1,
+              snapshotSequence: 1,
+              projects: [],
+              threads: [],
+            }),
+          ),
+          ...ids.flatMap((id) => [
+            seed(environmentThreadStateAtom(environmentId, id), threadState(id)),
+            seed(
+              threadFamilies.familyAtom(environmentId, id),
+              AsyncResult.success({ snapshotSequence: 1, threads: shells }),
+            ),
+            seed(
+              environmentThreadShells.threadShellAtom(threadRef(id)),
+              state.shells.find((shell) => shell.id === id) ?? null,
+            ),
+          ]),
+        ],
+      }),
+    );
+    const wrap = (node: ReactNode) => <RegistryContext value={registry}>{node}</RegistryContext>;
+    const screen = stack.use(await renderScreen(wrap(ui), options));
+    const owned = stack.move();
+    return {
+      ...screen,
+      rerender: (next: ReactNode) =>
+        act(async () => {
+          for (const id of ids)
+            registry
+              .ensureNode(environmentThreadStateAtom(environmentId, id))
+              .setInitialValue(threadState(id));
+          await screen.rerender(wrap(next));
+        }),
+      [Symbol.asyncDispose]: () => owned.disposeAsync(),
+    };
+  }
+
+  const list = LegendList as unknown as { type: { render: typeof renderList } };
+  const control = vi.spyOn(list.type, "render").mockImplementation(renderList);
+  const { byThreadKey, threadPanelVisibilityByThreadKey } = useRightPanelStore.getState();
+  return {
+    state,
+    render,
+    renderPanel,
+    finishLayout,
+    [Symbol.dispose]() {
+      control.mockRestore();
+      useRightPanelStore.setState({ byThreadKey, threadPanelVisibilityByThreadKey });
+    },
+  };
+
+  async function renderPanel(mode: "overlay" | "sidebar", props: Partial<Props> = {}) {
+    const node = (next: Partial<Props> = {}) => (
+      <SubagentConversationPanel
+        threadRef={threadRef("child-1")}
+        mode={mode}
+        onClose={() => undefined}
+        {...props}
+        {...next}
+      />
+    );
+    const screen = await render(node(), { container: sizedContainer() });
+    return { ...screen, update: (next: Partial<Props> = {}) => screen.rerender(node(next)) };
+  }
+  async function finishLayout(container: HTMLElement) {
+    if (state.codePending) {
+      const pending = document.createElement("pre");
+      pending.dataset.markdownCodePending = "";
+      pending.textContent = "Pending code";
+      if (state.codeOffscreen) pending.style.marginTop = "900px";
+      findElement(container, "[data-timeline-root]").append(pending);
+    }
+    if (container.querySelector('[data-timeline-empty="true"]')) return;
+    expect(state.load).not.toBeNull();
+    await act(() => state.load!());
+  }
 }
 function sizedContainer() {
   const container = document.createElement("div");
@@ -274,32 +325,12 @@ function sizedContainer() {
   return container;
 }
 
-const environmentId = EnvironmentId.make("environment-test");
 function threadRef(id: string): ScopedThreadRef {
   return { environmentId, threadId: ThreadId.make(id) };
 }
 
 type Props = ComponentProps<typeof SubagentConversationPanel>;
 type ThreadDetailsPanelProps = ComponentProps<typeof ThreadDetailsPanel>;
-async function renderPanel(mode: "overlay" | "sidebar", props: Partial<Props> = {}) {
-  await using stack = new AsyncDisposableStack();
-  const node = (next: Partial<Props> = {}) => (
-    <SubagentConversationPanel
-      threadRef={threadRef("child-1")}
-      mode={mode}
-      onClose={() => undefined}
-      {...props}
-      {...next}
-    />
-  );
-  const screen = stack.use(await render(node(), { container: sizedContainer() }));
-  const owned = stack.move();
-  return {
-    ...screen,
-    update: (next: Partial<Props> = {}) => screen.rerender(node(next)),
-    [Symbol.asyncDispose]: () => owned.disposeAsync(),
-  };
-}
 
 function findElement(container: HTMLElement, selector: string): HTMLElement {
   const element = container.querySelector<HTMLElement>(selector);
@@ -311,9 +342,6 @@ function isReady(container: HTMLElement) {
     findElement(container, "[data-subagent-conversation-panel]").getAttribute("aria-hidden") ===
     "false"
   );
-}
-async function finishLayout(container: HTMLElement) {
-  await act(() => findElement(container, '[data-testid="timeline"] button').click());
 }
 async function expectReady(container: HTMLElement) {
   await vi.waitFor(() => expect(isReady(container)).toBe(true));
@@ -386,7 +414,8 @@ describe("native subagent streaming activity", () => {
   it.each(["completed", "interrupted", "failed", "cancelled", "rolled_back", "idle"] as const)(
     "buffers consecutive native fragments until the turn is %s, then releases the suffix",
     async (terminalStatus) => {
-      using _fixture = setup();
+      using fixture = setup();
+      const { state, renderPanel } = fixture;
       state.status = "live";
       state.projection = nativeProjection([rootTurn({ status: "pending", startedAt: null })]);
       await using view = await renderPanel("sidebar");
@@ -434,7 +463,8 @@ describe("native subagent streaming activity", () => {
   it.each(["preparing", "starting", "running", "waiting", "completed"] as const)(
     "preserves the ordinary application run's %s behavior and identity",
     async (status) => {
-      using _fixture = setup();
+      using fixture = setup();
+      const { state, renderPanel } = fixture;
       const runId = RunId.make("app-run");
       const startedAt = DateTime.makeUnsafe("2026-10-16T02:00:00.000Z");
       state.projection = {
@@ -489,7 +519,8 @@ describe("native subagent streaming activity", () => {
   it.each(["pending", "running"] as const)(
     "restores %s native work without borrowing a historical app run's identity or time",
     async (status) => {
-      using _fixture = setup();
+      using fixture = setup();
+      const { state, renderPanel } = fixture;
       const historicalRunId = RunId.make("historical-run");
       const before = DateTime.makeUnsafe("2026-10-16T00:00:00.000Z");
       state.projection = {
@@ -544,7 +575,8 @@ describe("native subagent streaming activity", () => {
   it.each([false, true])(
     "uses the latest runless root and ignores app-owned or nested work (%s)",
     async (reverse) => {
-      using _fixture = setup();
+      using fixture = setup();
+      const { state, renderPanel } = fixture;
       const unrelated = [
         rootTurn({ id: NodeId.make("app-root"), runId: RunId.make("app-run") }),
         rootTurn({
@@ -578,7 +610,8 @@ describe("native subagent streaming activity", () => {
   );
 
   it("does not revive a previous child's activity when switching to settled history", async () => {
-    using _fixture = setup();
+    using fixture = setup();
+    const { state, renderPanel } = fixture;
     state.projection = nativeProjection();
     await using view = await renderPanel("sidebar");
     expect(markdownBody(view.container)).toBe("Read label");
@@ -599,7 +632,8 @@ describe("native subagent streaming activity", () => {
   });
 
   it("settles from the root status even when a stale provider turn still says running", async () => {
-    using _fixture = setup();
+    using fixture = setup();
+    const { state, renderPanel } = fixture;
     state.projection = nativeProjection();
     await using view = await renderPanel("sidebar");
     expect(markdownBody(view.container)).toBe("Read label");
@@ -625,7 +659,8 @@ describe("native subagent streaming activity", () => {
   });
 
   it("does not treat provider-created ordinary threads as native subagents", async () => {
-    using _fixture = setup();
+    using fixture = setup();
+    const { state, renderPanel } = fixture;
     state.projection = {
       ...nativeProjection(),
       thread: { ...nativeProjection().thread, lineage: v2Projection.thread.lineage },
@@ -636,7 +671,8 @@ describe("native subagent streaming activity", () => {
   });
 
   it("keeps provider-native waiting work active without inventing an app run", async () => {
-    using _fixture = setup();
+    using fixture = setup();
+    const { state, renderPanel } = fixture;
     state.projection = nativeProjection([rootTurn({ status: "waiting" })]);
     await using view = await renderPanel("sidebar");
     expect(markdownBody(view.container)).toBe("Read label");
@@ -652,7 +688,8 @@ describe("native subagent streaming activity", () => {
   it.each(["web", "mcp"] as const)(
     "does not treat %s-created threads as provider-native work",
     async (creationSource) => {
-      using _fixture = setup();
+      using fixture = setup();
+      const { state, renderPanel } = fixture;
       state.projection = {
         ...nativeProjection(),
         thread: { ...nativeProjection().thread, creationSource },
@@ -664,55 +701,73 @@ describe("native subagent streaming activity", () => {
   );
 });
 
+async function detach(container: HTMLElement, initialTop?: number) {
+  const scroller = findElement(container, "[data-testid='list-content']");
+  findElement(scroller, "[data-timeline-root]").style.minHeight = "1200px";
+  scroller.scrollTop = initialTop ?? scroller.scrollHeight;
+  expect(scroller.scrollTop).toBeGreaterThan(0);
+  await act(() => {
+    scroller.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: -80 }));
+  });
+  return scroller;
+}
+async function scroll(scroller: HTMLElement, top: number) {
+  await act(() => {
+    scroller.scrollTop = top;
+    scroller.dispatchEvent(new Event("scroll"));
+  });
+}
+
 describe("subagent live follow", () => {
   it("re-arms when the first scroll after detaching reaches the end", async () => {
-    using _fixture = setup();
+    using fixture = setup();
+    const { state, renderPanel } = fixture;
     state.status = "live";
     state.projection = nativeProjection();
     await using view = await renderPanel("sidebar");
-    const scroller = findElement(view.container, "[data-testid='list-content']");
-    scroller.scrollTop = 100;
-    await act(() => state.activity?.onManualNavigation?.(-1));
-    scroller.scrollTop = 300;
-    scroller.dispatchEvent(new Event("scroll"));
-    await act(() => state.activity?.onIsAtEndChange?.(true));
+    const scroller = await detach(view.container, 100);
+    expect(state.activity.liveFollowEnabled).toBe(false);
+    await scroll(scroller, scroller.scrollHeight);
     expect(state.activity?.liveFollowEnabled).toBe(true);
   });
 
   it("does not re-arm when only an embedded code scroller moves down", async () => {
-    using _fixture = setup();
+    using fixture = setup();
+    const { state, renderPanel } = fixture;
     state.status = "live";
     state.projection = nativeProjection();
     await using view = await renderPanel("sidebar");
-    const scroller = findElement(view.container, "[data-testid='list-content']");
+    const scroller = await detach(view.container);
+    expect(state.activity.liveFollowEnabled).toBe(false);
     const code = document.createElement("pre");
+    code.style.cssText = "height:40px;overflow:auto;position:absolute";
+    code.textContent = "code\n".repeat(60);
     scroller.append(code);
-    await act(() => state.activity?.onManualNavigation?.(-1));
     code.scrollTop = 10;
     code.dispatchEvent(new Event("scroll"));
     code.scrollTop = 100;
+    expect(code.scrollTop).toBe(100);
     code.dispatchEvent(new Event("scroll"));
-    await act(() => state.activity?.onIsAtEndChange?.(true));
+    await scroll(scroller, scroller.scrollTop);
     expect(state.activity?.liveFollowEnabled).toBe(false);
   });
 
   it("leaves follow on reader navigation and re-arms only after scrolling back down to the end", async () => {
-    using _fixture = setup();
+    using fixture = setup();
+    const { state, renderPanel } = fixture;
     state.status = "live";
     state.projection = nativeProjection();
     await using view = await renderPanel("sidebar");
-    expect(state.activity?.liveFollowEnabled).toBe(true);
-    await act(() => state.activity?.onManualNavigation?.(-1));
+    expect(state.activity.liveFollowEnabled).toBe(true);
+    const scroller = await detach(view.container);
+    expect(state.activity.liveFollowEnabled).toBe(false);
+    // 没有向下滚动的到底报告不能夺回跟随。
+    await scroll(scroller, scroller.scrollTop);
     expect(state.activity?.liveFollowEnabled).toBe(false);
-    // An estimated end report without a downward move does not steal the viewport.
-    await act(() => state.activity?.onIsAtEndChange?.(true));
+    await scroll(scroller, 100);
+    await scroll(scroller, 300);
     expect(state.activity?.liveFollowEnabled).toBe(false);
-    const scroller = findElement(view.container, "[data-testid='list-content']");
-    scroller.scrollTop = 100;
-    scroller.dispatchEvent(new Event("scroll"));
-    scroller.scrollTop = 300;
-    scroller.dispatchEvent(new Event("scroll"));
-    await act(() => state.activity?.onIsAtEndChange?.(true));
+    await scroll(scroller, scroller.scrollHeight);
     expect(state.activity?.liveFollowEnabled).toBe(true);
   });
 });
@@ -721,10 +776,11 @@ describe("SubagentConversationPanel", () => {
   it.each(["overlay", "sidebar"] as const)(
     "reveals the %s pane together with the first rendered child content",
     async (mode) => {
-      using _fixture = setup();
+      using fixture = setup();
+      const { state, renderPanel, finishLayout } = fixture;
       await using view = await renderPanel(mode);
       expect(isReady(view.container)).toBe(false);
-      expect(view.container.querySelector('[data-testid="timeline"]')).toBeNull();
+      expect(view.container.querySelector("[data-assistant-citation-viewport]")).toBeNull();
       state.projection = { text: "first response" };
       state.status = "cached";
       await view.update();
@@ -738,7 +794,8 @@ describe("SubagentConversationPanel", () => {
   it.each(["overlay", "sidebar"] as const)(
     "waits for the %s list's opacity gate to open after layout",
     async (mode) => {
-      using _fixture = setup();
+      using fixture = setup();
+      const { state, renderPanel, finishLayout } = fixture;
       state.projection = { text: "cold response" };
       state.status = "cached";
       state.listHidden = true;
@@ -756,7 +813,8 @@ describe("SubagentConversationPanel", () => {
   it.each(["overlay", "sidebar"] as const)(
     "waits for visible code in the %s pane but does not hide later streaming updates",
     async (mode) => {
-      using _fixture = setup();
+      using fixture = setup();
+      const { state, renderPanel, finishLayout } = fixture;
       state.projection = { text: "response with code" };
       state.status = "cached";
       state.codePending = true;
@@ -777,7 +835,8 @@ describe("SubagentConversationPanel", () => {
   );
 
   it("does not wait for code below the first viewport", async () => {
-    using _fixture = setup();
+    using fixture = setup();
+    const { state, renderPanel, finishLayout } = fixture;
     state.projection = { text: "visible paragraph" };
     state.status = "cached";
     state.codePending = true;
@@ -788,7 +847,8 @@ describe("SubagentConversationPanel", () => {
   });
 
   it("waits for a populated list to commit its first row after onLoad", async () => {
-    using _fixture = setup();
+    using fixture = setup();
+    const { state, renderPanel, finishLayout } = fixture;
     state.projection = { text: "first row" };
     state.status = "cached";
     await using view = await renderPanel("sidebar");
@@ -804,7 +864,8 @@ describe("SubagentConversationPanel", () => {
   });
 
   it("does not treat an empty cached snapshot as a finished first load", async () => {
-    using _fixture = setup();
+    using fixture = setup();
+    const { state, renderPanel, finishLayout } = fixture;
     state.projection = { text: "" };
     state.status = "cached";
     await using view = await renderPanel("sidebar");
@@ -819,7 +880,8 @@ describe("SubagentConversationPanel", () => {
   it.each(["overlay", "sidebar"] as const)(
     "keeps a ready %s pane visible during streaming and resets for a new child",
     async (mode) => {
-      using _fixture = setup();
+      using fixture = setup();
+      const { state, renderPanel, finishLayout } = fixture;
       state.projection = { text: "first response" };
       state.status = "cached";
       await using view = await renderPanel(mode);
@@ -837,7 +899,8 @@ describe("SubagentConversationPanel", () => {
   );
 
   it("disconnects the old content observer when switching children during the first load", async () => {
-    using _fixture = setup();
+    using fixture = setup();
+    const { state, renderPanel, finishLayout } = fixture;
     state.projection = { text: "first response" };
     state.status = "cached";
     state.listHidden = true;
@@ -857,7 +920,8 @@ describe("SubagentConversationPanel", () => {
   });
 
   it("reveals after pending code and its content resize have settled", async () => {
-    using _fixture = setup();
+    using fixture = setup();
+    const { state, renderPanel, finishLayout } = fixture;
     state.projection = { text: "response with code" };
     state.status = "cached";
     state.codePending = true;
@@ -873,11 +937,15 @@ describe("SubagentConversationPanel", () => {
   });
 
   it("resumes readiness when a hidden viewport receives its initial size", async () => {
-    using _fixture = setup();
+    using fixture = setup();
+    const { state, renderPanel, finishLayout } = fixture;
     state.projection = { text: "response" };
     state.status = "cached";
     await using view = await renderPanel("sidebar");
-    const viewport = findElement(view.container, '[data-testid="timeline"]').parentElement!;
+    const viewport = findElement(
+      view.container,
+      "[data-assistant-citation-viewport]",
+    ).parentElement!;
     viewport.style.display = "none";
     await finishLayout(view.container);
     expect(isReady(view.container)).toBe(false);
@@ -888,7 +956,8 @@ describe("SubagentConversationPanel", () => {
   });
 
   it("does not report readiness after unmounting a panel with pending content", async () => {
-    using _fixture = setup();
+    using fixture = setup();
+    const { state, renderPanel, finishLayout } = fixture;
     state.projection = { text: "child response" };
     state.status = "cached";
     state.codePending = true;
@@ -902,7 +971,8 @@ describe("SubagentConversationPanel", () => {
   });
 
   it("keeps the overlay mounted until its exit animation completes", async () => {
-    using _fixture = setup();
+    using fixture = setup();
+    const { state, renderPanel, finishLayout } = fixture;
     state.projection = { text: "child response" };
     state.status = "cached";
     const onClosed = vi.fn();
@@ -922,18 +992,21 @@ describe("SubagentConversationPanel", () => {
   });
 
   it("makes a load failure ready so the sidebar can show the error and back action", async () => {
-    using _fixture = setup();
+    using fixture = setup();
+    const { state, renderPanel } = fixture;
     const onReadyChange = vi.fn();
-    await using view = await renderPanel("sidebar", { onReadyChange, onBack: () => undefined });
+    const onBack = vi.fn();
+    await using view = await renderPanel("sidebar", { onReadyChange, onBack });
     expect(onReadyChange).toHaveBeenLastCalledWith(false);
-    state.error = Option.some("Could not load this conversation.");
+    state.error = Option.some(new ThreadSyncError({ detail: "Could not load this conversation." }));
     await view.update();
     expect(onReadyChange).toHaveBeenLastCalledWith(true);
     await expectReady(view.container);
     expect(findElement(view.container, '[role="status"]').textContent).toContain(
       "Could not load this conversation.",
     );
-    expect(view.container.querySelector('[aria-label="Back to agents"]')).not.toBeNull();
+    await view.getByRole("button", { name: "Back to agents" }).click();
+    expect(onBack).toHaveBeenCalledOnce();
   });
 });
 
@@ -967,7 +1040,7 @@ function parentProjection(): OrchestrationV2ThreadProjection {
   };
 }
 
-function prepareChild() {
+function prepareChild({ state }: ReturnType<typeof setup>) {
   const parent = makeThreadFixture({
     id: threadRef("parent").threadId,
     environmentId,
@@ -990,8 +1063,13 @@ function prepareChild() {
   return parent;
 }
 
-async function renderOverlayEntry(onNavigate = vi.fn()) {
+async function renderOverlayEntry(fixture: ReturnType<typeof setup>, onNavigate = vi.fn()) {
+  const { render } = fixture;
   await using stack = new AsyncDisposableStack();
+  const size = { width: 1280, height: 900 };
+  const placement = { x: 908, y: 0, right: 12, width: 360, height: 860 } as const;
+  const handle = createPopoverHandle();
+  useRightPanelStore.getState().setThreadPanelOpen(threadRef("parent"), "inline", true);
   function Entry({ ownerId }: { ownerId: string }) {
     const conversation = useSubagentConversation({
       owner: threadRef(ownerId),
@@ -1000,47 +1078,60 @@ async function renderOverlayEntry(onNavigate = vi.fn()) {
     });
     return (
       <SubagentOverlayContext value={conversation.previewActionFor}>
-        <ThreadDetailsPanel
-          anchor={{ current: null }}
-          handle={createPopoverHandle()}
-          environmentId={environmentId}
-          threadId={threadRef(ownerId).threadId}
-          composerDraftTarget={threadRef(ownerId)}
-          workspaceMutationId={null}
-          offersWorkspaceModes={false}
-          projectId={v2Projection.thread.projectId}
-          worktreePath={null}
-          isServerThread
-          openInShortcutEnabled={false}
-          activeProjectName={undefined}
-          activeProjectScripts={undefined}
-          preferredScriptId={null}
-          keybindings={[]}
-          availableEditors={[]}
-          showOpenInPicker={false}
-          gitCwd={null}
-          isGitRepo={false}
-          envLocked={false}
-          availableEnvironments={[]}
-          onEnvironmentChange={() => {}}
-          onEnvModeChange={() => {}}
-          envMode="local"
-          startFromOrigin={false}
-          onStartFromOriginChange={() => {}}
-          onComposerFocusRequest={() => {}}
-          onRunProjectScript={() => {}}
-          onAddProjectScript={vi.fn() as ThreadDetailsPanelProps["onAddProjectScript"]}
-          onUpdateProjectScript={vi.fn() as ThreadDetailsPanelProps["onUpdateProjectScript"]}
-          onDeleteProjectScript={vi.fn() as ThreadDetailsPanelProps["onDeleteProjectScript"]}
-          onOpenThread={conversation.openRelatedThread}
-          taskList={null}
-          usage={{
-            providerInstanceId: null,
-            model: null,
-            sources: [],
-            contextWindow: null,
+        <ChatCanvasContext
+          value={{
+            container: size,
+            lane: { padding: 48, minChatWidth: 640 },
+            layout: resolveChatCanvasLayout({ container: size, preview: null }),
+            previewKey: null,
+            measureDetailsCard: () => {},
+            detailsCardTopInset: 0,
+            preferredDetailsCard: placement,
+            detailsCardPlacement: placement,
           }}
-        />
+        >
+          <ThreadDetailsPanel
+            anchor={{ current: null }}
+            handle={handle}
+            environmentId={environmentId}
+            threadId={threadRef(ownerId).threadId}
+            composerDraftTarget={threadRef(ownerId)}
+            workspaceMutationId={null}
+            offersWorkspaceModes={false}
+            projectId={v2Projection.thread.projectId}
+            worktreePath={null}
+            isServerThread
+            openInShortcutEnabled={false}
+            activeProjectName={undefined}
+            activeProjectScripts={undefined}
+            preferredScriptId={null}
+            keybindings={[]}
+            availableEditors={[]}
+            showOpenInPicker={false}
+            gitCwd={null}
+            isGitRepo={false}
+            envLocked={false}
+            availableEnvironments={[]}
+            onEnvironmentChange={() => {}}
+            onEnvModeChange={() => {}}
+            envMode="local"
+            startFromOrigin={false}
+            onStartFromOriginChange={() => {}}
+            onComposerFocusRequest={() => {}}
+            onRunProjectScript={() => {}}
+            onAddProjectScript={vi.fn() as ThreadDetailsPanelProps["onAddProjectScript"]}
+            onUpdateProjectScript={vi.fn() as ThreadDetailsPanelProps["onUpdateProjectScript"]}
+            onDeleteProjectScript={vi.fn() as ThreadDetailsPanelProps["onDeleteProjectScript"]}
+            onOpenThread={conversation.openRelatedThread}
+            taskList={null}
+            usage={{
+              providerInstanceId: null,
+              model: null,
+              sources: [],
+              contextWindow: null,
+            }}
+          />
+        </ChatCanvasContext>
         <SubagentConversationOverlay conversation={conversation} composerElement={null} />
       </SubagentOverlayContext>
     );
@@ -1077,8 +1168,9 @@ async function renderOverlayEntry(onNavigate = vi.fn()) {
 
 describe("subagent entry integration with the real conversation panel", () => {
   it("opens the floating preview explicitly from the context menu", async () => {
-    using _fixture = setup();
-    prepareChild();
+    using fixture = setup();
+    const { render } = fixture;
+    prepareChild(fixture);
     const onNavigate = vi.fn();
     const openElsewhere = vi.fn();
     const menu = vi
@@ -1120,9 +1212,10 @@ describe("subagent entry integration with the real conversation panel", () => {
   });
 
   it("opens direct children as a preview, waits for real readiness, and closes after the exit", async () => {
-    using _fixture = setup();
-    prepareChild();
-    await using view = await renderOverlayEntry();
+    using fixture = setup();
+    const { finishLayout } = fixture;
+    prepareChild(fixture);
+    await using view = await renderOverlayEntry(fixture);
     await view.open();
     expect(view.onNavigate).not.toHaveBeenCalled();
     expect(isReady(view.container)).toBe(false);
@@ -1149,9 +1242,10 @@ describe("subagent entry integration with the real conversation panel", () => {
   });
 
   it("maximizes the preview to the exact environment-scoped child route", async () => {
-    using _fixture = setup();
-    prepareChild();
-    await using view = await renderOverlayEntry();
+    using fixture = setup();
+    const { finishLayout } = fixture;
+    prepareChild(fixture);
+    await using view = await renderOverlayEntry(fixture);
     await view.open();
     await finishLayout(view.container);
     await act(() =>
@@ -1162,12 +1256,16 @@ describe("subagent entry integration with the real conversation panel", () => {
   });
 
   it("keeps parent navigation a full route and clears preview state on owner switches", async () => {
-    using _fixture = setup();
-    prepareChild();
-    await using view = await renderOverlayEntry();
+    using fixture = setup();
+    const { finishLayout } = fixture;
+    prepareChild(fixture);
+    await using view = await renderOverlayEntry(fixture);
     await view.open();
     await finishLayout(view.container);
-    await act(() => findElement(view.container, "[data-parent-thread]").click());
+    await expectReady(view.container);
+    expect(view.container.textContent).toContain("Subagent of");
+    expect(view.container.textContent).toContain("Parent");
+    await act(() => findElement(view.container, '[aria-label="Open parent thread"]').click());
     expect(view.onNavigate).toHaveBeenLastCalledWith(threadRef("parent"));
     expect(view.container.querySelector("[data-subagent-conversation-panel]")).toBeNull();
     await view.open();
@@ -1178,9 +1276,10 @@ describe("subagent entry integration with the real conversation panel", () => {
   });
 
   it("closes by Escape without navigating away from the parent", async () => {
-    using _fixture = setup();
-    prepareChild();
-    await using view = await renderOverlayEntry();
+    using fixture = setup();
+    const { finishLayout } = fixture;
+    prepareChild(fixture);
+    await using view = await renderOverlayEntry(fixture);
     await view.open();
     await finishLayout(view.container);
     const event = new KeyboardEvent("keydown", { key: "Escape", cancelable: true });
@@ -1195,8 +1294,9 @@ describe("subagent entry integration with the real conversation panel", () => {
   });
 
   it("opens an Agents entry in the standard child tab even if the sidebar omitted its shell", async () => {
-    using _fixture = setup();
-    const parent = prepareChild();
+    using fixture = setup();
+    const { state, render } = fixture;
+    const parent = prepareChild(fixture);
     state.shells = [parent];
     const ref = threadRef("parent");
     const store = useRightPanelStore.getState();
@@ -1224,8 +1324,9 @@ describe("subagent entry integration with the real conversation panel", () => {
   });
 
   it("keeps the Agents launcher available when returning from a child tab", async () => {
-    using _fixture = setup();
-    const parent = prepareChild();
+    using fixture = setup();
+    const { render } = fixture;
+    const parent = prepareChild(fixture);
     const ref = threadRef("parent");
     useRightPanelStore.setState({ byThreadKey: {} });
     function Entry() {

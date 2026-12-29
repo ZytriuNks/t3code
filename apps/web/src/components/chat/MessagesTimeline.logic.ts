@@ -463,6 +463,11 @@ export function resolveSmoothComplete(input: {
     input.latestRunId !== null &&
     input.messageRunId !== input.latestRunId;
   if (staleRun) return true;
+  // 原生子代理只有根节点状态；挂起的应用回合也可能不再发送最后一个 streaming 标记。
+  // 仍在输出的主会话由宿主保持 isWorking，不能提前结束缓冲。
+  if (!input.isWorking && (input.messageRunId === null || input.latestRunStatus === "waiting")) {
+    return true;
+  }
   if (
     input.latestRunStatus === "completed" ||
     input.latestRunStatus === "failed" ||

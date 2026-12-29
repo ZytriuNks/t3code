@@ -9,10 +9,14 @@ import {
   deriveProviderSubagentStatus,
   deriveThreadActivityRun,
 } from "@t3tools/client-runtime/state/thread-execution";
-import { isOrchestrationV2WorkActive } from "@t3tools/contracts/orchestrationV2";
+import { threadErrorText } from "@t3tools/client-runtime/state/threads";
+import {
+  isOrchestrationV2WorkActive,
+  type OrchestrationV2ThreadProjection,
+} from "@t3tools/contracts/orchestrationV2";
 import { type MessageId, type RunId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import { type ScopedThreadRef } from "@t3tools/contracts/environment";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { ArrowLeft, Maximize2, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import * as Option from "effect/Option";
@@ -64,6 +68,21 @@ const NOOP_IMAGE = (_preview: TimelineImagePreview) => {};
 
 function isActiveRun(status: string | undefined): boolean {
   return status === "preparing" || status === "starting" || status === "running";
+}
+
+// 原生子代理没有应用回合。即使恢复了历史记录，也不能借用已完成回合的身份和时间。
+export function subagentTimelineActivity(projection: OrchestrationV2ThreadProjection | null) {
+  const activityRun = projection === null ? null : deriveThreadActivityRun(projection);
+  const native = projection === null ? null : deriveProviderSubagentStatus(projection);
+  const runlessWorkActive = native !== null && isOrchestrationV2WorkActive(native.status);
+  const running = isActiveRun(activityRun?.status);
+  return {
+    isWorking: running || runlessWorkActive,
+    activeTurnStartedAt: runlessWorkActive ? native.startedAt : (activityRun?.startedAt ?? null),
+    latestRun: runlessWorkActive ? null : activityRun,
+    runningRunId: running ? (activityRun?.runId ?? null) : null,
+    runlessWorkActive,
+  };
 }
 
 function ThreadPanelHeader({
@@ -127,6 +146,7 @@ export function SubagentConversationPanel({
   onReadyChange,
 }: SubagentConversationPanelProps) {
   const gt = useGT();
+  const messages = useMessages();
   const shell = useThreadShell(threadRef);
   const detail = useThreadProjection(threadRef);
   const projection = detail?.projection ?? null;
@@ -168,15 +188,7 @@ export function SubagentConversationPanel({
             plans: projection.plans,
           }),
     }))();
-  const activityRun = (() => (projection === null ? null : deriveThreadActivityRun(projection)))();
-  const providerSubagentStatus = (() =>
-    projection === null ? null : deriveProviderSubagentStatus(projection))();
-  const runlessWorkActive =
-    providerSubagentStatus !== null && isOrchestrationV2WorkActive(providerSubagentStatus.status);
-  const isWorking = isActiveRun(activityRun?.status) || runlessWorkActive;
-  const activeTurnStartedAt = runlessWorkActive
-    ? providerSubagentStatus.startedAt
-    : (activityRun?.startedAt ?? null);
+  const activity = subagentTimelineActivity(projection);
   const providerStatuses =
     providersByEnvironment.get(threadRef.environmentId) ?? EMPTY_PROVIDER_STATUSES;
   const subagent = parentProjection?.subagents.find(
@@ -226,8 +238,11 @@ export function SubagentConversationPanel({
   }, [detached]);
   const loadError = Option.getOrNull(threadState.error);
   const unavailableMessage =
-    loadError ??
-    (threadState.status === "deleted" ? "This conversation is no longer available." : null);
+    loadError !== null
+      ? threadErrorText(loadError, messages)
+      : threadState.status === "deleted"
+        ? "This conversation is no longer available."
+        : null;
   const ready = readyThreadKey === routeKey || unavailableMessage !== null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the pane hidden until the timeline viewport has painted its rows, observing DOM mutations and size
   useLayoutEffect(() => {
@@ -323,6 +338,7 @@ export function SubagentConversationPanel({
       : {
           threadId: parentThreadRef.threadId,
           title: parentShell?.title ?? gt`Parent conversation`,
+          ...(onOpenThread ? { open: () => onOpenThread(parentThreadRef) } : {}),
         };
   const onOpenNestedThread = (childThreadId: ThreadId) => {
     onOpenThread?.(scopeThreadRef(threadRef.environmentId, childThreadId));
@@ -368,8 +384,7 @@ export function SubagentConversationPanel({
               key={routeKey}
               textPlayback={textPlayback}
               onInitialLayout={onTimelineInitialLayout}
-              isWorking={isWorking}
-              activeTurnStartedAt={activeTurnStartedAt}
+              {...activity}
               conversationStructure={settings.conversationStructure}
               smoothStreaming={
                 settings.responseStreamingMode === "smooth" &&
@@ -385,9 +400,6 @@ export function SubagentConversationPanel({
               conversationStructureThinkingLabel={settings.conversationStructureThinkingLabel}
               listRef={listRef}
               timelineEntries={timelineProjection.entries}
-              latestRun={runlessWorkActive ? null : activityRun}
-              runningRunId={isActiveRun(activityRun?.status) ? (activityRun?.runId ?? null) : null}
-              runlessWorkActive={runlessWorkActive}
               turnDiffSummaries={EMPTY_TURN_DIFF_SUMMARIES}
               routeThreadKey={routeKey}
               displayThreadKey={routeKey}
