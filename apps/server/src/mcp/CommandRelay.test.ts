@@ -18,6 +18,7 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { pipedProcessWorkspace } from "../testUtils/pipedProcessWorkspace.ts";
 import * as CommandRelay from "./CommandRelay.ts";
 import * as McpClientOAuth from "./McpClientOAuth.ts";
 import * as McpGateway from "./McpGateway.ts";
@@ -33,7 +34,7 @@ it.live("starts a server on each client's first call, once a thread has saved it
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const cwd = yield* fs.makeTempDirectoryScoped();
+    const cwd = yield* pipedProcessWorkspace;
     const log = path.join(cwd, "starts");
     const script = `
       require("node:fs").appendFileSync("starts", process.env.T3CODE_THREAD_ID + " ");

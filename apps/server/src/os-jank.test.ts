@@ -11,6 +11,7 @@ import {
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 
 import { fixPath, PosixAccountShell, PosixShellProbe, refreshWindowsPath } from "./os-jank.ts";
 
@@ -99,8 +100,14 @@ it.effect("falls back to existing CLI dirs when probes return no PATH", () =>
       },
     ];
 
+    const path = yield* Path.Path;
     for (const testCase of cases) {
-      const home = yield* fileSystem.makeTempDirectoryScoped();
+      const directory = yield* fileSystem.makeTempDirectoryScoped();
+      // A drive colon would split the simulated macOS PATH into two entries.
+      const home = (yield* HostProcess.isWindows)
+        ? directory.slice(2).replaceAll("\\", "/")
+        : directory;
+      assert.equal(path.resolve(home), path.resolve(directory));
       if (testCase.localBin) {
         yield* fileSystem.makeDirectory(`${home}/.local/bin`, { recursive: true });
       }

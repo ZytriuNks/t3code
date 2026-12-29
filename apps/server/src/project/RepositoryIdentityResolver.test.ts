@@ -284,7 +284,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
         "config",
         "--file",
         globalConfig,
-        `includeIf.gitdir:${path.join(yield* fileSystem.realPath(globalDir), ".git")}.path`,
+        `includeIf.gitdir:${normalizeResolvedPath(NodeFS.realpathSync.native(path.join(globalDir, ".git")))}.path`,
         includedConfig,
       ]);
       yield* git(includedDir, [

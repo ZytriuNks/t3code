@@ -102,9 +102,15 @@ it.effect("lists a server several agents share once, with each file", () =>
     const path = yield* Path.Path;
     const home = yield* fs.makeTempDirectoryScoped();
     const notes = { command: "notes-mcp", args: [] };
+    const sibling = path.join(`${home}-other`, "repo");
     yield* fs.writeFileString(
       path.join(home, ".claude.json"),
       JSON.stringify({
+        projects: {
+          [path.join(home, "work", "app")]: { mcpServers: { notes } },
+          [sibling]: { mcpServers: { notes } },
+          "relative/app": { mcpServers: { notes } },
+        },
         mcpServers: {
           notes,
           old: { type: "sse", url: "https://old.example" },
@@ -135,6 +141,12 @@ it.effect("lists a server several agents share once, with each file", () =>
               driver: ProviderDriverKind.make("claudeAgent"),
               file: "~/.claude.json",
             },
+            ...["~/work/app", sibling, "relative/app"].map((project) => ({
+              agent: "Claude",
+              driver: ProviderDriverKind.make("claudeAgent"),
+              file: "~/.claude.json",
+              project,
+            })),
             {
               agent: "Grok Build",
               driver: ProviderDriverKind.make("cursor"),

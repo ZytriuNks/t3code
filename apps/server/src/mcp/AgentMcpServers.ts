@@ -413,9 +413,16 @@ const listFrom = Effect.fn("AgentMcpServers.listFrom")(function* (
   icons: Option.Option<McpServerIcons.McpServerIcons["Service"]>,
   providerInstances: ProviderInstanceConfigMap,
 ) {
+  const path = yield* Path.Path;
   const home = yield* HostProcess.HomeDirectory;
-  const tilde = (file: string) =>
-    file === home || file.startsWith(`${home}/`) ? `~${file.slice(home.length)}` : file;
+  const tilde = (file: string) => {
+    if (!path.isAbsolute(file)) return file;
+    const relative = path.relative(home, file);
+    if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+      return file;
+    }
+    return relative === "" ? "~" : `~/${relative.split(path.sep).join("/")}`;
+  };
   const merged = new Map<
     string,
     {
