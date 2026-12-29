@@ -157,17 +157,25 @@ it.live.each([
             assert.equal(effective.config.homePath, sharedHome);
             assert.equal(runtime.homeLayout.mode, "direct");
           } else {
-            assert.include(effective.config.homePath, instanceId);
-            assert.include(effective.config.homePath, "userdata/providers/codex");
+            const { stateDir } = yield* ServerConfig.ServerConfig;
+            assert.equal(
+              effective.config.homePath,
+              path.join(stateDir, "providers", "codex", instanceId, "shadow"),
+            );
             assert.equal(runtime.homeLayout.mode, "authOverlay");
             assert.equal(
               yield* fs.readLink(path.join(effective.config.homePath, "sessions")),
               path.join(sharedHome, "sessions"),
             );
-            assert.equal(
-              yield* fs.readLink(path.join(effective.config.homePath, "config.toml")),
-              path.join(sharedHome, "config.toml"),
-            );
+            const shadowConfig = path.join(effective.config.homePath, "config.toml");
+            const sharedConfig = path.join(sharedHome, "config.toml");
+            if (yield* HostProcess.isWindows) {
+              const original = yield* fs.stat(sharedConfig);
+              const linked = yield* fs.stat(shadowConfig);
+              assert.equal(linked.dev, original.dev);
+              assert.equal(Option.getOrThrow(linked.ino), Option.getOrThrow(original.ino));
+              assert.equal(effective.environment.CODEX_SQLITE_HOME, sharedHome);
+            } else assert.equal(yield* fs.readLink(shadowConfig), sharedConfig);
             assert.isFalse(yield* fs.exists(path.join(effective.config.homePath, "auth.json")));
           }
           assert.isUndefined(effective.environment.ACCESS_TOKEN);

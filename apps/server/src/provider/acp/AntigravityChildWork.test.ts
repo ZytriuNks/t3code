@@ -4,6 +4,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { linkTestDirectory, symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import * as Path from "effect/Path";
 
 import {
@@ -133,6 +135,24 @@ const STOPPED_CASES: ReadonlyArray<StoppedCase> = [
 ];
 
 /** A detached child launched by ROOT as `call_child`, with the given transcript tail and inboxes. */
+const linkExternalTranscript = Effect.fn("test.linkExternalTranscript")(function* (
+  target: string,
+  link: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  if ((yield* HostProcess.Platform) === "win32" && !symlinksSupported) {
+    // 不替换文件内容；整个日志目录联接到作用域内的外部目录，验证实际越界落点。
+    const directory = path.dirname(link);
+    yield* fs.rename(directory, `${directory}.old`);
+    yield* linkTestDirectory(path.dirname(target), directory);
+  } else {
+    yield* fs.remove(link);
+    yield* fs.symlink(target, link);
+  }
+  expect(yield* fs.realPath(link)).toBe(yield* fs.realPath(target));
+});
+
 const detachedChildProfile = (input: {
   readonly swarm?: boolean;
   readonly lastStep: Readonly<Record<string, unknown>>;
@@ -338,8 +358,7 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
       expect(namedChild?.steps).toBeNull();
 
       const linked = yield* makeProfile({ steps: autoApproved });
-      yield* fs.remove(linked.transcriptPath);
-      yield* fs.symlink(secret, linked.transcriptPath);
+      yield* linkExternalTranscript(secret, linked.transcriptPath);
       const [linkedChild] = yield* read(linked.profile, `${ROOT}:1`);
       expect(linkedChild?.steps).toBeNull();
     }),
@@ -899,8 +918,7 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
           "logs",
           "transcript.jsonl",
         );
-        yield* fs.remove(transcriptPath);
-        yield* fs.symlink(external, transcriptPath);
+        yield* linkExternalTranscript(external, transcriptPath);
         expect(yield* pending()).toBe(false);
       }),
   );

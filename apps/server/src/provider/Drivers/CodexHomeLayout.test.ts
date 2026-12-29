@@ -388,32 +388,46 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
       }),
     );
 
-    it.effect("keeps shared files local when Windows refuses symlinks", () =>
-      Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const sharedHome = yield* makeTempDir("t3code-codex-shared-");
-        const shadowRoot = yield* makeTempDir("t3code-codex-shadow-root-");
-        const shadowHome = path.join(shadowRoot, "shadow");
-        yield* writeTextFile(path.join(sharedHome, "config.toml"), 'model = "gpt-5-codex"\n');
-        yield* writeTextFile(path.join(sharedHome, "installation_id"), "shared\n");
-        // Codex created its own copy after an earlier pass could not link the shared one.
-        yield* writeTextFile(path.join(shadowHome, "installation_id"), "shadow\n");
+    it.effect(
+      "shares files by hard link but preserves unowned local files when Windows refuses symlinks",
+      () =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const sharedHome = yield* makeTempDir("t3code-codex-shared-");
+          const shadowRoot = yield* makeTempDir("t3code-codex-shadow-root-");
+          const shadowHome = path.join(shadowRoot, "shadow");
+          yield* writeTextFile(path.join(sharedHome, "config.toml"), 'model = "gpt-5-codex"\n');
+          yield* writeTextFile(path.join(sharedHome, "installation_id"), "shared\n");
+          // Codex created its own copy after an earlier pass could not link the shared one.
+          yield* writeTextFile(path.join(shadowHome, "installation_id"), "shadow\n");
 
-        const layout = yield* resolveCodexHomeLayout(
-          decodeCodexSettings({
-            homePath: sharedHome,
-            shadowHomePath: shadowHome,
-          }),
-        );
+          const layout = yield* resolveCodexHomeLayout(
+            decodeCodexSettings({
+              homePath: sharedHome,
+              shadowHomePath: shadowHome,
+            }),
+          );
 
-        yield* onWindowsWithoutSymlinks(materializeCodexShadowHome(layout));
+          yield* onWindowsWithoutSymlinks(materializeCodexShadowHome(layout));
 
-        expect(yield* fileSystem.exists(path.join(shadowHome, "config.toml"))).toBe(false);
-        expect(yield* fileSystem.readFileString(path.join(shadowHome, "installation_id"))).toBe(
-          "shadow\n",
-        );
-      }),
+          const sharedConfig = path.join(sharedHome, "config.toml");
+          const shadowConfig = path.join(shadowHome, "config.toml");
+          yield* fileSystem.writeFileString(sharedConfig, "# changed shared file\n");
+          expect(yield* fileSystem.readFileString(shadowConfig)).toBe("# changed shared file\n");
+          // 只有上次记录过文件身份的旧硬链接，才可以在共享配置被原子替换后更新。
+          yield* fileSystem.rename(sharedConfig, `${sharedConfig}.old`);
+          yield* fileSystem.writeFileString(sharedConfig, "# new file\n");
+          expect(yield* fileSystem.readFileString(shadowConfig)).toBe("# changed shared file\n");
+          yield* onWindowsWithoutSymlinks(materializeCodexShadowHome(layout));
+          expect(yield* fileSystem.readFileString(shadowConfig)).toBe("# new file\n");
+          expect(yield* fileSystem.readFileString(path.join(sharedHome, "installation_id"))).toBe(
+            "shared\n",
+          );
+          expect(yield* fileSystem.readFileString(path.join(shadowHome, "installation_id"))).toBe(
+            "shadow\n",
+          );
+        }),
     );
   });
 });

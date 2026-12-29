@@ -6,6 +6,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import { linkTestDirectory } from "@t3tools/shared/testing/symlinks";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Scheduler from "effect/Scheduler";
@@ -511,7 +512,7 @@ describe("readAntigravityUsage", () => {
         // Symlinked root alias reuses provisional records while reporting the alias root and paths.
         const aliasParent = yield* tempDir;
         const aliasDir = path.join(aliasParent, "alias-root");
-        yield* fs.symlink(dir, aliasDir);
+        yield* linkTestDirectory(dir, aliasDir);
         const aliasCache = reloadCache(firstCache);
         yield* readAntigravityUsageFromCache([dir], 0, aliasCache);
         const { result: aliasExact, resolutions: aliasResolutions } = yield* countResolutions(
