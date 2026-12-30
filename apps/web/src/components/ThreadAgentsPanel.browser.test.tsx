@@ -1,3 +1,4 @@
+import "../../test/withoutLocalDiscovery";
 import { RegistryContext } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -248,8 +249,18 @@ describe("ThreadAgentsPanel", () => {
     expect(roster(screen.container)).toBe(original);
     expect(original.hidden).toBe(false);
     expect(screen.container.querySelector("[data-subagent-conversation-panel]")).toBeNull();
+    // 再次打开时原投影可能仍在缓存中。明确模拟等待下一次投影，不能用点击耗时判断就绪。
+    await act(() => {
+      fixture.registry
+        .ensureNode(environmentThreadStateAtom(environmentId, threadId))
+        .setInitialValue(AsyncResult.success(EMPTY_ENVIRONMENT_THREAD_STATE));
+    });
     await screen.getByRole("button").click();
     expect(original.hidden).toBe(false);
+    expect(screen.container.querySelector("[aria-busy=true]")).not.toBeNull();
+    await fixture.ready(threadId);
+    await expect.element(screen.getByRole("button", { name: "Back to agents" })).toBeVisible();
+    expect(original.hidden).toBe(true);
   });
 
   it("ignores readiness from a replaced selection while the next child is loading", async () => {
