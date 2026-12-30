@@ -1,3 +1,4 @@
+import "../../../test/withoutLocalDiscovery";
 import { act, fakeTimers, render as renderScreen, stubGlobal } from "../../../test/render";
 import { expect, it, vi } from "vite-plus/test";
 import {
@@ -356,14 +357,25 @@ it("starts a delayed portal's heading from zero when its host connects", async (
   await using fixture = await setup();
   const { headingHeight, step, render, occupied } = fixture;
   const target = document.createElement("div");
+  // 浏览器异步交付视口变化，虚拟播放帧不能替它推进可见性。
+  const detached = Promise.withResolvers<void>();
+  const attached = Promise.withResolvers<void>();
+  const visibility = new IntersectionObserver(([entry]) => {
+    if (entry?.isIntersecting) attached.resolve();
+    else detached.resolve();
+  });
   try {
     await render({ target });
     const widget = target.querySelector("[data-stream-footnotes]");
     const heading = target.querySelector("[data-smooth-footnote-heading]");
+    visibility.observe(widget!);
+    await detached.promise;
     for (let index = 0; index < 20; index++) await step();
     expect(occupied(target)).toBe(0);
     document.body.append(target);
     const heights = [occupied(target)];
+    await attached.promise;
+    expect(occupied(target)).toBe(0);
     for (let index = 0; index < 160; index++) {
       await step();
       heights.push(occupied(target));
@@ -376,6 +388,7 @@ it("starts a delayed portal's heading from zero when its host connects", async (
     expect(target.querySelector("[data-smooth-footnote-heading]")).toBe(heading);
     expect(target.querySelector<HTMLLIElement>("li")!.hidden).toBe(false);
   } finally {
+    visibility.disconnect();
     target.remove();
   }
 });
