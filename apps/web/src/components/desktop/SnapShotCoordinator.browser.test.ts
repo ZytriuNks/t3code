@@ -1,3 +1,5 @@
+import "../../../test/withoutLocalDiscovery";
+import { setLocale } from "gt-react";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
@@ -46,6 +48,8 @@ vi.mock(import("../../hooks/useHandleNewThread"), { spy: true });
 vi.mock(import("../../hooks/useThreadRouteTarget"), { spy: true });
 vi.mock(import("../../lib/snapShotSound"), { spy: true });
 vi.mock(import("../../lib/imageCompression"), { spy: true });
+
+await setLocale("en");
 
 const storage = vi.hoisted(() => {
   const values = new Map<string, string>();
