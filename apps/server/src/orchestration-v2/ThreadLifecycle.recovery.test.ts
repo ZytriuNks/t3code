@@ -39,6 +39,7 @@ const layer = makeMcpTestBaseLayer({
 });
 import type { OrchestrationV2Run } from "@t3tools/contracts/orchestrationV2";
 import * as FileSystem from "effect/FileSystem";
+import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 it.effect("lifecycle restored thread rejects new queues until its archive cleanup drains", () =>
   Effect.gen(function* () {
@@ -312,7 +313,7 @@ const seedParentWithTerminalTask = (input: {
       `provider-thread:${String(input.threadId).replace("thread:", "")}`,
     );
 
-    yield* projects.create({
+    const project = yield* projects.create({
       commandId: CommandId.make(`command:seed-project:${input.threadId}`),
       projectId: input.projectId,
       title: "Delegated completion delivery",
@@ -320,7 +321,10 @@ const seedParentWithTerminalTask = (input: {
         prefix: "lifecycle-recovery-",
       }),
     });
-
+    // 项目服务比用例存活更久；等待共享的 Git 探测退出，再允许回收临时工作区。
+    yield* (yield* ProjectEnrichmentService.ProjectEnrichmentService).readRepositoryIdentity(
+      project.workspaceRoot,
+    );
     yield* orchestrator.dispatch({
       type: "thread.create",
       createdBy: "user",
