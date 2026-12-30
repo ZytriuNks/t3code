@@ -336,10 +336,29 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
         .load("advapi32.dll")
         .func("__stdcall", "RegDeleteKeyW", "int32", ["intptr_t", "str16"]);
       yield* Effect.addFinalizer(() => Effect.sync(() => deleteKey(-0x7fffffff, subKey)));
-      const store = DesktopCliCommand.makeWindowsUserPathStore(() => import("koffi"), subKey);
+      const broadcasts: unknown[][] = [];
+      const store = DesktopCliCommand.makeWindowsUserPathStore(
+        async () =>
+          ({
+            ...koffi,
+            load: (file) =>
+              file === "user32.dll"
+                ? {
+                    func: (_abi, name) => ({
+                      async: (...args) => {
+                        broadcasts.push([name, ...args.slice(0, 6)]);
+                        args.at(-1)(null, 1);
+                      },
+                    }),
+                  }
+                : koffi.load(file),
+          }) as typeof koffi,
+        subKey,
+      );
       expect(yield* Effect.promise(() => store.read())).toBe("");
       yield* Effect.promise(() => store.write("C:\\Alpha;%USERPROFILE%\\Beta"));
       expect(yield* Effect.promise(() => store.read())).toBe("C:\\Alpha;%USERPROFILE%\\Beta");
+      expect(broadcasts).toEqual([]);
     }),
   );
   it.effect.skipIf(!hasPosixShell)(

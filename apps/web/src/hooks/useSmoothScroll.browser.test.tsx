@@ -537,6 +537,8 @@ describe("useSmoothScroll", () => {
           }),
         ),
       );
+      if (fraction === -0.4) await act(() => fixture.MockResizeObserver.instances[0]!.trigger());
+      await act(() => fixture.notifyLayout(content));
       const bodyY = Number.parseFloat(content.style.translate.split(" ")[1] ?? "0");
       const labelY = Number.parseFloat(footer.style.translate.split(" ")[1] ?? "0");
       expect(bodyY + labelY).toBeCloseTo(0);

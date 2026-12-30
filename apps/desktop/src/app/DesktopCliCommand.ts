@@ -206,6 +206,8 @@ export function makeWindowsUserPathStore(
       } finally {
         closeKey(handle[0]);
       }
+      // 只有实际用户环境变更才应通知所有窗口，其他子键不影响 Explorer。
+      if (subKey !== "Environment") return;
       // HWND_BROADCAST, WM_SETTINGCHANGE, SMTO_ABORTIFHUNG, 5s: the PATH is already written.
       await callAsync(
         sendMessageTimeout,
