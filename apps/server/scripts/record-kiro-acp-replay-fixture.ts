@@ -66,7 +66,7 @@ interface JsonRpcMessage {
 
 type WireMessage =
   | { readonly direction: "incoming" | "outgoing"; readonly message: JsonRpcMessage }
-  /** One ACP process ended and the adapter spawned the next (an idle release). */
+  /** 同一份录制中的下一个 ACP 进程；上一个可能仍在运行。 */
   | { readonly direction: "respawn" };
 
 function readArgValues(name: string): ReadonlyArray<string> {
@@ -87,17 +87,13 @@ function mapStrings(value: unknown, map: (text: string) => string): unknown {
   );
 }
 
-/**
- * Tees raw ACP lines in wire order. A later process (the idle release the
- * resume fixture forces) is marked as a respawn, which replay turns into a
- * fresh replay agent that continues the transcript.
- */
+// 分叉前后的进程可同时存活，且 JSON-RPC id 各自从头开始。每个进程内按实际帧顺序录制。
 function makeWireTee() {
-  const wire: Array<WireMessage> = [];
-  let runtimeCount = 0;
+  const wires: Array<Array<WireMessage>> = [];
   const attachRuntime = () => {
-    runtimeCount += 1;
-    if (runtimeCount > 1) wire.push({ direction: "respawn" });
+    const wire: Array<WireMessage> = [];
+    if (wires.length > 0) wire.push({ direction: "respawn" });
+    wires.push(wire);
     let incomingBuffer = "";
     const push = (direction: WireMessage["direction"], line: string) => {
       if (line.trim().length === 0) return;
@@ -122,23 +118,27 @@ function makeWireTee() {
   };
   // Kiro settles every turn through the session/prompt response, so it is
   // done once each prompt T3 sent has been answered.
-  const kiroHasPendingWork = () => {
-    const pending = new Set<string>();
-    for (const wireMessage of wire) {
-      if (wireMessage.direction === "respawn") {
-        pending.clear();
-        continue;
+  const kiroHasPendingWork = () =>
+    wires.some((wire) => {
+      const pending = new Set<string>();
+      for (const wireMessage of wire) {
+        if (wireMessage.direction === "respawn") continue;
+        const { direction, message } = wireMessage;
+        if (direction === "outgoing" && message.method === "session/prompt") {
+          pending.add(String(message.id));
+        } else if (direction === "incoming" && message.method === undefined) {
+          pending.delete(String(message.id));
+        }
       }
-      const { direction, message } = wireMessage;
-      if (direction === "outgoing" && message.method === "session/prompt") {
-        pending.add(String(message.id));
-      } else if (direction === "incoming" && message.method === undefined) {
-        pending.delete(String(message.id));
-      }
-    }
-    return pending.size > 0;
+      return pending.size > 0;
+    });
+  return {
+    get wire() {
+      return wires.flat();
+    },
+    attachRuntime,
+    kiroHasPendingWork,
   };
-  return { wire, attachRuntime, kiroHasPendingWork };
 }
 
 function frameLabel(kind: string, method: string, params: unknown): string {

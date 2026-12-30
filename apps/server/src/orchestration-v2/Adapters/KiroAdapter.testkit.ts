@@ -40,9 +40,20 @@ function layerKiroProviderAdapterRegistryReplay(
       const path = yield* Path.Path;
       const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
       const replayDir = yield* fileSystem
-        .makeTempDirectory({ prefix: `t3-orchestration-v2-kiro-replay-${transcript.scenario}-` })
+        .makeTempDirectoryScoped({
+          prefix: `t3-orchestration-v2-kiro-replay-${transcript.scenario}-`,
+        })
         .pipe(Effect.orDie);
-      const statusPath = path.join(replayDir, "status.json");
+      // 分叉时父子进程会并行关闭，不能共用回放游标或状态文件。
+      const recordings: AcpReplayTranscript[] = [];
+      let offset = 0;
+      for (const [index, entry] of transcript.entries.entries()) {
+        if (entry.type !== "runtime_exit" && index + 1 !== transcript.entries.length) continue;
+        recordings.push({ ...transcript, entries: transcript.entries.slice(offset, index + 1) });
+        offset = index + 1;
+      }
+      const statusPath = (index: number) => path.join(replayDir, `status-${index}.json`);
+      let nextRuntime = 0;
       const scriptPath = yield* path
         .fromFileUrl(new URL("../../../scripts/acp-replay-agent.ts", import.meta.url))
         .pipe(Effect.orDie);
@@ -51,16 +62,32 @@ function layerKiroProviderAdapterRegistryReplay(
         settings: KIRO_REPLAY_SETTINGS,
         environment: {},
         selfInvocation: yield* resolveSelfInvocation(),
-        makeRuntime: makeAcpReplayRuntime({
-          transcript,
-          statusPath,
-          scriptPath,
-          childProcessSpawner,
-          fileSystem,
-          ...(options.replayGate === undefined ? {} : { replayGate: options.replayGate }),
-        }),
-        assertComplete: makeAcpReplayCompletenessAssertion(fileSystem, statusPath, transcript),
+        makeRuntime: (runtimeInput) => {
+          const index = nextRuntime++;
+          const recording = recordings[index];
+          if (!recording)
+            return Effect.die(
+              new Error(`Unexpected Kiro runtime ${index} for ${transcript.scenario}`),
+            );
+          return makeAcpReplayRuntime({
+            transcript: recording,
+            statusPath: statusPath(index),
+            scriptPath,
+            childProcessSpawner,
+            fileSystem,
+            ...(options.replayGate === undefined ? {} : { replayGate: options.replayGate }),
+          })(runtimeInput);
+        },
       });
+      // 会话管理器记录关闭失败后继续退出；在所有会话释放后独立核对回放。
+      yield* Effect.addFinalizer(() =>
+        Effect.forEach(
+          recordings,
+          (recording, index) =>
+            makeAcpReplayCompletenessAssertion(fileSystem, statusPath(index), recording),
+          { discard: true },
+        ).pipe(Effect.orDie),
+      );
       return [adapter];
     }),
   ).pipe(
